@@ -48,6 +48,7 @@ const SEGMENTER = typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'func
 
 // ── 简繁共用分化字集合 ──
 const AMBIGUOUS_SET = new Set(['著', '乾', '瞭', '祇', '徵', '於', '藉', '覆', '沈', '麽', '甦', '昇', '麴']);
+const RAW_AMBIGUOUS_SET = new Set([...AMBIGUOUS_SET, '\uF972', '\uFA5F', '\uFA77']);
 const AMBIGUOUS_TRIGGER_RE = /[著乾瞭祇徵於藉覆沈麽甦昇麴]|甚么/;
 
 // ── 全文/单行繁简基调感知 ──
@@ -173,7 +174,7 @@ const ZHE_DA_NEXT = new Set([...'胆肚嗓眼步手嘴舌口']);
 const ZHE_ZHI_NEXT = new Set([...'刀剑枪戟笔鞭扇杖弓盾手杯盏棋子']);
 const ZHU_AFTER_NEXT = new Set([...'作述者名称录书文史言说论定']);
 const ACTION_VERBS_BEFORE_ZHU = new Set([
-  ...'看读拿抱捧翻握举带背夹指盯写抄听念托提拎摸撕藏留放摆塞垫枕压盖披穿戴骑坐站躺走跑跳笑哭喊叫骂问道想望盼等找寻追赶拉扯推拽搂亲吻吃喝咬吞含吐吹吸点烧照映闪露怀持',
+  ...'看读拿抱捧翻握举带背夹指盯写抄听念托提拎摸撕藏留放摆塞垫枕压盖披穿戴骑坐站躺走跑跳笑哭喊叫骂问道想望盼等找寻追赶拉扯推拽搂亲吻吃喝咬吞含吐吹吸点烧照映闪露怀持活死睡醒开亮暗关锁敞掩忙急闲守护陪伴跟顺沿朝向对为因凭借趁连随挨靠贴顶冒迎跪趴蹲歪斜侧仰低垂闭睁眯瞪瞥瞄瞧瞅红白青黑冷热痛酸麻痒空满硬软松紧慢快稳悬飘浮游飞流淌滴落摇晃摆动静默忍憋瞒哄骗逼催拦挡记挂牵领引扶搀撑支试学帮',
 ]);
 const ZHE_RIGHT_CLOSER = new Set([...'）)]】》']);
 const ZHE_SPOKEN_VERB_BEFORE = new Set([...'用犯管说合数够摸睡找猜碰见买借点烧冻凉吓累饿憋']);
@@ -346,10 +347,26 @@ function decideAmbiguous(ch, i, s1, raw, tone, tokenAt) {
         if (s1[i + 1] === '长' && ZHE_ZHI_NEXT.has(s1[i + 2])) return '着';
         return '著';
       }
-      if (ZHU_AFTER_NEXT.has(next) && !ACTION_VERBS_BEFORE_ZHU.has(prev)) return '著';
-      if ((i + 1 === n || ZHE_RIGHT_CLOSER.has(next)) && !ACTION_VERBS_BEFORE_ZHU.has(prev)) {
-        // 署名槽（曹雪芹著 / （鲁迅 著）），排除“看著。”这类标点前动作句
-        if (i + 1 === n || ZHE_RIGHT_CLOSER.has(next)) return '著';
+      if ((next === '《' || next === '〈') && !'看读翻写抄念捧拿抱指盯见听'.includes(prev)) return '著';
+      if (ZHU_AFTER_NEXT.has(next) && !ACTION_VERBS_BEFORE_ZHU.has(prev)) {
+        const isActionZuo =
+          next === '作' &&
+          s1[i + 2] &&
+          '战答画诗证弊乱怪祟废罢死恶孽秀揖陪梗用为'.includes(s1[i + 2]) &&
+          !'本一部篇卷其所之的各'.includes(prev);
+        if (!isActionZuo) return '著';
+      }
+      if (ZHE_RIGHT_CLOSER.has(next) && !ACTION_VERBS_BEFORE_ZHU.has(prev)) return '著';
+      if (i + 1 === n && !ACTION_VERBS_BEFORE_ZHU.has(prev)) {
+        if (
+          prev === ' ' ||
+          prev === '　' ||
+          s1.includes('《') ||
+          s1.includes('〈') ||
+          (!tone.hasStrongTrad && !(i >= 2 && '还正都在只直仍尚又也别休莫没未'.includes(s1[i - 2])))
+        ) {
+          return '著';
+        }
       }
       // 2. 转换槽
       if ((prev === '不' || prev === '得') && i >= 2 && ZHE_SPOKEN_VERB_BEFORE.has(s1[i - 2])) return '着';
@@ -453,7 +470,7 @@ function convertLine(line, options = {}, docCtx = null) {
     }
     const rawCh = line[i];
     const c1 = s1Chars[i];
-    if (AMBIGUOUS_SET.has(c1)) {
+    if (AMBIGUOUS_SET.has(c1) && RAW_AMBIGUOUS_SET.has(rawCh)) {
       const c2 = decideAmbiguous(c1, i, s1, line, tone, tokenAt);
       out += c2;
       if (collect) {
