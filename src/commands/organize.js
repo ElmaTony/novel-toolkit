@@ -12,6 +12,7 @@ const PREVIEW_SCHEME = 'novel-toolkit-preview';
 const _previewStore = new Map();
 let _previewProviderSub = null;
 let _previewSeq = 0;
+let _activePreview = null;
 
 // 繁简转换清单输出面板与后台分析线程（懒创建, 复用）
 let _t2sChannel = null;
@@ -328,10 +329,20 @@ function registerOrganizeCommands({ reg, panel, checker, cfg }) {
     if (_t2sRunning) {
       return vscode.window.showInformationMessage('繁体转简体正在运行中，请稍候');
     }
+    if (_activePreview) {
+      _activePreview.cleanup(true);
+    }
+
+    let doc;
+    let startVersion;
+    let mode = MODES.SMART;
+    let preview = false;
+    let out;
+    let r;
+
+    // 阶段 1: 档位选择与转换计算期间加锁（防止重入）
     _t2sRunning = true;
     try {
-      let mode = MODES.SMART;
-      let preview = false;
       if (arg && typeof arg === 'object' && (arg.mode || arg.preview !== undefined)) {
         mode = arg.mode === MODES.STRICT ? MODES.STRICT : MODES.SMART;
         preview = !!arg.preview;
@@ -372,10 +383,8 @@ function registerOrganizeCommands({ reg, panel, checker, cfg }) {
         preview = !!pick.preview;
       }
 
-      const doc = editor.document;
-      const startVersion = doc.version;
-      let out;
-      let r;
+      doc = editor.document;
+      startVersion = doc.version;
       if (isLargeDocument(doc)) {
         const text = typeof docText === 'function' ? docText(doc) : docLines(doc).join('\n');
         const runT2s = () => organizeWorker().run('t2s', { text, mode });
@@ -402,52 +411,108 @@ function registerOrganizeCommands({ reg, panel, checker, cfg }) {
         }
         return vscode.window.showInformationMessage('文件中没有可转换的繁体字');
       }
+    } finally {
+      _t2sRunning = false;
+    }
 
-      const modeLabel = mode === MODES.STRICT ? '严格纯繁' : '语境智能';
-      if (
-        preview &&
-        doc.uri &&
-        vscode.Uri && typeof vscode.Uri.parse === 'function' &&
-        vscode.commands && typeof vscode.commands.executeCommand === 'function' &&
-        ensurePreviewProvider()
-      ) {
-        const baseName = (doc.fileName || '').split(/[\\/]/).pop() || 'untitled.txt';
-        const previewUri = vscode.Uri.parse(
-          PREVIEW_SCHEME + ':/t2s/' + (++_previewSeq) + '/' + encodeURIComponent(baseName)
-        );
-        const previewKey = previewUri.toString();
-        const lineEol = typeof eolOf === 'function' ? eolOf(doc) : '\n';
-        _previewStore.set(previewKey, out.join(lineEol));
-        try {
-          const ch = t2sChannel();
-          renderT2sReport(ch, doc.fileName, mode, r, true);
-          ch.show(true);
-          await vscode.commands.executeCommand(
-            'vscode.diff',
-            doc.uri,
-            previewUri,
-            baseName + '（繁→简预览 · ' + modeLabel + '）',
-            { preview: true }
-          );
-          const choice = await vscode.window.showInformationMessage(
-            '繁→简预览（' + modeLabel + '）：共 ' + r.totalChanges + ' 处替换（' + r.changedLines + ' 行，其中语境判定 ' + r.contextualChanges + ' 处）。请核对对比视图与转换清单后确认。',
-            '确认应用转换',
-            '放弃'
-          );
-          await closePreviewTab(previewKey);
-          if (choice !== '确认应用转换') {
-            ch.appendLine('── 已放弃本次转换，原文档未作修改 ──');
-            return;
-          }
-          if (doc.isClosed) return noDoc();
-          if (startVersion !== undefined && doc.version !== startVersion) {
-            return vscode.window.showWarningMessage('预览期间原文档内容已变化，为避免覆盖您的编辑，请重新运行繁体转简体');
-          }
-        } finally {
+    // 阶段 2: Diff 对比预览等待期间释放计算锁，彻底防止通知未点导致死锁
+    const modeLabel = mode === MODES.STRICT ? '严格纯繁' : '语境智能';
+    if (
+      preview &&
+      doc.uri &&
+      vscode.Uri && typeof vscode.Uri.parse === 'function' &&
+      vscode.commands && typeof vscode.commands.executeCommand === 'function' &&
+      ensurePreviewProvider()
+    ) {
+      const baseName = (doc.fileName || '').split(/[\\/]/).pop() || 'untitled.txt';
+      const token = ++_previewSeq;
+      const previewUri = vscode.Uri.parse(
+        PREVIEW_SCHEME + ':/t2s/' + token + '/' + encodeURIComponent(baseName)
+      );
+      const previewKey = previewUri.toString();
+      const lineEol = typeof eolOf === 'function' ? eolOf(doc) : '\n';
+      _previewStore.set(previewKey, out.join(lineEol));
+
+      const session = {
+        token,
+        key: previewKey,
+        superseded: false,
+        closedByTab: false,
+        tabListener: null,
+        cleanup(closeTab) {
+          if (session.superseded) return;
+          session.superseded = true;
           _previewStore.delete(previewKey);
-        }
+          if (session.tabListener && typeof session.tabListener.dispose === 'function') {
+            session.tabListener.dispose();
+            session.tabListener = null;
+          }
+          if (_activePreview === session) _activePreview = null;
+          if (closeTab) closePreviewTab(previewKey);
+        },
+      };
+      _activePreview = session;
+
+      const ch = t2sChannel();
+      renderT2sReport(ch, doc.fileName, mode, r, true);
+      ch.show(true);
+      try {
+        await vscode.commands.executeCommand(
+          'vscode.diff',
+          doc.uri,
+          previewUri,
+          baseName + '（繁→简预览 · ' + modeLabel + '）',
+          { preview: true }
+        );
+      } catch (err) {
+        session.cleanup(true);
+        throw err;
       }
 
+      if (vscode.window && vscode.window.tabGroups && typeof vscode.window.tabGroups.onDidChangeTabs === 'function') {
+        session.tabListener = vscode.window.tabGroups.onDidChangeTabs(() => {
+          const groups = vscode.window.tabGroups.all || [];
+          const stillOpen = groups.some((g) => (g.tabs || []).some((t) => {
+            const mod = t && t.input && t.input.modified;
+            return mod && typeof mod.toString === 'function' && mod.toString() === previewKey;
+          }));
+          if (!stillOpen) {
+            session.closedByTab = true;
+            _previewStore.delete(previewKey);
+            if (session.tabListener && typeof session.tabListener.dispose === 'function') {
+              session.tabListener.dispose();
+              session.tabListener = null;
+            }
+          }
+        });
+      }
+
+      const choice = await vscode.window.showInformationMessage(
+        '繁→简预览（' + modeLabel + '）：共 ' + r.totalChanges + ' 处替换（' + r.changedLines + ' 行，其中语境判定 ' + r.contextualChanges + ' 处）。请核对对比视图与转换清单后确认。',
+        '确认应用转换',
+        '放弃'
+      );
+      if (session.superseded) {
+        return;
+      }
+      session.cleanup(false);
+      await closePreviewTab(previewKey);
+      if (choice !== '确认应用转换') {
+        ch.appendLine('── 已放弃本次转换，原文档未作修改 ──');
+        return;
+      }
+      if (doc.isClosed) return noDoc();
+      if (startVersion !== undefined && doc.version !== startVersion) {
+        return vscode.window.showWarningMessage('预览期间原文档内容已变化，为避免覆盖您的编辑，请重新运行繁体转简体');
+      }
+    }
+
+    // 阶段 3: 写回文档与输出正式清单
+    if (_t2sRunning) {
+      return;
+    }
+    _t2sRunning = true;
+    try {
       const ok = await applyLines(
         editor,
         out,
@@ -466,6 +531,7 @@ function registerOrganizeCommands({ reg, panel, checker, cfg }) {
 }
 
 function disposeOrganize() {
+  if (_activePreview) { _activePreview.cleanup(false); }
   if (_t2sChannel) { _t2sChannel.dispose(); _t2sChannel = null; }
   if (_organizeWorker) { _organizeWorker.dispose(); _organizeWorker = null; }
   _previewStore.clear();

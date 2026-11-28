@@ -48,8 +48,8 @@ const SEGMENTER = typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'func
 
 // ── 简繁共用分化字集合 ──
 const AMBIGUOUS_SET = new Set(['著', '乾', '瞭', '祇', '徵', '於', '藉', '覆', '沈', '麽', '甦', '昇', '麴']);
-const RAW_AMBIGUOUS_SET = new Set([...AMBIGUOUS_SET, '\uF972', '\uFA5F', '\uFA77']);
-const AMBIGUOUS_TRIGGER_RE = /[著乾瞭祇徵於藉覆沈麽甦昇麴]|甚么/;
+const RAW_AMBIGUOUS_SET = new Set([...AMBIGUOUS_SET, '\uF972', '\uFA5F', '\uFA77', '徴']);
+const AMBIGUOUS_TRIGGER_RE = /[著乾瞭祇徵徴於藉覆沈麽甦昇麴鍊錬畫畵哩]|甚[麼麽]|彷彿|傢俱/;
 
 // ── 全文/单行繁简基调感知 ──
 const SIMP_ONLY_SET = new Set([
@@ -196,15 +196,22 @@ const SHEN_TAIL_PREV = new Set([...'深低昏阴消浮下击']);
 const SHEN_NAME_CALL_PREV2 = new Set([...'与和同对向叫喊找见姓']);
 const SHEN_TAIL_NEXT_OK = new Set([...'的了着过地得吗呢吧啊不下来去入起透度感，。！？；：、”’」） ']);
 const SHEN_AFTER_WORD_OK = new Set([
-  ...'的了着过地得吗呢吧啊呀么不下来去出入起开住到在从于向往把被让给和与及或而但却又也还都只就才正已曾很太更最再良片许半一多之里中寡，。！？；：、”’」） ',
+  ...'的了着过地得吗呢吧啊呀么不下来去出入起开住到在从于於向往把被让给和与及或而但却又也还都只就才正已曾很太更最再良片许半一多之里中寡无万整深透彻，。！？；：、”’」） ',
 ]);
 const SHEN_FIXED_3 = ['沈没成本', '沈积岩', '沈砂池', '沈淀物', '沈淀剂', '沈滞性'];
 const SHEN_HEAD_STRICT_TRAD = new Set([...'闷沦淀积滞郁疴']);
-const SHEN_HEAD_SAFE_NEXT = new Set([...'溺湎痼痛浸睡迷寂吟没船降陷落浊']);
+const SHEN_HEAD_CERTAIN_NEXT = new Set([...'溺湎痼痛浸寂吟没船降陷落浊']);
+const SHEN_TITLE_FOLLOW_RE = /^(?:小姐|公子|先生|大人|姑娘|夫人|师兄|师姐|师父|长老|将军)/;
 const SHEN_PERSON_ACTION_AFTER = new Set([...'说道笑看望问点头转身皱眉']);
 const SHEN_HEAD_AMBIG_NEXT = new Set([...'默思静重醉']);
 const SHEN_STATE_AFTER_RE = /^(?:不语|寡言|不醒|下来|片刻|良久|许久|半晌|已久|多时|一阵|一会儿|之中)/;
 const SHEN_STATE_BEFORE_RE = /(?:陷入|保持|打破|一片|一阵|一番|几分|十分|非常|极为|颇为|格外|有些|略显|显得|变得|愈发|越发|渐渐|久久|长久|短暂|面色|神色|脸色|心情|心头|气氛|空气|声音|嗓音|语气|语调|脚步|眼皮|脑袋|呼吸|胸口|房间里|屋里|室内|低头|闭目)[了的地]*$/;
+
+// ⑫ 鍊 / 畫 一繁多简与高频异形分流
+const LIAN_CHAIN_PREV = new Set([...'项锁铁拉手脚金银铜钢珠颈腕腰表怀狗锚铰掉上脱断栓拴绑捆宝魔魂灵']);
+const LIAN_CHAIN_NEXT = new Set([...'条子坠环扣锁锤球衣甲索桥车接']);
+const HUA_PLAN_PREV = new Set([...'计筹企规策']);
+const HUA_DRAW_NEXT = new Set([...'面家作廊师卷像册页展板笔风皮舫栋梁眉饼符']);
 
 // ── 12 类分化字判定 ──
 function decideAmbiguous(ch, i, s1, raw, tone, tokenAt) {
@@ -214,7 +221,7 @@ function decideAmbiguous(ch, i, s1, raw, tone, tokenAt) {
 
   switch (ch) {
     case '麽': {
-      if (prev && '什甚怎那这多干'.includes(prev)) return '么';
+      if (prev && '什甚怎那这多干要'.includes(prev)) return '么';
       return '麽';
     }
     case '瞭': {
@@ -395,18 +402,28 @@ function decideAmbiguous(ch, i, s1, raw, tone, tokenAt) {
       for (const f3 of SHEN_FIXED_3) {
         if (s1.startsWith(f3, i)) { inFixed3 = true; break; }
       }
+      if (inFixed3) return '沉';
+      if (T2S.has(raw[i + 1]) && SHEN_HEAD_STRICT_TRAD.has(next)) return '沉';
+      if (SHEN_HEAD_CERTAIN_NEXT.has(next) && !SHEN_TITLE_FOLLOW_RE.test(s1.slice(i + 2))) return '沉';
+
       const afterWord = i + 2 < n ? s1[i + 2] : '';
-      if (!inFixed3 && afterWord && !SHEN_AFTER_WORD_OK.has(afterWord)) {
+      const tokAfter = afterWord ? tokenAt[i + 2] : null;
+      const isMultiCharNextWord = !!(
+        tokAfter &&
+        tokAfter.start === i + 2 &&
+        tokAfter.text.length >= 2 &&
+        !SHEN_TITLE_FOLLOW_RE.test(tokAfter.text)
+      );
+      if (afterWord && !SHEN_AFTER_WORD_OK.has(afterWord) && !isMultiCharNextWord) {
         // 三字人名/称谓强拦截（如 沈思远 / 沈静姝 / 沈小姐）
         return '沈';
       }
-      if (inFixed3) return '沉';
-      if (T2S.has(raw[i + 1]) && SHEN_HEAD_STRICT_TRAD.has(next)) return '沉';
-      if (SHEN_HEAD_SAFE_NEXT.has(next) && !SHEN_PERSON_ACTION_AFTER.has(afterWord)) return '沉';
+      if ((next === '睡' || next === '迷') && !SHEN_PERSON_ACTION_AFTER.has(afterWord)) return '沉';
       if (SHEN_HEAD_AMBIG_NEXT.has(next)) {
         if (
           SHEN_STATE_AFTER_RE.test(s1.slice(i + 2)) ||
           SHEN_STATE_BEFORE_RE.test(s1.slice(Math.max(0, i - 6), i)) ||
+          (next === '思' && isMultiCharNextWord && !SHEN_PERSON_ACTION_AFTER.has(afterWord)) ||
           (next === '默' && (i + 2 === n || '，。！？；：、”’」） '.includes(afterWord)) && !'叫喊找问和与同对给是'.includes(prev))
         ) {
           return '沉';
@@ -437,8 +454,8 @@ function convertLine(line, options = {}, docCtx = null) {
   }
   const s1 = s1Chars.join('');
 
-  // 快速路径: strict 模式，或 smart 模式且完全不含任何分化字触发字符
-  if (mode === MODES.STRICT || (!hasAmbiguous && !AMBIGUOUS_TRIGGER_RE.test(s1))) {
+  // 快速路径: strict 模式，或 smart 模式且完全不含任何分化字/异形词触发字符
+  if (mode === MODES.STRICT || (!hasAmbiguous && !AMBIGUOUS_TRIGGER_RE.test(line))) {
     const changes = collect ? [] : null;
     if (collect) {
       for (let i = 0; i < n; i++) {
@@ -461,23 +478,75 @@ function convertLine(line, options = {}, docCtx = null) {
   let out = '';
   let i = 0;
   while (i < n) {
-    // 1. 甚麼 / 甚麽 → 什么（合并为单条语境替换）
+    // 1. 甚麼 / 甚麽 → 什么；彷彿 → 仿佛；傢俱 → 家具（合并为单条语境替换）
     if (line[i] === '甚' && (line[i + 1] === '麼' || line[i + 1] === '麽')) {
       out += '什么';
       if (collect) changes.push({ from: line.slice(i, i + 2), to: '什么', kind: 'contextual' });
       i += 2;
       continue;
     }
+    if (line[i] === '彷' && line[i + 1] === '彿') {
+      out += '仿佛';
+      if (collect) changes.push({ from: '彷彿', to: '仿佛', kind: 'contextual' });
+      i += 2;
+      continue;
+    }
+    if (line[i] === '傢' && line[i + 1] === '俱') {
+      out += '家具';
+      if (collect) changes.push({ from: '傢俱', to: '家具', kind: 'contextual' });
+      i += 2;
+      continue;
+    }
     const rawCh = line[i];
     const c1 = s1Chars[i];
-    if (AMBIGUOUS_SET.has(c1) && RAW_AMBIGUOUS_SET.has(rawCh)) {
-      const c2 = decideAmbiguous(c1, i, s1, line, tone, tokenAt);
-      out += c2;
+    const prev = i > 0 ? s1[i - 1] : '';
+    const next = i + 1 < n ? s1[i + 1] : '';
+
+    // 2. 一繁多简与特殊异形词分流
+    if (rawCh === '鍊' || rawCh === '錬') {
+      if (LIAN_CHAIN_PREV.has(prev) || LIAN_CHAIN_NEXT.has(next)) {
+        out += '链';
+        if (collect) changes.push({ from: rawCh, to: '链', kind: 'contextual' });
+      } else {
+        out += '炼';
+        if (collect) changes.push({ from: rawCh, to: '炼', kind: 'strict' });
+      }
+      i++;
+      continue;
+    }
+    if (rawCh === '畫' || rawCh === '畵') {
+      if (HUA_PLAN_PREV.has(prev) && !HUA_DRAW_NEXT.has(next)) {
+        out += '划';
+        if (collect) changes.push({ from: rawCh, to: '划', kind: 'contextual' });
+      } else {
+        out += '画';
+        if (collect) changes.push({ from: rawCh, to: '画', kind: 'strict' });
+      }
+      i++;
+      continue;
+    }
+    if (rawCh === '哩') {
+      if (!tone.isPureSimplified && (prev === '英' || prev === '海')) {
+        out += '里';
+        if (collect) changes.push({ from: '哩', to: '里', kind: 'contextual' });
+      } else {
+        out += '哩';
+      }
+      i++;
+      continue;
+    }
+
+    // 3. 简繁共用分化字（含日文新字体 徴）
+    const keyCh = rawCh === '徴' ? '徵' : c1;
+    if ((AMBIGUOUS_SET.has(c1) && RAW_AMBIGUOUS_SET.has(rawCh)) || rawCh === '徴') {
+      const c2 = decideAmbiguous(keyCh, i, s1, line, tone, tokenAt);
+      const finalCh = rawCh === '徴' && c2 === '徵' ? '徴' : c2;
+      out += finalCh;
       if (collect) {
-        if (rawCh !== c2) {
-          changes.push({ from: rawCh, to: c2, kind: 'contextual' });
+        if (rawCh !== finalCh) {
+          changes.push({ from: rawCh, to: finalCh, kind: 'contextual' });
         } else {
-          changes.push({ from: c2, to: c2, kind: 'retained' });
+          changes.push({ from: finalCh, to: finalCh, kind: 'retained' });
         }
       }
       i++;

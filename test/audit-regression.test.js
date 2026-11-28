@@ -1048,6 +1048,28 @@ async function main() {
     eq(writes.length, writesBeforeBump, 't2sFile 预览期间文档变更时拒绝覆盖写回');
     eq(warns.length, 1, 't2sFile 预览期间文档变更时弹出警告提示');
 
+    // e. 预览通知未点击挂起时，不阻塞后续转换且能自动清理旧预览
+    doc._bumpDuringPreview = false;
+    let holdConfirmResolve;
+    const origShowInfo = vscodeMock.window.showInformationMessage;
+    vscodeMock.window.showInformationMessage = async (_msg, ...btns) => {
+      if (btns.includes('确认应用转换')) {
+        return new Promise((res) => { holdConfirmResolve = res; });
+      }
+      return undefined;
+    };
+    pickMode = 'smart'; pickPreview = true;
+    const hungPreviewTask = cmds.t2sFile();
+    await Promise.resolve();
+    await Promise.resolve();
+    const writesBeforeSecond = writes.length;
+    await cmds.t2sFile({ mode: 'smart', preview: false });
+    eq(writes.length, writesBeforeSecond + 1, '预览确认挂起时不死锁状态锁，后续转换正常执行写回');
+    holdConfirmResolve('确认应用转换');
+    await hungPreviewTask;
+    eq(writes.length, writesBeforeSecond + 1, '被取代的旧预览随后点击确认不会重复写回覆盖');
+    vscodeMock.window.showInformationMessage = origShowInfo;
+
     orgMod.disposeOrganize();
     eq(providerDisposed, true, 'disposeOrganize 释放预览 ContentProvider');
   }
