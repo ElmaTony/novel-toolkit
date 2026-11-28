@@ -28,14 +28,8 @@ if (!isMainThread) {
       if (kind === 'scan') result = require('./transforms').scanLines(lines, payload.options);
       else if (kind === 'chapters') result = require('./chapters').chapterEntries(lines, payload.pattern);
       else if (kind === 't2s') {
-        const { t2sDetail, createChangeSummary } = require('./zh-convert');
-        const summary = createChangeSummary();
-        const out = lines.map((l, idx) => {
-          const { output, changes } = t2sDetail(l);
-          summary.add(changes, idx + 1);
-          return output;
-        });
-        result = { lines: out, summary: summary.result() };
+        const { convertLines } = require('./zh-convert');
+        result = convertLines(lines, { mode: payload.mode || 'smart' });
       } else if (kind === 'batch') {
         const batchLines = payload.text.replace(/\r\n?/g, '\n').replace(/\n$/, '').split('\n');
         const t = require('./transforms');

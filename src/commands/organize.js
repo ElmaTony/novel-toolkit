@@ -4,9 +4,14 @@
 const vscode = require('vscode');
 const transforms = require('../engine/transforms');
 const chapters = require('../engine/chapters');
-const { t2sDetail, createChangeSummary } = require('../engine/zh-convert');
-const { docLines, docText, applyLines, noDoc } = require('../core/editor');
+const { MODES, convertLines } = require('../engine/zh-convert');
+const { docLines, docText, eolOf, applyLines, noDoc } = require('../core/editor');
 const { AnalysisWorker, isLargeDocument } = require('../engine/analysis-worker');
+
+const PREVIEW_SCHEME = 'novel-toolkit-preview';
+const _previewStore = new Map();
+let _previewProviderSub = null;
+let _previewSeq = 0;
 
 // 繁简转换清单输出面板与后台分析线程（懒创建, 复用）
 let _t2sChannel = null;
@@ -23,6 +28,70 @@ function organizeWorker() {
     _organizeWorker = new AnalysisWorker();
   }
   return _organizeWorker;
+}
+function ensurePreviewProvider() {
+  if (_previewProviderSub) return true;
+  if (!vscode.workspace || typeof vscode.workspace.registerTextDocumentContentProvider !== 'function') {
+    return false;
+  }
+  _previewProviderSub = vscode.workspace.registerTextDocumentContentProvider(PREVIEW_SCHEME, {
+    provideTextDocumentContent: (uri) => _previewStore.get(uri.toString()) || '',
+  });
+  return true;
+}
+async function closePreviewTab(previewUriStr) {
+  try {
+    const groups = vscode.window && vscode.window.tabGroups && vscode.window.tabGroups.all;
+    if (!Array.isArray(groups)) return;
+    for (const group of groups) {
+      for (const tab of group.tabs || []) {
+        const mod = tab && tab.input && tab.input.modified;
+        if (mod && typeof mod.toString === 'function' && mod.toString() === previewUriStr) {
+          await vscode.window.tabGroups.close(tab, true);
+        }
+      }
+    }
+  } catch (_) { /* 忽略关闭预览标签的非关键异常 */ }
+}
+function renderT2sReport(ch, fileName, mode, r, isPreview) {
+  const byCount = (a, b) =>
+    (b.count - a.count) || (b.from.length - a.from.length) || (a.from < b.from ? -1 : a.from > b.from ? 1 : 0);
+  const baseName = (fileName || '').split(/[\\/]/).pop() || '未命名文稿';
+  const modeLabel = mode === MODES.STRICT ? '严格纯繁模式' : '语境智能模式';
+  const formatLines = (e) => {
+    const shown = e.lines.slice(0, 12).join(', ');
+    const more = e.lines.length > 12 ? ' …共' + e.lines.length + '行' : '';
+    return '×' + e.count + '　行 ' + shown + more;
+  };
+  ch.clear();
+  ch.appendLine('繁→简 转换清单（' + modeLabel + (isPreview ? ' · 预览待确认' : '') + '） —— ' + baseName);
+  ch.appendLine(
+    '共 ' + r.totalChanges + ' 处替换 · ' + r.changedLines + ' 行变化' +
+    '（纯繁字形 ' + r.strictChanges + ' 处，语境智能判定 ' + r.contextualChanges + ' 处）'
+  );
+  const contextual = r.real.filter((e) => e.kind === 'contextual').sort(byCount);
+  const strict = r.real.filter((e) => e.kind !== 'contextual').sort(byCount);
+  if (contextual.length > 0) {
+    ch.appendLine('─'.repeat(56));
+    ch.appendLine('【语境智能转换】（分词与句法判定，建议优先核对）×' + r.contextualChanges + ' 处：');
+    for (const e of contextual) {
+      ch.appendLine(e.from + ' → ' + e.to + '（语境） ' + formatLines(e));
+    }
+  }
+  if (strict.length > 0) {
+    ch.appendLine('─'.repeat(56));
+    ch.appendLine('【纯繁字形转换】（确定性一对一）×' + r.strictChanges + ' 处：');
+    for (const e of strict) {
+      ch.appendLine(e.from + ' → ' + e.to + ' ' + formatLines(e));
+    }
+  }
+  if (r.protectedTotal > 0) {
+    ch.appendLine('─'.repeat(56));
+    ch.appendLine('【简繁共用字保留】（未转换，共 ' + r.protectedTotal + ' 处）：');
+    for (const e of [...r.protected].sort(byCount)) {
+      ch.appendLine(e.from + '（保留） ' + formatLines(e));
+    }
+  }
 }
 
 function registerOrganizeCommands({ reg, panel, checker, cfg }) {
@@ -251,7 +320,7 @@ function registerOrganizeCommands({ reg, panel, checker, cfg }) {
     vscode.window.showInformationMessage(msg);
   });
 
-  reg('t2sFile', async () => {
+  reg('t2sFile', async (arg) => {
     const editor = panel.editor();
     if (!editor) {
       return noDoc();
@@ -261,13 +330,55 @@ function registerOrganizeCommands({ reg, panel, checker, cfg }) {
     }
     _t2sRunning = true;
     try {
+      let mode = MODES.SMART;
+      let preview = false;
+      if (arg && typeof arg === 'object' && (arg.mode || arg.preview !== undefined)) {
+        mode = arg.mode === MODES.STRICT ? MODES.STRICT : MODES.SMART;
+        preview = !!arg.preview;
+      } else if (typeof vscode.window.showQuickPick === 'function') {
+        const pick = await vscode.window.showQuickPick([
+          {
+            label: '语境智能转换 · 先预览对比再应用（推荐）',
+            description: '纯繁字形 + 分词与语法上下文（保护人名/专名），打开左右对比确认后再写入',
+            mode: MODES.SMART,
+            preview: true,
+          },
+          {
+            label: '严格纯繁转换 · 先预览对比再应用（零触碰歧义字）',
+            description: '仅转纯繁体专用字，著/乾/沈/瞭/祇/徵/於/藉/覆等共用字一律不动，对比后写入',
+            mode: MODES.STRICT,
+            preview: true,
+          },
+          {
+            label: '语境智能转换 · 直接应用',
+            description: '纯繁字形 + 分词与语法上下文，立即转换并输出分类清单（可 Ctrl+Z 撤销）',
+            mode: MODES.SMART,
+            preview: false,
+          },
+          {
+            label: '严格纯繁转换 · 直接应用（零触碰歧义字）',
+            description: '仅转纯繁体专用字，简繁共用字一律不动，立即转换（可 Ctrl+Z 撤销）',
+            mode: MODES.STRICT,
+            preview: false,
+          },
+        ], { placeHolder: '选择繁简转换模式（语境智能保护人名专名；严格纯繁零触碰共用字）' });
+        if (!pick) {
+          return;
+        }
+        if (editor.document.isClosed) {
+          return noDoc();
+        }
+        mode = pick.mode;
+        preview = !!pick.preview;
+      }
+
       const doc = editor.document;
       const startVersion = doc.version;
       let out;
       let r;
       if (isLargeDocument(doc)) {
         const text = typeof docText === 'function' ? docText(doc) : docLines(doc).join('\n');
-        const runT2s = () => organizeWorker().run('t2s', { text });
+        const runT2s = () => organizeWorker().run('t2s', { text, mode });
         const res = typeof vscode.window.withProgress === 'function'
           ? await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: '繁体转简体（大文件后台处理中…）' }, runT2s)
           : await runT2s();
@@ -279,48 +390,74 @@ function registerOrganizeCommands({ reg, panel, checker, cfg }) {
         r = res.summary;
       } else {
         const lines = docLines(doc);
-        const summary = createChangeSummary();
-        out = lines.map((l, idx) => {
-          const { output, changes } = t2sDetail(l);
-          summary.add(changes, idx + 1);
-          return output;
-        });
-        r = summary.result();
+        const res = convertLines(lines, { mode });
+        out = res.lines;
+        r = res.summary;
       }
       if (r.totalChanges === 0) {
-        return vscode.window.showInformationMessage('文件中没有繁体字');
+        if (mode === MODES.STRICT && r.protectedTotal > 0) {
+          return vscode.window.showInformationMessage(
+            '严格纯繁模式下没有可转换的纯繁体字（文中 ' + r.protectedTotal + ' 处简繁共用字已按严格模式原样保留）'
+          );
+        }
+        return vscode.window.showInformationMessage('文件中没有可转换的繁体字');
       }
+
+      const modeLabel = mode === MODES.STRICT ? '严格纯繁' : '语境智能';
+      if (
+        preview &&
+        doc.uri &&
+        vscode.Uri && typeof vscode.Uri.parse === 'function' &&
+        vscode.commands && typeof vscode.commands.executeCommand === 'function' &&
+        ensurePreviewProvider()
+      ) {
+        const baseName = (doc.fileName || '').split(/[\\/]/).pop() || 'untitled.txt';
+        const previewUri = vscode.Uri.parse(
+          PREVIEW_SCHEME + ':/t2s/' + (++_previewSeq) + '/' + encodeURIComponent(baseName)
+        );
+        const previewKey = previewUri.toString();
+        const lineEol = typeof eolOf === 'function' ? eolOf(doc) : '\n';
+        _previewStore.set(previewKey, out.join(lineEol));
+        try {
+          const ch = t2sChannel();
+          renderT2sReport(ch, doc.fileName, mode, r, true);
+          ch.show(true);
+          await vscode.commands.executeCommand(
+            'vscode.diff',
+            doc.uri,
+            previewUri,
+            baseName + '（繁→简预览 · ' + modeLabel + '）',
+            { preview: true }
+          );
+          const choice = await vscode.window.showInformationMessage(
+            '繁→简预览（' + modeLabel + '）：共 ' + r.totalChanges + ' 处替换（' + r.changedLines + ' 行，其中语境判定 ' + r.contextualChanges + ' 处）。请核对对比视图与转换清单后确认。',
+            '确认应用转换',
+            '放弃'
+          );
+          await closePreviewTab(previewKey);
+          if (choice !== '确认应用转换') {
+            ch.appendLine('── 已放弃本次转换，原文档未作修改 ──');
+            return;
+          }
+          if (doc.isClosed) return noDoc();
+          if (startVersion !== undefined && doc.version !== startVersion) {
+            return vscode.window.showWarningMessage('预览期间原文档内容已变化，为避免覆盖您的编辑，请重新运行繁体转简体');
+          }
+        } finally {
+          _previewStore.delete(previewKey);
+        }
+      }
+
       const ok = await applyLines(
         editor,
         out,
-        '已转换 ' + r.changedLines + ' 行（' + r.totalChanges + ' 处），清单已输出到「繁简转换清单」面板；不满意可 Ctrl+Z 撤销'
+        '已转换 ' + r.changedLines + ' 行（共 ' + r.totalChanges + ' 处：纯繁 ' + r.strictChanges + ' 处、语境 ' + r.contextualChanges + ' 处），清单已输出到「繁简转换清单」面板；不满意可 Ctrl+Z 撤销'
       );
       if (!ok) {
         return;
       }
-      // 清单面板: 真实替换按次数降序 + 长词组优先, 行号最多展示 12 个; 恒等词组保护单列
-      const byCount = (a, b) =>
-        (b.count - a.count) || (b.from.length - a.from.length) || (a.from < b.from ? -1 : a.from > b.from ? 1 : 0);
       const ch = t2sChannel();
-      ch.clear();
-      ch.appendLine('繁→简 转换清单 —— ' + (editor.document.fileName || '').split(/[\\/]/).pop());
-      ch.appendLine('共 ' + r.totalChanges + ' 处替换 · ' + r.changedLines + ' 行变化 · ' + r.real.length + ' 个字/词（按出现次数排序）');
-      ch.appendLine('─'.repeat(56));
-      for (const e of r.real.sort(byCount)) {
-        const shown = e.lines.slice(0, 12).join(', ');
-        const more = e.lines.length > 12 ? ' …共' + e.lines.length + '行' : '';
-        const tag = e.from.length > 1 ? '（词组）' : '';
-        ch.appendLine(e.from + ' → ' + e.to + tag + ' ×' + e.count + '　行 ' + shown + more);
-      }
-      if (r.protectedTotal > 0) {
-        ch.appendLine('─'.repeat(56));
-        ch.appendLine('词组保护（文本未变，不计入替换）×' + r.protectedTotal + ' 处：');
-        for (const e of r.protected.sort(byCount)) {
-          const shown = e.lines.slice(0, 12).join(', ');
-          const more = e.lines.length > 12 ? ' …共' + e.lines.length + '行' : '';
-          ch.appendLine(e.from + '（保护）×' + e.count + '　行 ' + shown + more);
-        }
-      }
+      renderT2sReport(ch, doc.fileName, mode, r, false);
       ch.show(true); // true = 保持编辑器焦点
     } finally {
       _t2sRunning = false;
@@ -331,5 +468,7 @@ function registerOrganizeCommands({ reg, panel, checker, cfg }) {
 function disposeOrganize() {
   if (_t2sChannel) { _t2sChannel.dispose(); _t2sChannel = null; }
   if (_organizeWorker) { _organizeWorker.dispose(); _organizeWorker = null; }
+  _previewStore.clear();
+  if (_previewProviderSub) { _previewProviderSub.dispose(); _previewProviderSub = null; }
 }
 module.exports = { registerOrganizeCommands, disposeOrganize };

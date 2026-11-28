@@ -50,8 +50,8 @@
   </tr>
   <tr>
     <td width="50%">
-      <strong>✨ One-Click Formatting &amp; T2S Conversion</strong><br />
-      Smart line-wrap merging, indent normalization, blank-line cleanup, chapter spacing, one-pass volume+chapter numeral conversion, ellipsis normalization (preserving alphanumeric middots like <code>3·15</code>), corner-to-curly quotes, dual-mode fullwidth conversion, and OpenCC-backed Traditional-to-Simplified conversion with a frequency report of real changes and protected proper nouns.
+      <strong>✨ One-Click Formatting &amp; Context-Aware T2S</strong><br />
+      Smart line-wrap merging, indent normalization, blank-line cleanup, chapter spacing, one-pass volume+chapter numeral conversion, ellipsis normalization (preserving alphanumeric middots like <code>3·15</code>), corner-to-curly quotes, dual-mode fullwidth conversion, and two-stage Traditional-to-Simplified conversion (deterministic pure-Traditional map + <code>Intl.Segmenter</code> syntactic disambiguation) with Strict/Smart modes and side-by-side Diff preview confirmation.
     </td>
     <td width="50%">
       <strong>📥 Pixiv &amp; cool18 Scraping &amp; Folder Batching</strong><br />
@@ -154,7 +154,7 @@ Press `Alt+F10` / `Alt+F11` or click **$(book) 小说工具箱** in the status b
   - **Gap &amp; duplicate checks**: Groups chapters per volume to detect skipped or duplicated numbers across Arabic, Chinese (including abbreviated forms like `一百一二`), and English `Chapter N` headings.
   - **Unify chapter numerals**: Converts leading volume and chapter Arabic/fullwidth digits in recognized chapter headings to Chinese numerals in a single pass (including `第 12 章` → `第十二章` and `第1卷 第12章` → `第一卷 第十二章`), leaving body numbers untouched.
 - **Text Conversions**:
-  - **Traditional to Simplified (T2S)**: Built on OpenCC dictionaries plus CJK Compatibility Ideographs, Japanese Shinjitai variants, novel-context overrides (`著→着`, `祇→只`, `瞭→了`, `妳/牠/姪`), and historical misconversion repairs with zero false changes across GB2312 Simplified characters. Only outputs that would mutate on a second pass receive re-entry guards, keeping the protected-phrase report focused on genuine proper nouns.
+  - **Traditional to Simplified (T2S)**: Two-stage zero-dependency engine combining a deterministic pure-Traditional character table (OpenCC characters + CJK Compatibility Ideographs + Japanese Shinjitai with transitive closure) and `Intl.Segmenter` word-boundary/syntactic disambiguation with document-level tone awareness—eliminating static phrase-table false positives while protecting personal names and orthodox Simplified characters (`捱/薹/吒/袷/榘/濛`). Supports **Context Smart** and **Strict Pure-Traditional** modes, optional side-by-side `vscode.diff` preview confirmation before applying, and a three-section report (contextual changes, strict character changes, retained ambiguous characters).
   - **Ellipsis Normalization**: Collapses runs of punctuation dots (`≥4` dots → `……`, `2–3` dots → `…`), leaves decimals/periods and alphanumeric/CJK middots (`哈利·波特`, `3·15`) alone, and reports stray isolated dots.
   - **Corner Quotes &amp; Fullwidth to Halfwidth**: Maps `「」→“”` and `『』→‘’` with nested counts; converts fullwidth ASCII either in safe mode (preserving Chinese punctuation) or full mode while always keeping fullwidth spaces (`　`) and CJK/kana intact.
 
@@ -255,7 +255,7 @@ Run **Batch Process Folder** (Organize · Chapters & Batch or Command Palette) t
 | | `novelToolkit.indent` | Add/normalize first-line indentation |
 | | `novelToolkit.removeBlankLines` | Remove all blank lines |
 | | `novelToolkit.blankBeforeChapters` | Insert single blank line before chapters (except first) |
-| **Text &amp; Chapters** | `novelToolkit.t2sFile` | Convert Traditional to Simplified Chinese with change report |
+| **Text &amp; Chapters** | `novelToolkit.t2sFile` | Convert Traditional to Simplified Chinese (Smart/Strict modes, optional Diff preview) |
 | | `novelToolkit.normalizeEllipsis` | Normalize ellipsis dots |
 | | `novelToolkit.replaceCornerQuotes` | Replace corner quotes (`「」` → `“”`, `『』` → `‘’`) |
 | | `novelToolkit.fullwidthToHalfwidth` | Convert fullwidth characters to halfwidth (2 modes) |
@@ -332,7 +332,7 @@ Requires **VS Code 1.70+** and **Node.js**. See [CHANGELOG.md](CHANGELOG.md) for
 | `npm test` | Runs `node test/run-all.js` across syntax, engine, offline scraping, panel, batch, command, and regression suites |
 | `node test/wiring-audit.js` | Audits alignment across command registration, `package.json`, keybindings, all-source settings reads, and `RUNNABLE` / `HOST_COMMANDS` / `PUSH_TYPES` |
 | `npm run update` | Packages a local VSIX, force-installs it into VS Code, verifies the installed version, and cleans up temporary artifacts |
-| `node scripts/gen-zh-data.js` | Regenerates `src/engine/zh-convert-data.js` from OpenCC source dictionaries |
+| `node scripts/gen-zh-data.js` | Regenerates deterministic character table `src/engine/zh-convert-data.js` from OpenCC source dictionaries |
 
 > Offline scraping tests run against local fixtures and mocked HTTP/Fetcher layers to verify parsing, ordering, resume, and safety logic—they do not assert live upstream site availability.
 
@@ -353,5 +353,5 @@ novel-toolkit/
 ---
 
 <div align="center">
-  Released under the <a href="LICENSE">MIT License</a> · Traditional-to-Simplified tables built from OpenCC (Apache-2.0) data with novel-specific rules
+  Released under the <a href="LICENSE">MIT License</a> · Deterministic character table built from OpenCC (Apache-2.0) data with built-in syntactic disambiguation
 </div>

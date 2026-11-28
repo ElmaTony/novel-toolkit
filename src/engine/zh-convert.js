@@ -1,193 +1,562 @@
 'use strict';
 
-// 繁→简 转换引擎（v3: OpenCC 全量字表 + 变体组合 + GB2312 简体零误伤）
+// 繁→简 转换引擎（v4: 确定性纯繁字形表 + Intl.Segmenter 分词与句法语境判定）
 //
-// 数据层: zh-convert-data.js —— scripts/gen-zh-data.js 从 OpenCC 生成
-//   - ~3600 字对（繁→简主表 + CJK 兼容区/日文新字体组合, 简体同形字已拦截）
-//   - ~480 歧义词组（乾坤/瞭望/回覆/神祇…, 先于字符层匹配）
-//
-// 手工层: OpenCC 保守策略不覆盖、但小说文本高频的场景
-//   - 著→着   看著/拿著/想著…; 著作/著名/显著 等 40+ 词组保护（繁/简双键）
-//   - 祇→只   祇是/祇有/祇能…; 神祇 词组保护
-//   - 瞭→了   瞭解/瞭如指掌…; 瞭望/瞭哨 词组保护
-//   - 儸→罗   OpenCC 映射为㑩; 小说中仅见"侏儸紀", 覆盖为罗
-//   - 妳/牠/姪/錬/徚/覇/槪/汚/倐 等 10 个变体字 OpenCC 未收
+// 设计原则:
+//   1. 彻底移除静态词库硬匹配（不再因“一坏/打坏/拉坏/捏坏/沈思远/茵藉”等造成误伤）
+//   2. 严格区分「纯繁字形」与「简繁共用分化字」:
+//      - CHARS 仅包含确定性纯繁/异体/CJK兼容区/日文新字体映射
+//      - 著/乾/瞭/祇/徵/於/藉/覆/沈/麽/甦/昇/麴 等 13 个分化字移出单字表，由语境层精准判定
+//   3. 支持双档位:
+//      - smart  (语境智能): 纯繁字形 + 全文/行级基调感知 + 分词与句法槽位判定（默认）
+//      - strict (严格纯繁): 仅转换确定性纯繁字形，简繁共用分化字一律保留
 //
 // API:
-//   t2s(text)          → string          （保持不变）
-//   t2sDetail(text)    → { output, changes: [{from, to}] }  转换明细（词组级/字符级）
-//
-// 匹配: 词组按首字分桶 + 桶内长词优先, 大文件无全表扫描
+//   MODES                                 → { SMART: 'smart', STRICT: 'strict' }
+//   t2s(text, options?)                   → string
+//   t2sDetail(text, options?)             → { output, changes }
+//   convertLines(lines, options?)         → { lines, summary }
+//   createChangeSummary()                 → 汇总器 { totalChanges, strictChanges, contextualChanges, changedLines, real, protected, protectedTotal }
 
-const { CHARS, PHRASES } = require('./zh-convert-data');
+const { CHARS } = require('./zh-convert-data');
 
-// ── 手工补充字符（覆盖/补充 OpenCC 默认）──
-const EXTRA_CHARS = [
-  '著着', // OpenCC 不转; 小说中助词用法占绝对多数
-  '祇只', // OpenCC 默认保持; 小说中"祇是/祇有"高频
-  '瞭了', // OpenCC 默认保持; 瞭解 ≫ 瞭望, 瞭望/瞭哨由词组保护
-  '儸罗', // OpenCC 映射为㑩(猡㑩义); 小说中仅见"侏儸紀", 覆盖为罗
-  '倐倏', // 异体字, OpenCC 未收
-  // OpenCC 未收的变体字（原手工表遗留, 实测出现于网文）
-  '妳你', '牠它', '姪侄', '錬炼', '徚悚', '覇霸', '槪概', '汚污',
-  // 台湾正字/异体字（OpenCC 以"台湾标准字形"为由不收; 简体输出需要转换）
-  // 来源: OpenCC STCharacters 反查漏网（繁体候选未被 TS 收录且非 GB2312 简体目标）
-  '暱昵', '菓果', '鎗枪', '燄焰', '瑯琅', '揹背', '甦苏',
-  '籐藤', '荳豆', '隄堤', '拏拿', '斲斫', '蘗檗', '濬浚',
-  // 误伤还原映射（v0.16.2 的 TWVariants/JP 错误映射把简体转成了这些异体字;
-  // 值均为 GB2312 未收录字, 简体文本中不会合法出现, 补入零冲突）
-  // 冲突值(滤/缺/豫/辨/艺/滨/罐/夹/丝/糖 本身是合法简体)无法映射, 只能靠原文重转
-  '襃褒', '痺痹', '飜翻', '晄晃', '郞郎', '萠萌', '甁瓶',
-  '愼慎', '敍叙', '硏研', '睪睾', '簷檐', '㩩罗',
-];
+const MODES = Object.freeze({
+  SMART: 'smart',
+  STRICT: 'strict',
+});
 
-// ── 手工补充词组 ──
-// 著系说明: EXTRA_CHARS 有 著→着, 但"著"在简体中也是合法字（显著/著作）,
-// 因此含"著"的合法词需要 繁体键 + 简体键 双份保护（繁键钉住繁体输入, 简键钉住简体输入）
-const EXTRA_PHRASES = [
-  // 著 (zhù, 显著义) 保留繁形, 其余场景 著→着 —— 简体键
-  ['著作', '著作'], ['著名', '著名'], ['著称', '著称'], ['著述', '著述'],
-  ['著者', '著者'], ['原著', '原著'], ['名著', '名著'], ['编著', '编著'],
-  ['译著', '译著'], ['论著', '论著'], ['合著', '合著'], ['专著', '专著'],
-  ['遗著', '遗著'], ['拙著', '拙著'], ['大著', '大著'], ['昭著', '昭著'],
-  ['卓著', '卓著'], ['显著', '显著'], ['土著', '土著'], ['巨著', '巨著'],
-  ['执著', '执著'], ['著录', '著录'],
-  // 注意: 不保护"著书/著書" —— 助词"著+書"（看著書）频率远高于动宾"著書"（著书立说）
-  // 著系 —— 繁体键
-  ['著稱', '著称'], ['編著', '编著'], ['譯著', '译著'], ['論著', '论著'],
-  ['專著', '专著'], ['遺著', '遗著'], ['顯著', '显著'], ['執著', '执著'],
-  ['著錄', '著录'],
-  // 甚麼 → 什么（OpenCC 按字保守不转）
-  ['甚麼', '什么'], ['甚麽', '什么'],
-  // 藉系"借"义补全（OpenCC 词组缺这三条）
-  ['藉著', '借着'], ['藉詞', '借词'], ['藉機', '借机'],
-  // 简体合法词钉住（GB2312 内的歧义字, 字符层会转, 词组层挡回）
-  ['瞭哨', '瞭哨'],
-  ['哪吒', '哪吒'],           // 吒→咤 会误伤"哪吒"
-  ['乾清宫', '乾清宫'], ['乾陵', '乾陵'], // 乾→干 的简体专名
-  ['乾嘉', '乾嘉'], ['乾道', '乾道'],     // 年号保留乾
-  ['文徵明', '文徵明'],                   // 明代画家, 人名保留徵
-  ['宮商角徵羽', '宫商角徵羽'],           // 五音之徵(zhǐ) 保留
-  // 误伤还原词组（v0.16.2 误伤后的固定词形 → 正确词形; 均为无意义词形, 简体文本不会天然出现）
-  ['艺艺', '芸芸'],     // 芸芸众生 曾被误转为 艺艺众生
-  ['豫以', '予以'],     // 予以/豫以
-  ['沙家滨', '沙家浜'], // 地名
-  ['滤剧', '沪剧'], ['滤上', '沪上'], ['滤语', '沪语'], // 沪 误伤族
-];
-
-// ── 字符表 ──
+// ── 第 1 阶段: 确定性纯繁字形表 ──
 const T2S = new Map();
-for (const pair of [...CHARS, ...EXTRA_CHARS]) {
-  if (pair.length !== 2) { throw new Error('zh-convert 字对长度错误: ' + JSON.stringify(pair)); }
+for (const pair of CHARS) {
+  if (typeof pair !== 'string' || pair.length !== 2) {
+    throw new Error('zh-convert 字对长度错误: ' + JSON.stringify(pair));
+  }
   const t = pair[0];
   const s = pair[1];
-  if (t === s || t.codePointAt(0) < 0x2E80 || s.codePointAt(0) < 0x2E80) { continue; }
+  if (t === s || t.codePointAt(0) < 0x2E80 || s.codePointAt(0) < 0x2E80) {
+    continue;
+  }
   T2S.set(t, s);
 }
 
-// ── 词组桶: 首字 → [[繁词, 简词], ...], 桶内长词优先 ──
-// 恒等词组（乾坤→乾坤）必须保留: 它们的作用是"挡住"字符层的 乾→干
-// 同键按后者优先去重，保证 EXTRA_PHRASES 可覆盖 OpenCC 默认词组。
-const _PHRASE_MAP = new Map();
-for (const [t, s] of [...PHRASES, ...EXTRA_PHRASES]) {
-  if ([...t].length < 2) { continue; }
-  _PHRASE_MAP.set(t, s);
-}
-const _BUCKETS = new Map();
-for (const [t, s] of _PHRASE_MAP) {
-  const head = t[0];
-  if (!_BUCKETS.has(head)) { _BUCKETS.set(head, []); }
-  _BUCKETS.get(head).push([t, s]);
-}
-for (const bucket of _BUCKETS.values()) {
-  bucket.sort((a, b) => b[0].length - a[0].length);
-}
-// 仅当输出词形再次运行 _convert 会被破坏时，才补入二次保护词条（避免纯简体词污染“词组保护”清单）。
-const _DIRTY_BUCKETS = new Set();
-for (const [source, output] of _PHRASE_MAP) {
-  if (source === output || [...output].length < 2) continue;
-  if (_convert(output, false).result !== output) {
-    const head = output[0];
-    const bucket = _BUCKETS.get(head) || [];
-    if (!bucket.some(([key]) => key === output)) {
-      bucket.push([output, output]);
-      _BUCKETS.set(head, bucket);
-      _DIRTY_BUCKETS.add(head);
-    }
+const PAIRS = [...CHARS];
+
+// ── 分词器（Node / Electron 原生 ICU Intl.Segmenter，零外部依赖）──
+const SEGMENTER = typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function'
+  ? new Intl.Segmenter('zh', { granularity: 'word' })
+  : null;
+
+// ── 简繁共用分化字集合 ──
+const AMBIGUOUS_SET = new Set(['著', '乾', '瞭', '祇', '徵', '於', '藉', '覆', '沈', '麽', '甦', '昇', '麴']);
+const AMBIGUOUS_TRIGGER_RE = /[著乾瞭祇徵於藉覆沈麽甦昇麴]|甚么/;
+
+// ── 全文/单行繁简基调感知 ──
+const SIMP_ONLY_SET = new Set([
+  ...'体国学说这发对没会过还们个时间长开关见无爱东车马门书动进着么为现经头实样种点话气给几问让觉听师从来欢',
+]);
+const TRAD_HINT_RE = /(?:甚麼|甚麽|瞭解|明瞭|瞭如指掌|瞭若指掌|回覆|答覆|反覆|重覆|憑藉|藉口|藉由|藉助|祇是|祇有|祇能)/g;
+
+function countContextSignals(text) {
+  let tradCount = 0;
+  let simpCount = 0;
+  if (!text) return { tradCount, simpCount };
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (T2S.has(ch)) tradCount++;
+    else if (SIMP_ONLY_SET.has(ch)) simpCount++;
   }
-}
-for (const head of _DIRTY_BUCKETS) {
-  _BUCKETS.get(head).sort((a, b) => b[0].length - a[0].length);
+  const hints = text.match(TRAD_HINT_RE);
+  if (hints) tradCount += hints.length;
+  return { tradCount, simpCount };
 }
 
-function _convert(text, collect) {
-  const changes = collect ? [] : null;
-  let result = '';
-  let i = 0;
-  while (i < text.length) {
-    const ch = text[i];
-    const bucket = _BUCKETS.get(ch);
-    if (bucket) {
-      let matched = false;
-      for (const [phrase, replacement] of bucket) {
-        if (text.startsWith(phrase, i)) {
-          result += replacement;
-          if (collect) { changes.push({ from: phrase, to: replacement }); }
-          i += phrase.length;
-          matched = true;
-          break;
+function analyzeLinesContext(lines) {
+  let tradCount = 0;
+  let simpCount = 0;
+  for (const line of lines) {
+    const c = countContextSignals(line);
+    tradCount += c.tradCount;
+    simpCount += c.simpCount;
+  }
+  return { tradCount, simpCount };
+}
+
+function computeTone(lineText, docCtx) {
+  const { tradCount: lineTrad, simpCount: lineSimp } = countContextSignals(lineText);
+  const isPureSimplified =
+    (!!docCtx && docCtx.tradCount === 0 && docCtx.simpCount >= 2) ||
+    (lineTrad === 0 && lineSimp >= 2 && (!docCtx || docCtx.tradCount < docCtx.simpCount * 0.05));
+  const hasStrongTrad =
+    lineTrad > 0 ||
+    (!!docCtx && docCtx.tradCount > 0 && docCtx.tradCount >= docCtx.simpCount * 0.2) ||
+    (lineSimp === 0 && (!docCtx || docCtx.simpCount === 0 || docCtx.tradCount > 0));
+  return { isPureSimplified, hasStrongTrad, lineTrad, lineSimp };
+}
+
+// ── 工具集与高频槽位字符表 ──
+const CJK_RE = /[\u3400-\u9FFF]/;
+const isCjk = (ch) => !!ch && CJK_RE.test(ch);
+
+function buildTokenMap(text) {
+  const tokenAt = new Array(text.length);
+  if (!SEGMENTER) {
+    for (let i = 0; i < text.length; i++) tokenAt[i] = { text: text[i], start: i, end: i + 1 };
+    return tokenAt;
+  }
+  for (const seg of SEGMENTER.segment(text)) {
+    const entry = { text: seg.segment, start: seg.index, end: seg.index + seg.segment.length };
+    for (let k = entry.start; k < entry.end; k++) {
+      tokenAt[k] = entry;
+    }
+  }
+  return tokenAt;
+}
+
+// ② 瞭
+const LIAO_AFTER_MING_OK = new Set([...'的了地吗呢吧啊呀于在，。！？；：、”’」） ']);
+
+// ③ 祇
+const QI_DEITY_PREV = new Set([...'神地山川水天灵古诸众百群仙魔妖鬼星龙皇社祭上下']);
+const QI_PROPER_NEXT = new Set([...'园树林桓']);
+const QI_ADV_NEXT = new Set([...'是有能可好得要须求愿怕怪恨见闻觉知管顾道说剩留存限凭因为当消争图占差欠缺算用看听想望等够让不']);
+
+// ④ 藉
+const JIE_KEEP_PREV = new Set([...'慰狼枕蕴酝凌茵顾蹂藉']);
+const JIE_TO_JIE_NEXT = new Set([...'口助由以此机故词端手重']);
+
+// ⑤ 覆
+const FU_PHRASES = new Set([
+  '回覆', '答覆', '反覆', '重覆', '批覆', '函覆', '电覆',
+  '示覆', '核覆', '申覆', '禀覆', '见覆', '拜覆', '钧覆',
+]);
+
+// ⑥ 甦 / 昇 / 麴
+const SHENG_NEXT = new Set([...'华降迁级温空天腾平起']);
+const SHENG_PREV = new Set([...'东回上提攀晋飞高直冉']);
+const SHENG_AFTER_PREV_OK = new Set([...'的了着过地得吗呢吧啊呀么，。！？；：、”’」） ']);
+const QU_PREV = new Set([...'酒红神大小麦米']);
+const QU_NEXT = new Set([...'霉蘖酒']);
+
+// ⑦ 徵
+const ZHI_MUSIC_PREV = new Set([...'角变流宫商']);
+const ZHI_MUSIC_NEXT = new Set([...'羽音调弦声']);
+const ZHENG_PREV = new Set([...'特象表病症预瑞吉凶奇明旁足信无有应出远亲课捐免开追强']);
+const ZHENG_NEXT = new Set([...'兆象候兵募召收用集聘求询讨伐战税粮发调选引信婚友稿得服']);
+
+// ⑧ 乾
+const QIAN_NEXT = new Set([...'坤隆嘉道元阳天罡卦象爻宅造旦州县陵帝皇王后妃朝国宗门派教宫殿清盛世闼连']);
+const QIAN_PREV_CHECK = new Set([...'大康北南后']);
+const GAN_NEXT = new Set([...'净燥涸旱裂渴涩瘪巴枯脆杯粮果货菜肉鱼贝丝片粉面冰尸柴草花叶洗呕咳笑哭嚎瞪急着等坐看站靠吃拿领股红白酪爹娘妈爸亲']);
+const GAN_PREFIX_KIN = ['乾儿子', '乾女儿', '乾妹妹', '乾姐姐', '乾哥哥', '乾弟弟', '乾断食'];
+const GAN_PREV_FOOD = new Set([...'饼肉豆鱼果菜笋梅虾茶木']);
+const GAN_FOUR_WORDS = new Set(['外强中乾', '乳臭未乾', '口乾舌燥', '唇乾口燥', '精血枯乾', '天乾物燥', '外乾内湿']);
+const GAN_VERB_PREV = new Set([...'喝吃吸擦拭抹拧晒晾烤烘吹沥抽榨哭流烧煮熬风阴冻']);
+const GAN_VERB_NEXT = new Set([...'了掉净透完光干着过，。！？；：、”’」） 眼泪水汗酒茶血衣服头发身体']);
+const GAN_STATE_PREV2 = new Set(['还没', '已经', '尚未', '不曾', '快要']);
+const GAN_STATE_PREV1 = new Set([...'没未不半全变发口舌唇嗓']);
+const GAN_STATE_NEXT = new Set([...'了透呢吗吧啊，。！？；：、”’」） ']);
+
+// ⑨ 於
+const YU_KEEP_NEXT = new Set([...'菟乎戏邑陵潜']);
+const YU_SURNAME_FOLLOW_RE = /^(?:氏|家|府|公|老|总|师|兄|姐|叔|伯|姨|爷|奶|先生|小姐|夫人|大人|公子|姑娘|掌柜|大夫|教授|博士|院长|局长|主任|将军|尚书|侍郎)/;
+const YU_PREP_PREV = new Set([
+  ...'在对关属由至处出源始终等大小高低多少优劣异便利善勇敢乐急忙困死生立位基鉴忠耻苦止流归趋合适见闻载溶亡败重轻强弱先后早晚长短难易安甘免溺偏勤疏习限严志专惯羞懒怯公诸著称了然留存居坐行止发源受制取决求助无济莫过不亚无异有别投身置身致力献身立足着眼归功归咎受惠臣服屈服服务隶属受聘就读毕业受命出生来自周游流连沉迷沉浸',
+]);
+const YU_PREP_NEXT = new Set([
+  ...'此斯今心事理法情公私人己我你他她它世无乱万百千各某何其那这年月日春秋冬夏京江海山天下中内前',
+]);
+const YU_SHI_COMMON = new Set([...'无界上人间代道俗']);
+
+// ⑩ 著
+const ZHU_KEEP_PREV = new Set([...'名原专编译合论遗拙巨新近旧显昭卓土久素夙超']);
+const ZHE_DA_NEXT = new Set([...'胆肚嗓眼步手嘴舌口']);
+const ZHE_ZHI_NEXT = new Set([...'刀剑枪戟笔鞭扇杖弓盾手杯盏棋子']);
+const ZHU_AFTER_NEXT = new Set([...'作述者名称录书文史言说论定']);
+const ACTION_VERBS_BEFORE_ZHU = new Set([
+  ...'看读拿抱捧翻握举带背夹指盯写抄听念托提拎摸撕藏留放摆塞垫枕压盖披穿戴骑坐站躺走跑跳笑哭喊叫骂问道想望盼等找寻追赶拉扯推拽搂亲吻吃喝咬吞含吐吹吸点烧照映闪露怀持',
+]);
+const ZHE_RIGHT_CLOSER = new Set([...'）)]】》']);
+const ZHE_SPOKEN_VERB_BEFORE = new Set([...'用犯管说合数够摸睡找猜碰见买借点烧冻凉吓累饿憋']);
+const ZHE_ZHUO_WORDS = new Set([
+  '著急', '著手', '著落', '著迷', '著魔', '著想', '著重', '著眼',
+  '著实', '著凉', '著火', '著陆', '著色', '著墨', '著笔', '著装',
+  '衣著', '穿著', '附著', '沉著', '胶著',
+]);
+const ZHE_OBJ_NEXT = new Set([...'我你他她它这那哪了呢吧吗啊呀的得地起下出进回开来去过']);
+
+// ⑪ 沈
+const SHEN_FIXED_WORDS = [
+  '破釜沈舟', '折戟沈沙', '折戟沈河', '死气沈沈', '黑沈沈', '暗沈沈',
+  '阴沈沈', '阴阴沈沈', '乌沈沈', '墨沈沈', '昏沈沈', '沈甸甸',
+  '沈不住气', '沈住气', '沈得住气', '意志消沈', '石沈大海', '沈鱼落雁',
+  '落雁沈鱼', '载浮载沈', '载沈载浮', '雁杳鱼沈', '鱼沈雁杳',
+];
+const SHEN_TAIL_PREV = new Set([...'深低昏阴消浮下击']);
+const SHEN_NAME_CALL_PREV2 = new Set([...'与和同对向叫喊找见姓']);
+const SHEN_TAIL_NEXT_OK = new Set([...'的了着过地得吗呢吧啊不下来去入起透度感，。！？；：、”’」） ']);
+const SHEN_AFTER_WORD_OK = new Set([
+  ...'的了着过地得吗呢吧啊呀么不下来去出入起开住到在从于向往把被让给和与及或而但却又也还都只就才正已曾很太更最再良片许半一多之里中寡，。！？；：、”’」） ',
+]);
+const SHEN_FIXED_3 = ['沈没成本', '沈积岩', '沈砂池', '沈淀物', '沈淀剂', '沈滞性'];
+const SHEN_HEAD_STRICT_TRAD = new Set([...'闷沦淀积滞郁疴']);
+const SHEN_HEAD_SAFE_NEXT = new Set([...'溺湎痼痛浸睡迷寂吟没船降陷落浊']);
+const SHEN_PERSON_ACTION_AFTER = new Set([...'说道笑看望问点头转身皱眉']);
+const SHEN_HEAD_AMBIG_NEXT = new Set([...'默思静重醉']);
+const SHEN_STATE_AFTER_RE = /^(?:不语|寡言|不醒|下来|片刻|良久|许久|半晌|已久|多时|一阵|一会儿|之中)/;
+const SHEN_STATE_BEFORE_RE = /(?:陷入|保持|打破|一片|一阵|一番|几分|十分|非常|极为|颇为|格外|有些|略显|显得|变得|愈发|越发|渐渐|久久|长久|短暂|面色|神色|脸色|心情|心头|气氛|空气|声音|嗓音|语气|语调|脚步|眼皮|脑袋|呼吸|胸口|房间里|屋里|室内|低头|闭目)[了的地]*$/;
+
+// ── 12 类分化字判定 ──
+function decideAmbiguous(ch, i, s1, raw, tone, tokenAt) {
+  const n = s1.length;
+  const prev = i > 0 ? s1[i - 1] : '';
+  const next = i + 1 < n ? s1[i + 1] : '';
+
+  switch (ch) {
+    case '麽': {
+      if (prev && '什甚怎那这多干'.includes(prev)) return '么';
+      return '麽';
+    }
+    case '瞭': {
+      if (next === '解' || next === '然') return '了';
+      if (s1.startsWith('瞭如指掌', i) || s1.startsWith('瞭若指掌', i)) return '了';
+      if (next === '如' && s1[i + 2] === '指') return '了';
+      if (prev === '明' && (i + 1 === n || LIAO_AFTER_MING_OK.has(next))) return '了';
+      return '瞭';
+    }
+    case '祇': {
+      if (QI_DEITY_PREV.has(prev)) return '祇';
+      if (i >= 2 && s1.slice(i - 2, i + 1) === '阿僧祇') return '祇';
+      if (QI_PROPER_NEXT.has(next)) return '祇';
+      if (QI_ADV_NEXT.has(next)) return '只';
+      return '祇';
+    }
+    case '藉': {
+      if (JIE_KEEP_PREV.has(prev) || next === '藉') return '藉';
+      if (prev === '凭' || JIE_TO_JIE_NEXT.has(next) || raw[i + 1] === '著' || s1[i + 1] === '着') return '借';
+      return '藉';
+    }
+    case '覆': {
+      if (tone.isPureSimplified) return '覆';
+      if (
+        (i + 2 <= n && i >= 2 && s1.slice(i - 2, i + 2) === '反反覆覆') ||
+        (i >= 3 && s1.slice(i - 3, i + 1) === '反反覆覆') ||
+        (i >= 1 && i + 3 <= n && s1.slice(i - 1, i + 3) === '反反覆覆')
+      ) {
+        return '复';
+      }
+      const pair = prev + '覆';
+      if (FU_PHRASES.has(pair)) {
+        const tok = tokenAt[i];
+        if (!tok || tok.text.length <= 2 || tok.text.includes(pair)) return '复';
+      }
+      return '覆';
+    }
+    case '甦': {
+      if (prev === '复' || next === '醒' || next === '生') return '苏';
+      return '甦';
+    }
+    case '昇': {
+      if (tone.isPureSimplified) return '昇';
+      if (SHENG_NEXT.has(next)) return '升';
+      if (SHENG_PREV.has(prev) && (i + 1 === n || SHENG_AFTER_PREV_OK.has(next))) return '升';
+      return '昇';
+    }
+    case '麴': {
+      if (QU_PREV.has(prev) || QU_NEXT.has(next)) return '曲';
+      return '麴';
+    }
+    case '徵': {
+      if (i >= 3 && i + 2 <= n && s1.slice(i - 3, i + 2) === '宫商角徵羽') return '徵';
+      if (ZHI_MUSIC_PREV.has(prev) || ZHI_MUSIC_NEXT.has(next)) return '徵';
+      if (prev === '魏' || prev === '文') return '徵';
+      if (ZHENG_PREV.has(prev)) return '征';
+      if (ZHENG_NEXT.has(next)) {
+        // “徵发”既可是“征发”，也可能是人名“谢徵+发现”：若 next === '发' 且后接 '现/生/展/起/言' 视为人名后接动词
+        if (next === '发' && s1[i + 2] && '现生展起言'.includes(s1[i + 2])) return '徵';
+        return '征';
+      }
+      return '徵';
+    }
+    case '乾': {
+      const s4 = s1.slice(i, i + 4);
+      const s4b = i >= 1 ? s1.slice(i - 1, i + 3) : '';
+      if (
+        s4 === '乾乾净净' || s4 === '乾乾脆脆' || s4 === '乾乾巴巴' ||
+        s4b === '乾乾净净' || s4b === '乾乾脆脆' || s4b === '乾乾巴巴'
+      ) {
+        return '干';
+      }
+      if (
+        (i >= 2 && s1.slice(i - 2, i + 2) === '终日乾乾') ||
+        (i >= 3 && s1.slice(i - 3, i + 1) === '终日乾乾') ||
+        s1.startsWith('朝乾夕惕', Math.max(0, i - 1)) ||
+        s1.startsWith('乾乾翼翼', Math.max(0, i - 1))
+      ) {
+        return '乾';
+      }
+      if (QIAN_NEXT.has(next)) return '乾';
+      if (QIAN_PREV_CHECK.has(prev) && !GAN_NEXT.has(next)) return '乾';
+      if (GAN_NEXT.has(next)) return '干';
+      for (const kw of GAN_PREFIX_KIN) {
+        if (s1.startsWith(kw, i)) return '干';
+      }
+      if (GAN_PREV_FOOD.has(prev)) return '干';
+      for (let off = 0; off < 4; off++) {
+        const start = i - off;
+        if (start >= 0 && start + 4 <= n && GAN_FOUR_WORDS.has(s1.slice(start, start + 4))) {
+          return '干';
         }
       }
-      if (matched) { continue; }
+      if (!tone.isPureSimplified) {
+        if (GAN_VERB_PREV.has(prev) && (i + 1 === n || GAN_VERB_NEXT.has(next))) return '干';
+        const prev2 = i >= 2 ? s1.slice(i - 2, i) : '';
+        if ((GAN_STATE_PREV2.has(prev2) || GAN_STATE_PREV1.has(prev)) && (i + 1 === n || GAN_STATE_NEXT.has(next))) {
+          return '干';
+        }
+      }
+      return '乾';
     }
+    case '於': {
+      if (tone.isPureSimplified) return '於';
+      if (i >= 1 && s1.slice(i - 1, i + 2) === '樊於期') return '於';
+      if (YU_KEEP_NEXT.has(next) || prev === '姓') return '於';
+      if (YU_SURNAME_FOLLOW_RE.test(s1.slice(i + 1))) return '於';
+      if (tone.hasStrongTrad) {
+        if (next === '是') return '于';
+        if (YU_PREP_PREV.has(prev)) return '于';
+        if (YU_PREP_NEXT.has(next)) {
+          if (next === '世') {
+            const after = s1[i + 2];
+            if (after && isCjk(after) && !YU_SHI_COMMON.has(after)) return '於';
+          }
+          return '于';
+        }
+      }
+      return '於';
+    }
+    case '著': {
+      // 1. 保留槽优先
+      if (ZHU_KEEP_PREV.has(prev)) return '著';
+      if (prev === '大') {
+        if (ZHE_DA_NEXT.has(next)) return '着';
+        return '著';
+      }
+      if (prev === '执') {
+        if (ZHE_ZHI_NEXT.has(next)) return '着';
+        if (s1[i + 1] === '长' && ZHE_ZHI_NEXT.has(s1[i + 2])) return '着';
+        return '著';
+      }
+      if (ZHU_AFTER_NEXT.has(next) && !ACTION_VERBS_BEFORE_ZHU.has(prev)) return '著';
+      if ((i + 1 === n || ZHE_RIGHT_CLOSER.has(next)) && !ACTION_VERBS_BEFORE_ZHU.has(prev)) {
+        // 署名槽（曹雪芹著 / （鲁迅 著）），排除“看著。”这类标点前动作句
+        if (i + 1 === n || ZHE_RIGHT_CLOSER.has(next)) return '著';
+      }
+      // 2. 转换槽
+      if ((prev === '不' || prev === '得') && i >= 2 && ZHE_SPOKEN_VERB_BEFORE.has(s1[i - 2])) return '着';
+      if (ZHE_ZHUO_WORDS.has(prev + '著') || ZHE_ZHUO_WORDS.has('著' + next)) return '着';
+      if (ACTION_VERBS_BEFORE_ZHU.has(prev) && (ZHE_OBJ_NEXT.has(next) || i + 1 === n || '，。！？；：、”’」） '.includes(next))) return '着';
+      if (!tone.isPureSimplified && tone.hasStrongTrad && isCjk(prev)) return '着';
+      return '著';
+    }
+    case '沈': {
+      for (const fw of SHEN_FIXED_WORDS) {
+        const len = fw.length;
+        for (let start = Math.max(0, i - len + 1); start <= i && start + len <= n; start++) {
+          if (s1.slice(start, start + len) === fw) return '沉';
+        }
+      }
+      if (tone.isPureSimplified || !tone.hasStrongTrad) return '沈';
+      // 词尾槽
+      if (SHEN_TAIL_PREV.has(prev)) {
+        const prev2 = i >= 2 ? s1[i - 2] : '';
+        if (!SHEN_NAME_CALL_PREV2.has(prev2) && (i + 1 === n || SHEN_TAIL_NEXT_OK.has(next))) {
+          return '沉';
+        }
+      }
+      // 词首槽
+      let inFixed3 = false;
+      for (const f3 of SHEN_FIXED_3) {
+        if (s1.startsWith(f3, i)) { inFixed3 = true; break; }
+      }
+      const afterWord = i + 2 < n ? s1[i + 2] : '';
+      if (!inFixed3 && afterWord && !SHEN_AFTER_WORD_OK.has(afterWord)) {
+        // 三字人名/称谓强拦截（如 沈思远 / 沈静姝 / 沈小姐）
+        return '沈';
+      }
+      if (inFixed3) return '沉';
+      if (T2S.has(raw[i + 1]) && SHEN_HEAD_STRICT_TRAD.has(next)) return '沉';
+      if (SHEN_HEAD_SAFE_NEXT.has(next) && !SHEN_PERSON_ACTION_AFTER.has(afterWord)) return '沉';
+      if (SHEN_HEAD_AMBIG_NEXT.has(next)) {
+        if (
+          SHEN_STATE_AFTER_RE.test(s1.slice(i + 2)) ||
+          SHEN_STATE_BEFORE_RE.test(s1.slice(Math.max(0, i - 6), i)) ||
+          (next === '默' && (i + 2 === n || '，。！？；：、”’」） '.includes(afterWord)) && !'叫喊找问和与同对给是'.includes(prev))
+        ) {
+          return '沉';
+        }
+      }
+      return '沈';
+    }
+    default:
+      return ch;
+  }
+}
+
+// ── 内部行转换核心 ──
+function convertLine(line, options = {}, docCtx = null) {
+  const mode = options.mode === MODES.STRICT ? MODES.STRICT : MODES.SMART;
+  const collect = options.collect !== false;
+  if (!line) return { output: line, changes: [] };
+
+  const n = line.length;
+  const s1Chars = new Array(n);
+  let hasAmbiguous = false;
+  for (let i = 0; i < n; i++) {
+    const ch = line[i];
     const mapped = T2S.get(ch);
-    if (mapped) {
-      result += mapped;
-      if (collect) { changes.push({ from: ch, to: mapped }); }
-    } else {
-      result += ch;
+    const c1 = mapped || ch;
+    s1Chars[i] = c1;
+    if (!hasAmbiguous && AMBIGUOUS_SET.has(c1)) hasAmbiguous = true;
+  }
+  const s1 = s1Chars.join('');
+
+  // 快速路径: strict 模式，或 smart 模式且完全不含任何分化字触发字符
+  if (mode === MODES.STRICT || (!hasAmbiguous && !AMBIGUOUS_TRIGGER_RE.test(s1))) {
+    const changes = collect ? [] : null;
+    if (collect) {
+      for (let i = 0; i < n; i++) {
+        const rawCh = line[i];
+        const outCh = s1Chars[i];
+        if (rawCh !== outCh) {
+          changes.push({ from: rawCh, to: outCh, kind: 'strict' });
+        } else if (AMBIGUOUS_SET.has(outCh)) {
+          changes.push({ from: outCh, to: outCh, kind: 'retained' });
+        }
+      }
+    }
+    return { output: s1, changes: changes || [] };
+  }
+
+  // 第 2 阶段: 语境智能判定（下标 1:1 对齐扫描，绝不重复计数）
+  const tone = computeTone(line, docCtx);
+  const tokenAt = buildTokenMap(s1);
+  const changes = collect ? [] : null;
+  let out = '';
+  let i = 0;
+  while (i < n) {
+    // 1. 甚麼 / 甚麽 → 什么（合并为单条语境替换）
+    if (line[i] === '甚' && (line[i + 1] === '麼' || line[i + 1] === '麽')) {
+      out += '什么';
+      if (collect) changes.push({ from: line.slice(i, i + 2), to: '什么', kind: 'contextual' });
+      i += 2;
+      continue;
+    }
+    const rawCh = line[i];
+    const c1 = s1Chars[i];
+    if (AMBIGUOUS_SET.has(c1)) {
+      const c2 = decideAmbiguous(c1, i, s1, line, tone, tokenAt);
+      out += c2;
+      if (collect) {
+        if (rawCh !== c2) {
+          changes.push({ from: rawCh, to: c2, kind: 'contextual' });
+        } else {
+          changes.push({ from: c2, to: c2, kind: 'retained' });
+        }
+      }
+      i++;
+      continue;
+    }
+    out += c1;
+    if (collect && rawCh !== c1) {
+      changes.push({ from: rawCh, to: c1, kind: 'strict' });
     }
     i++;
   }
-  return { result, changes };
+  return { output: out, changes: changes || [] };
 }
 
-function t2s(text) {
-  if (!text) { return text; }
-  return _convert(text, false).result;
+function t2s(text, options = {}) {
+  if (!text) return text;
+  if (!text.includes('\n') && !text.includes('\r')) {
+    return convertLine(text, { ...options, collect: false }, null).output;
+  }
+  const eol = text.includes('\r\n') ? '\r\n' : '\n';
+  const lines = text.replace(/\r\n?/g, '\n').split('\n');
+  const docCtx = analyzeLinesContext(lines);
+  return lines.map((l) => convertLine(l, { ...options, collect: false }, docCtx).output).join(eol);
 }
 
-// 转换明细: 每次替换（词组级/字符级）记一条 { from, to }, 供调用方聚合展示
-function t2sDetail(text) {
-  if (!text) { return { output: text, changes: [] }; }
-  const { result, changes } = _convert(text, true);
-  return { output: result, changes };
+function t2sDetail(text, options = {}) {
+  if (!text) return { output: text, changes: [] };
+  if (!text.includes('\n') && !text.includes('\r')) {
+    return convertLine(text, { ...options, collect: true }, null);
+  }
+  const eol = text.includes('\r\n') ? '\r\n' : '\n';
+  const lines = text.replace(/\r\n?/g, '\n').split('\n');
+  const docCtx = analyzeLinesContext(lines);
+  const outLines = [];
+  const allChanges = [];
+  for (const l of lines) {
+    const res = convertLine(l, { ...options, collect: true }, docCtx);
+    outLines.push(res.output);
+    allChanges.push(...res.changes);
+  }
+  return { output: outLines.join(eol), changes: allChanges };
+}
+
+function convertLines(lines, options = {}) {
+  const mode = options.mode === MODES.STRICT ? MODES.STRICT : MODES.SMART;
+  const docCtx = analyzeLinesContext(lines);
+  const summary = createChangeSummary();
+  const outLines = new Array(lines.length);
+  for (let i = 0; i < lines.length; i++) {
+    const res = convertLine(lines[i], { mode, collect: true }, docCtx);
+    outLines[i] = res.output;
+    summary.add(res.changes, i + 1);
+  }
+  return { lines: outLines, summary: summary.result() };
 }
 
 // 转换清单聚合器（纯函数, 可单测）:
-//   恒等命中（from === to, 词组保护）不计入替换总数, 单独归入 protected
-//   result(): { totalChanges, changedLines, real: [{from,to,count,lines}], protected: [...] }
+//   from === to（分化字保留）不计入替换总数, 单独归入 protected
+//   真实替换区分 strict（纯繁字形）与 contextual（语境智能判定）
 function createChangeSummary() {
   const real = new Map();
   const prot = new Map();
   return {
     add(changes, lineNo) {
       for (const c of changes) {
-        const bucket = c.from === c.to ? prot : real;
-        const key = c.from + '\t' + c.to;
-        let e = bucket.get(key);
-        if (!e) { e = { from: c.from, to: c.to, count: 0, lines: [] }; bucket.set(key, e); }
-        e.count++;
-        if (e.lines[e.lines.length - 1] !== lineNo) { e.lines.push(lineNo); }
+        if (c.from === c.to) {
+          const key = c.from + '\t' + c.to;
+          let e = prot.get(key);
+          if (!e) { e = { from: c.from, to: c.to, count: 0, lines: [] }; prot.set(key, e); }
+          e.count++;
+          if (e.lines[e.lines.length - 1] !== lineNo) e.lines.push(lineNo);
+        } else {
+          const kind = c.kind === 'contextual' ? 'contextual' : 'strict';
+          const key = c.from + '\t' + c.to + '\t' + kind;
+          let e = real.get(key);
+          if (!e) { e = { from: c.from, to: c.to, kind, count: 0, lines: [] }; real.set(key, e); }
+          e.count++;
+          if (e.lines[e.lines.length - 1] !== lineNo) e.lines.push(lineNo);
+        }
       }
     },
     result() {
       const realArr = [...real.values()];
       const protArr = [...prot.values()];
       const lineSet = new Set();
-      for (const e of realArr) { for (const n of e.lines) { lineSet.add(n); } }
+      let strictChanges = 0;
+      let contextualChanges = 0;
+      for (const e of realArr) {
+        if (e.kind === 'contextual') contextualChanges += e.count;
+        else strictChanges += e.count;
+        for (const n of e.lines) lineSet.add(n);
+      }
       return {
-        totalChanges: realArr.reduce((s, e) => s + e.count, 0),
+        totalChanges: strictChanges + contextualChanges,
+        strictChanges,
+        contextualChanges,
         changedLines: lineSet.size,
         real: realArr,
         protected: protArr,
@@ -197,4 +566,4 @@ function createChangeSummary() {
   };
 }
 
-module.exports = { t2s, t2sDetail, createChangeSummary, T2S, PAIRS: [...CHARS, ...EXTRA_CHARS] };
+module.exports = { MODES, t2s, t2sDetail, convertLines, createChangeSummary, T2S, PAIRS };

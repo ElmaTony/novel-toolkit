@@ -14,7 +14,7 @@ const { BatchProcessor } = require('../src/service/batch');
 const transforms = require('../src/engine/transforms');
 const chapters = require('../src/engine/chapters');
 const { t2s } = require('../src/engine/zh-convert');
-const { PHRASES } = require('../src/engine/zh-convert-data');
+const { CHARS } = require('../src/engine/zh-convert-data');
 const { sleep } = require('../src/engine/async');
 const { AnalysisWorker, isLargeDocument } = require('../src/engine/analysis-worker');
 let pass = 0;
@@ -107,7 +107,18 @@ async function main() {
   const commands = {}, writes = [];
   load('src/commands/organize.js', { vscode: { window: { showInformationMessage() {} } }, '../core/editor': { docLines: () => ['　　甲。　　乙。'], applyLines: async (_editor, lines) => writes.push(lines) } }).registerOrganizeCommands({ reg: (n, f) => { commands[n] = f; }, panel: { editor: () => ({ document: {} }) }, checker: {}, cfg: () => ({ get: (_key, d) => d }) });
   await commands.merge(); eq(writes[0], ['　　甲。', '　　乙。'], '仅拆段也写回文档');
-  for (const [input] of PHRASES) eq(t2s(t2s(input)), t2s(input), '词组重复转换稳定：' + input);
+  const sampleLines = [
+    ...CHARS.slice(0, 50).map(p => p[0]),
+    '大乾王朝的乾帝林乾喝乾了杯中酒，扭轉乾坤',
+    '沈思遠和沈默看著她，陷入沈默，在房間裏沈思良久',
+    '謝徵發現徵兆與特徵，宮商角徵羽，文徵明',
+    '眾神祇與地祇降臨祇園，這祇是一場夢',
+    '她瞭如指掌，完全瞭解，登高遠瞭，瞭望塔',
+    '找了藉口憑藉實力，狼藉與慰藉，回覆與覆滅',
+    '樊於期姓於，生於長安，於是離開',
+    '曹雪芹著《紅樓夢》，看著書，大著膽子，執著長劍',
+  ];
+  for (const input of sampleLines) eq(t2s(t2s(input)), t2s(input), '繁简转换重复执行稳定：' + input.slice(0, 12));
   eq(chapters.chapterNumber('第一零一章'), 101, '逐位中文编号');
   eq(chapters.chapterGaps(['Chapter 1 A', 'Chapter 3 B']).totalMissing, 1, '英文缺章检查');
   eq(chapters.chapterGaps(['第一章 A', '第6000章 B']).totalMissing, 5998, '大跨度缺章不会误报连续');
@@ -937,6 +948,108 @@ async function main() {
     } };
     const ssrfFetcher = load('src/engine/cool18/fetcher.js', { https: ssrfHttps, '../async': { sleep: async () => {} } });
     await assert.rejects(ssrfFetcher.fetchPage('https://example.invalid/start', { retries: 1 }), /拒绝重定向到本机/); pass++;
+  }
+
+  // 8) v0.20.0 t2sFile 模式选择（smart/strict）、Diff 对比预览、放弃不写回、确认应用与预览期间版本冲突拦截
+  {
+    let pickMode = 'smart';
+    let pickPreview = false;
+    let promptChoice = '确认应用转换';
+    let providerFn = null;
+    let providerDisposed = false;
+    let tabClosed = 0;
+    const diffCalls = [];
+    const writes = [];
+    const warns = [];
+    const chLines = [];
+    const doc = {
+      fileName: 'C:\\novels\\demo.txt',
+      uri: { scheme: 'file', toString: () => 'file:///C:/novels/demo.txt' },
+      eol: 1,
+      version: 1,
+      isClosed: false,
+      lineCount: 1,
+      lineAt: () => ({ text: '看著書，大乾王朝' }),
+    };
+    const vscodeMock = {
+      EndOfLine: { CRLF: 2, LF: 1 },
+      Uri: { parse: (s) => ({ toString: () => s }) },
+      workspace: {
+        registerTextDocumentContentProvider: (_scheme, provider) => {
+          providerFn = provider;
+          return { dispose: () => { providerDisposed = true; } };
+        },
+      },
+      commands: {
+        executeCommand: async (...args) => { diffCalls.push(args); },
+      },
+      window: {
+        tabGroups: {
+          all: [{ tabs: [{ input: { modified: { toString: () => '' } } }] }],
+          close: async () => { tabClosed++; },
+        },
+        showQuickPick: async (items) => items.find((it) => it.mode === pickMode && it.preview === pickPreview),
+        showInformationMessage: async (msg, ...btns) => {
+          if (btns.includes('确认应用转换')) {
+            if (doc._bumpDuringPreview) doc.version++;
+            return promptChoice;
+          }
+          return undefined;
+        },
+        showWarningMessage: async (m) => { warns.push(m); },
+        createOutputChannel: () => ({
+          clear: () => { chLines.length = 0; },
+          appendLine: (l) => { chLines.push(l); },
+          show: () => {},
+          dispose: () => {},
+        }),
+      },
+    };
+    const orgMod = load('src/commands/organize.js', {
+      vscode: vscodeMock,
+      '../core/editor': {
+        docLines: () => ['看著書，大乾王朝'],
+        docText: () => '看著書，大乾王朝',
+        eolOf: () => '\n',
+        applyLines: async (_ed, lines) => { writes.push(lines); return true; },
+        noDoc() {},
+      },
+    });
+    const cmds = {};
+    orgMod.registerOrganizeCommands({ reg: (n, f) => { cmds[n] = f; }, panel: { editor: () => ({ document: doc }) }, checker: {}, cfg: () => ({ get: (_k, d) => d }) });
+
+    // a. strict 直接应用
+    pickMode = 'strict'; pickPreview = false;
+    await cmds.t2sFile();
+    eq(writes.pop(), ['看著书，大乾王朝'], 't2sFile 严格纯繁模式只转纯繁体，不动著与乾');
+
+    // b. smart + preview，点击放弃
+    pickMode = 'smart'; pickPreview = true; promptChoice = '放弃';
+    const writesBeforeCancel = writes.length;
+    await cmds.t2sFile();
+    eq(writes.length, writesBeforeCancel, 't2sFile 预览后点击放弃不写回原文档');
+    eq(diffCalls.length, 1, 't2sFile 预览调用 vscode.diff 左右对比');
+    eq(diffCalls[0][0], 'vscode.diff', 't2sFile 使用 vscode.diff 命令');
+    eq(chLines.some(l => l.includes('已放弃本次转换')), true, 't2sFile 放弃后在清单中标注未修改');
+    const previewUriObj = diffCalls[0][2];
+    eq(providerFn.provideTextDocumentContent(previewUriObj), '', 't2sFile 预览结束后清理内存中的虚拟文档内容');
+
+    // c. smart + preview，点击确认应用
+    vscodeMock.window.tabGroups.all[0].tabs[0].input.modified = { toString: () => 'novel-toolkit-preview:/t2s/2/demo.txt' };
+    promptChoice = '确认应用转换';
+    await cmds.t2sFile();
+    eq(writes.pop(), ['看着书，大乾王朝'], 't2sFile 预览确认后正确应用转换');
+    eq(tabClosed >= 1, true, 't2sFile 预览确认后关闭预览标签页');
+
+    // d. 预览期间文档版本变化时拦截覆盖
+    doc._bumpDuringPreview = true;
+    const writesBeforeBump = writes.length;
+    await cmds.t2sFile();
+    eq(writes.length, writesBeforeBump, 't2sFile 预览期间文档变更时拒绝覆盖写回');
+    eq(warns.length, 1, 't2sFile 预览期间文档变更时弹出警告提示');
+
+    orgMod.disposeOrganize();
+    eq(providerDisposed, true, 'disposeOrganize 释放预览 ContentProvider');
   }
 
   console.log('===== 审查回归：通过 ' + pass + '，失败 0 =====');
