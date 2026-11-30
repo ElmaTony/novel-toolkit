@@ -37,6 +37,9 @@ function activate(context) {
   // ── 编辑器事件 ──
   context.subscriptions.push(
     vscode.workspace.onDidChangeConfiguration((event) => {
+      if (event.affectsConfiguration('pixivNovel') || event.affectsConfiguration('cool18Novel')) {
+        panel.postScrapeState();
+      }
       if (!event.affectsConfiguration('novelToolkit')) return;
       checker.reset();
       for (const doc of vscode.workspace.textDocuments) checker.checkDocument(doc, true);
@@ -45,7 +48,13 @@ function activate(context) {
       panel.postScrapeState();
     }),
     vscode.workspace.onDidOpenTextDocument((d) => checker.checkDocument(d)),
-    vscode.workspace.onDidCloseTextDocument((d) => checker.forget(d)),
+    vscode.workspace.onDidCloseTextDocument((d) => {
+      checker.forget(d);
+      if (panel.lastEditor && panel.lastEditor.document === d) {
+        panel.lastEditor = isDocEditor(vscode.window.activeTextEditor) ? vscode.window.activeTextEditor : null;
+        panel.scheduleUpdate();
+      }
+    }),
     vscode.workspace.onDidChangeTextDocument((e) => {
       if (!e || !e.document) return;
       const scheme = e.document.uri && e.document.uri.scheme;

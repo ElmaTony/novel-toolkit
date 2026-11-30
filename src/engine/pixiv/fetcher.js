@@ -6,8 +6,9 @@
 
 const https = require('https');
 const http = require('http');
+const net = require('net');
 const { URL } = require('url');
-const { parseProxy, connectHeaders } = require('../proxy');
+const { parseProxy, connectHeaders, formatHostPort, consumeResponseBuffer } = require('../proxy');
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
 const BASE = 'https://www.pixiv.net';
@@ -103,6 +104,7 @@ class Fetcher {
     const h = {
       'User-Agent': UA,
       'Accept': 'application/json',
+      'Accept-Encoding': 'gzip, deflate, br',
       'Referer': BASE + '/',
       'Accept-Language': 'zh-CN,zh;q=0.9,ja;q=0.8',
     };
@@ -181,15 +183,18 @@ class Fetcher {
         fn(val);
       };
       const u = new URL(urlStr);
-      const req = https.request({
-        hostname: u.hostname,
+      const cleanHost = u.hostname.replace(/^\[|\]$/g, '');
+      const reqOpts = {
+        hostname: cleanHost,
         port: Number(u.port) || 443,
         path: u.pathname + u.search,
         method: 'GET',
         headers: this._headers(),
         timeout: this.timeoutMs,
         signal: this.signal || undefined,
-      }, (res) => this._consume(res).then((v) => done(resolve, v), (e) => done(reject, e)));
+      };
+      if (net.isIP(cleanHost)) reqOpts.servername = '';
+      const req = https.request(reqOpts, (res) => this._consume(res).then((v) => done(resolve, v), (e) => done(reject, e)));
       if (this.timeoutMs > 0) {
         totalTimer = setTimeout(() => {
           const err = new Error('请求总耗时超时');
@@ -224,7 +229,8 @@ class Fetcher {
       } catch (e) {
         return done(reject, e);
       }
-      const targetHostPort = `${u.hostname}:${Number(u.port) || 443}`;
+      const cleanHost = u.hostname.replace(/^\[|\]$/g, '');
+      const targetHostPort = formatHostPort(cleanHost, Number(u.port) || 443);
       const tunnel = http.request({
         host: p.host,
         port: p.port,
@@ -256,8 +262,8 @@ class Fetcher {
           return done(reject, new Error('已取消'));
         }
         if (head && head.length) socket.unshift(head);
-        const req = https.request({
-          hostname: u.hostname,
+        const httpsOpts = {
+          hostname: cleanHost,
           path: u.pathname + u.search,
           method: 'GET',
           headers: this._headers(),
@@ -265,7 +271,9 @@ class Fetcher {
           agent: false,
           timeout: this.timeoutMs,
           signal: this.signal || undefined,
-        }, (r) => this._consume(r).then((v) => done(resolve, v), (e) => done(reject, e)));
+        };
+        if (net.isIP(cleanHost)) httpsOpts.servername = '';
+        const req = https.request(httpsOpts, (r) => this._consume(r).then((v) => done(resolve, v), (e) => done(reject, e)));
         activeReq = req;
         req.on('timeout', () => req.destroy(new Error('连接超时')));
         req.on('error', (e) => done(reject, e));
@@ -277,35 +285,16 @@ class Fetcher {
     });
   }
 
-  _consume(res) {
-    return new Promise((resolve, reject) => {
-      let settled = false;
-      const done = (fn, val) => {
-        if (settled) return;
-        settled = true;
-        fn(val);
-      };
-      const chunks = [];
-      let size = 0;
-      res.on('data', (c) => {
-        size += c.length;
-        if (size > 30 * 1024 * 1024) { res.destroy(); return done(reject, new Error('响应超过 30MB，疑似异常')); }
-        chunks.push(c);
-      });
-      res.on('aborted', () => done(reject, new Error('响应连接中断')));
-      res.on('end', () => {
-        if (res.complete === false) return done(reject, new Error('响应未完整传输'));
-        const text = Buffer.concat(chunks).toString('utf8');
-        const trimmed = text.trim();
-        let json = null;
-        const ct = String(res.headers['content-type'] || '');
-        if (ct.includes('json') || trimmed.startsWith('{') || trimmed.startsWith('[')) {
-          try { json = JSON.parse(trimmed); } catch (e) { json = null; }
-        }
-        done(resolve, { status: res.statusCode, headers: res.headers, text, json });
-      });
-      res.on('error', (err) => done(reject, err));
-    });
+  async _consume(res) {
+    const buf = await consumeResponseBuffer(res);
+    const text = buf.toString('utf8');
+    const trimmed = text.trim();
+    let json = null;
+    const ct = String(res.headers['content-type'] || '');
+    if (ct.includes('json') || trimmed.startsWith('{') || trimmed.startsWith('[')) {
+      try { json = JSON.parse(trimmed); } catch (e) { json = null; }
+    }
+    return { status: res.statusCode, headers: res.headers, text, json };
   }
 }
 

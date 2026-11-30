@@ -71,7 +71,7 @@ function updateDisabled() {
   const issueCounts = { Ws: Math.max(0, data.wsCount) + Math.max(0, data.midCount || 0), Short: data.shortCount, Quote: data.quoteCount };
   Object.keys(issueCounts).forEach((key) => {
     $('row' + key).querySelectorAll('[data-run]').forEach((el) => {
-      el.disabled = !data.hasDocument || data.wsCount < 0 || (!data.silenced && issueCounts[key] === 0);
+      el.disabled = !data.hasDocument || (!data.silenced && (data.wsCount < 0 || issueCounts[key] === 0));
     });
   });
   document.querySelectorAll('[data-task-start]').forEach((el) => { el.disabled = scrape.busy || (el.hasAttribute('data-doc') && !data.hasDocument); });
@@ -148,6 +148,7 @@ function renderList() {
   renderedChaptersSig = sig;
   renderedHasDoc = data.hasDocument;
   activeRowEl = null;
+  lastScrollChapterLine = -1;
   box.innerHTML = '';
   if (!data.chapters.length) {
     box.appendChild(emptyRow(data.hasDocument ? '未识别到章节名，可在设置中调整识别规则' : '打开文稿后显示章节目录'));
@@ -253,6 +254,7 @@ function renderScrape(state) {
     const firstChar = Array.from(String(entry.title || '').replace(/^[\s\p{P}\p{S}]+/u, ''))[0];
     book.textContent = firstChar || '文';
     const description = document.createElement('div');
+    description.className = 'srow-main';
     const title = document.createElement('div');
     title.className = 'st';
     title.textContent = entry.title;
@@ -263,6 +265,29 @@ function renderScrape(state) {
     description.appendChild(meta);
     row.appendChild(book);
     row.appendChild(description);
+    if (entry && entry.id) {
+      const actions = document.createElement('div');
+      actions.className = 'srow-actions';
+      const grabBtn = document.createElement('button');
+      grabBtn.type = 'button';
+      grabBtn.className = 'icon-btn';
+      grabBtn.setAttribute('data-task-start', '');
+      grabBtn.dataset.seriesGrab = String(entry.id);
+      grabBtn.title = '续传/检查此系列更新';
+      grabBtn.setAttribute('aria-label', '续传或检查系列 ' + entry.title);
+      grabBtn.innerHTML = '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 4v6h-6M4 20v-6h6M5.5 9a7 7 0 0 1 13-1M18.5 15a7 7 0 0 1-13 1"/></svg>';
+      grabBtn.disabled = scrape.busy;
+      const dirBtn = document.createElement('button');
+      dirBtn.type = 'button';
+      dirBtn.className = 'icon-btn';
+      dirBtn.dataset.seriesDir = String(entry.id);
+      dirBtn.title = '打开此系列所在目录';
+      dirBtn.setAttribute('aria-label', '打开系列目录 ' + entry.title);
+      dirBtn.innerHTML = '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 7V4h7l2 3h9v13H3z"/></svg>';
+      actions.appendChild(grabBtn);
+      actions.appendChild(dirBtn);
+      row.appendChild(actions);
+    }
     box.appendChild(row);
   });
 }
@@ -311,7 +336,15 @@ function bindPreview(id, kind) {
 bindPreview('pixivInput', 'pixiv');
 bindPreview('cool18Input', 'cool18');
 $('search').value = preferences.search;
-$('search').addEventListener('input', () => { preferences.search = $('search').value; savePreferences(); renderList(); });
+$('search').addEventListener('input', () => {
+  const hadQuery = !!preferences.search.trim();
+  preferences.search = $('search').value;
+  savePreferences();
+  renderList();
+  if (hadQuery && !preferences.search.trim()) {
+    highlightCurrent(true);
+  }
+});
 $('search').addEventListener('keydown', (event) => {
   if (event.key === 'Enter') {
     const row = $('chapters').querySelector('.ch:not(.vol)') || $('chapters').querySelector('.ch');
@@ -337,6 +370,8 @@ document.body.addEventListener('click', (event) => {
   if (el.dataset.host === 'pixivGrabFile') { pixivGrabFile(); return; }
   if (el.dataset.host === 'cool18GrabFile') { start({ command: 'cool18GrabFile' }); return; }
   if (el.dataset.host) { post({ command: el.dataset.host }); return; }
+  if (el.dataset.seriesGrab) { start({ command: 'pixivGrab', text: 'https://www.pixiv.net/novel/series/' + el.dataset.seriesGrab, force: forceGrabOn() }); return; }
+  if (el.dataset.seriesDir) { post({ command: 'openSeriesDir', id: el.dataset.seriesDir }); return; }
   if (el.dataset.cool18Deep !== undefined) { start({ command: 'cool18Grab', deep: el.dataset.cool18Deep === 'true', text: $('cool18Input').value }); return; }
   if (el.dataset.pixivGrab !== undefined) { start({ command: 'pixivGrab', text: $('pixivInput').value, force: forceGrabOn() }); return; }
   if (el.dataset.action === 'theme') {

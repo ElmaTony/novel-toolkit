@@ -53,6 +53,7 @@ function registerFileCommands({ reg, panel, checker }) {
     }
     const newPath = path.join(dir, clean);
     const newUri = vscode.Uri.file(newPath);
+    const stateSnap = checker && typeof checker.snapshotState === 'function' ? checker.snapshotState(doc.uri) : null;
     try {
       await vscode.workspace.fs.rename(doc.uri, newUri, { overwrite: false });
     } catch (e) {
@@ -73,7 +74,13 @@ function registerFileCommands({ reg, panel, checker }) {
         return vscode.window.showErrorMessage('重命名失败：' + (e.message || e) + '（同名文件已存在？）');
       }
     }
-    checker.moveState(doc.uri, newUri);
+    if (checker) {
+      if (stateSnap && typeof checker.restoreState === 'function') {
+        checker.restoreState(doc.uri, newUri, stateSnap);
+      } else if (typeof checker.moveState === 'function') {
+        checker.moveState(doc.uri, newUri);
+      }
+    }
     const newDoc = await vscode.workspace.openTextDocument(newUri);
     const shown = await vscode.window.showTextDocument(newDoc, { viewColumn: editor.viewColumn, preserveFocus: true });
     panel.lastEditor = shown;

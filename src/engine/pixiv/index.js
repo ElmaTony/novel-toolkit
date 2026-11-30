@@ -222,9 +222,15 @@ class PixivCore {
         const r = this.writer.saveText(file, chapterTitleLine(order, novel.title) + '\n\n' + rendered.text, { overwrite: forceWrite, backup: true });
         if (!r.skipped) {
           saved++;
-          // 章节标题改名且重抓成功时，将旧路径文件归档为 .bak，避免目录残留两份同序号章节
+          // 章节标题改名且重抓成功时，将旧路径文件（及伴随 .meta.json）归档为 .bak，避免目录残留两份同序号章节
           if (oldKnownPath && path.resolve(oldKnownPath) !== path.resolve(file) && fs.existsSync(oldKnownPath)) {
-            try { fs.renameSync(oldKnownPath, oldKnownPath + '.' + Date.now() + '.bak'); } catch (_) { /* ignore */ }
+            const stamp = Date.now();
+            try { fs.renameSync(oldKnownPath, oldKnownPath + '.' + stamp + '.bak'); } catch (_) { /* ignore */ }
+            const oldMeta = oldKnownPath.replace(/\.txt$/i, '') + '.meta.json';
+            const newMeta = file.replace(/\.txt$/i, '') + '.meta.json';
+            if (path.resolve(oldMeta) !== path.resolve(newMeta) && fs.existsSync(oldMeta)) {
+              try { fs.renameSync(oldMeta, oldMeta + '.' + stamp + '.bak'); } catch (_) { /* ignore */ }
+            }
           }
         }
         const record = known || {};

@@ -216,6 +216,9 @@ input::placeholder,textarea::placeholder{color:var(--ink-3);opacity:1}
 .srow{display:flex;align-items:center;gap:11px;padding:10px 12px;min-width:0}
 .srow+.srow{border-top:1px solid var(--line)}
 .srow .spine{display:grid;place-items:center;width:26px;height:34px;flex:none;border-radius:2px 5px 5px 2px;background:var(--zhu-soft);color:var(--zhu);font-family:var(--serif);font-size:14px;font-weight:700;box-shadow:inset 3px 0 0 var(--zhu-line)}
+.srow-main{flex:1;min-width:0}
+.srow-actions{display:flex;gap:2px;flex:none;margin-left:auto}
+.srow-actions .icon-btn{width:28px;min-width:28px;min-height:28px}
 .srow .st{font-size:12px;font-weight:500;overflow-wrap:anywhere}
 .srow .sm{font-size:11px;color:var(--ink-3);margin-top:2px;overflow-wrap:anywhere}
 .options{margin-top:14px}
@@ -239,6 +242,7 @@ input::placeholder,textarea::placeholder{color:var(--ink-3);opacity:1}
 .cancel{color:var(--zhu)!important;font-weight:600}
 .progress{position:absolute;left:0;right:0;top:-1px;height:2px;overflow:hidden;background:transparent}
 .progress-fill{height:100%;width:0;background:var(--zhu);transition:width .25s}
+.progress:not(.indeterminate) .progress-fill{min-width:6px}
 .progress.indeterminate .progress-fill{width:30%;animation:progress 1.5s ease-in-out infinite}
 .theme-hint{position:fixed;top:54px;right:12px;z-index:5;padding:6px 12px;border-radius:7px;background:var(--btn);color:var(--btn-ink);font-size:12px;box-shadow:0 4px 14px #0000002e;pointer-events:none}
 .theme-hint:empty{display:none}

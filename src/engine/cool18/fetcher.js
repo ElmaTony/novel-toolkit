@@ -5,9 +5,10 @@
 
 const https = require('https');
 const http = require('http');
+const net = require('net');
 const { URL } = require('url');
 const { decodePage } = require('./parse');
-const { parseProxy, connectHeaders } = require('../proxy');
+const { parseProxy, connectHeaders, formatHostPort, isPrivateOrLocalHost, consumeResponseBuffer } = require('../proxy');
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36';
 
@@ -15,16 +16,14 @@ const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML,
 const { sleep } = require('../async');
 
 function headers() {
-  return { 'User-Agent': UA, 'Accept': 'text/html,application/xhtml+xml,*/*' };
+  return {
+    'User-Agent': UA,
+    'Accept': 'text/html,application/xhtml+xml,*/*',
+    'Accept-Encoding': 'gzip, deflate, br',
+  };
 }
 
 const REDIRECT_CODES = new Set([301, 302, 303, 307, 308]);
-
-function isLocalHost(hostname) {
-  const h = String(hostname || '').toLowerCase().replace(/^\[|\]$/g, '');
-  return h === 'localhost' || h.endsWith('.localhost') || h === '0.0.0.0' || h === '::1' || h === '::' ||
-    h.startsWith('127.') || h.startsWith('169.254.') || h.startsWith('fe80:');
-}
 
 // 返回原始 Buffer（解码交给 parse.decodePage，便于离线测试；自动跟随最多 5 次重定向）
 function requestBuffer(urlStr, { proxy, timeoutMs, signal }, redirectsLeft = 5) {
@@ -66,14 +65,18 @@ function requestBuffer(urlStr, { proxy, timeoutMs, signal }, redirectsLeft = 5) 
     const isHttps = u.protocol === 'https:';
     const defaultPort = isHttps ? 443 : 80;
     const targetPort = Number(u.port) || defaultPort;
+    const cleanHost = u.hostname.replace(/^\[|\]$/g, '');
     const base = {
-      hostname: u.hostname,
+      hostname: cleanHost,
       path: u.pathname + u.search,
       method: 'GET',
       headers: headers(),
       timeout: timeoutMs,
       signal,
     };
+    if (isHttps && net.isIP(cleanHost)) {
+      base.servername = '';
+    }
     const bind = (req) => {
       activeTarget = req;
       req.on('timeout', () => req.destroy(new Error('连接超时')));
@@ -88,8 +91,9 @@ function requestBuffer(urlStr, { proxy, timeoutMs, signal }, redirectsLeft = 5) 
         let nextUrl;
         try { nextUrl = new URL(res.headers.location, urlStr).toString(); }
         catch (e) { return done(reject, new Error('无效的重定向地址')); }
-        if (!proxyInfo && isLocalHost(new URL(nextUrl).hostname)) {
-          return done(reject, new Error('拒绝重定向到本机或链路本地地址: ' + nextUrl));
+        const nextHost = new URL(nextUrl).hostname;
+        if (!isPrivateOrLocalHost(cleanHost) && isPrivateOrLocalHost(nextHost)) {
+          return done(reject, new Error('拒绝重定向到本机、内网或链路本地地址: ' + nextUrl));
         }
         if (totalTimer) { clearTimeout(totalTimer); totalTimer = null; }
         requestBuffer(nextUrl, { proxy, timeoutMs, signal }, redirectsLeft - 1).then(
@@ -102,26 +106,14 @@ function requestBuffer(urlStr, { proxy, timeoutMs, signal }, redirectsLeft = 5) 
         res.resume();
         return done(reject, new Error('HTTP ' + res.statusCode));
       }
-      const chunks = [];
-      let size = 0;
-      res.on('data', (c) => {
-        size += c.length;
-        if (size > 30 * 1024 * 1024) {
-          res.destroy();
-          return done(reject, new Error('响应超过 30MB，疑似异常'));
-        }
-        chunks.push(c);
-      });
-      res.on('aborted', () => done(reject, new Error('响应连接中断')));
-      res.on('end', () => {
-        if (res.complete === false) return done(reject, new Error('响应未完整传输'));
-        done(resolve, Buffer.concat(chunks));
-      });
-      res.on('error', (err) => done(reject, err));
+      consumeResponseBuffer(res).then(
+        (buf) => done(resolve, buf),
+        (err) => done(reject, err)
+      );
     };
 
     if (proxyInfo) {
-      const targetHostPort = u.hostname + ':' + targetPort;
+      const targetHostPort = formatHostPort(cleanHost, targetPort);
       if (!isHttps) {
         const reqHeaders = Object.assign({}, headers(), { Host: u.host });
         if (proxyInfo.authHeader) reqHeaders['Proxy-Authorization'] = proxyInfo.authHeader;

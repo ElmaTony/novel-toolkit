@@ -89,6 +89,33 @@ function writeText(filePath, text) {
   return true;
 }
 
+function writeMergedCool18(outDir, mergedName, mergedText, logFn) {
+  const payload = '\ufeff' + toCRLF(mergedText);
+  const targetPath = path.join(outDir, mergedName);
+  if (!fs.existsSync(targetPath)) {
+    if (writeText(targetPath, mergedText)) logFn('成品: ' + mergedName);
+    return;
+  }
+  try {
+    if (fs.readFileSync(targetPath, 'utf8') === payload) return;
+  } catch (_) { /* 不可读时按不覆盖规则另存新文件 */ }
+  const ext = path.extname(mergedName);
+  const stem = mergedName.slice(0, mergedName.length - ext.length);
+  for (let idx = 2; idx <= 999; idx++) {
+    const altName = stem + ' (' + idx + ')' + ext;
+    const altPath = path.join(outDir, altName);
+    if (!fs.existsSync(altPath)) {
+      if (writeText(altPath, mergedText)) {
+        logFn('成品（已有合集未覆盖，另存为新版本）: ' + altName);
+      }
+      return;
+    }
+    try {
+      if (fs.readFileSync(altPath, 'utf8') === payload) return;
+    } catch (_) { /* continue */ }
+  }
+}
+
 class Cool18Core {
   constructor(opts = {}) {
     this.outputRoot = opts.outputRoot;
@@ -124,7 +151,7 @@ class Cool18Core {
     if (deep) {
       const seen = new Set();
       let visitedPages = 0; // 包含重复与失败页，避免去重绕过访问上限
-      const queue = entries.slice(0, 1).map((u) => ({ url: u, via: '', base: null, frac: 0, vol: 0 }));
+      const queue = entries.slice(0, 1).map((u) => ({ url: u, via: '', base: null, offset: 0, span: 1, vol: 0 }));
       while (queue.length && visitedPages < this.maxPages) {
         if (signal && signal.aborted) {
           this.log('[停止] 用户中断');
@@ -195,36 +222,46 @@ class Cool18Core {
             } else {
               this.log('[跳过] 第 ' + vol + ':' + chapStart + ' 章的重复帖: ' + t.title.slice(0, 30));
             }
+            const dupSpan = 1 / (t.links.length + 1);
             t.links.forEach((link, index) => {
-              if (!seen.has(String(link.tid))) queue.push({ url: BBS4 + link.tid, via: link.text, base: chapEnd, frac: (index + 1) / (t.links.length + 1), vol });
+              if (!seen.has(String(link.tid))) {
+                queue.push({ url: BBS4 + link.tid, via: link.text, base: chapEnd, offset: dupSpan * (index + 1), span: dupSpan, vol });
+              }
             });
             onProgress('[' + items.length + '] ' + t.title + '（重复/替换）');
             if (queue.length && !(await waitNext(this._nextDelay(), signal))) break;
             continue;
           }
         }
-        // 无编号帖: 继承父帖位置 + 链接序号的分数键, 插在父帖之后而不是堆到末尾
+        // 无编号帖: 继承父帖卷号与位置 + 按槽宽递减细分的分数键, 插在父帖之后且多层嵌套也不会溢出到下一章
         let sortChap = numbered ? chapStart : 1e9;
+        let itemVol = vol;
         if (!numbered && item.base !== null && item.base !== undefined) {
-          sortChap = item.base + item.frac;
+          sortChap = item.base + (item.offset || 0);
+          itemVol = item.vol >= 0 && item.vol < 1e8 ? item.vol : 0;
         }
         items.push({
-          key: [vol, sortChap, part, tm ? Number(tm[1]) : 0, chapEnd],
+          key: [itemVol, sortChap, part, tm ? Number(tm[1]) : 0, chapEnd],
           cover, t, url,
         });
         onProgress('[' + items.length + '] ' + t.title + '（正文 ' + t.body.length + ' 字，帖内链接 ' + t.links.length + ' 条）');
         this.log('[' + items.length + '] ' + t.title + '  (正文 ' + t.body.length + ' 字, 帖内链接 ' + t.links.length + ' 条)');
-        // 子链接继承位置: 父帖排序位置 + 链接序号比例
+        // 子链接继承位置: 父帖卷号 + 排序位置 + 按当前槽宽均分偏移，保证任意层深恒小于下一章
         const linkCount = t.links.length;
+        const parentSpan = numbered ? 1 : (item.span || 1);
+        const childSpan = parentSpan / (linkCount + 1);
+        const childBase = numbered ? chapEnd : (item.base !== null && item.base !== undefined ? sortChap : null);
+        const childVol = numbered ? vol : itemVol;
         for (let li = 0; li < linkCount; li++) {
           const lk = t.links[li];
           if (!seen.has(String(lk.tid))) {
             queue.push({
               url: BBS4 + lk.tid,
               via: lk.text,
-              base: numbered ? chapEnd : sortChap,
-              frac: (li + 1) / (linkCount + 1),
-              vol,
+              base: childBase,
+              offset: childSpan * (li + 1),
+              span: childSpan,
+              vol: childVol,
             });
           }
         }
@@ -287,9 +324,10 @@ class Cool18Core {
     items.forEach((it, idx) => {
       it.pos = idx + 1; // 文件名按成品阅读顺序编号
     });
+    const padWidth = Math.max(3, String(items.length).length);
     for (const it of items) {
       // 文件名按排序后的位置编号（即成品阅读顺序）
-      const fname = String(it.pos).padStart(3, '0') + '_' + sanitizeName(it.t.title) + '.txt';
+      const fname = String(it.pos).padStart(padWidth, '0') + '_' + sanitizeName(it.t.title) + '.txt';
       const p = path.join(out, fname);
       if (writeText(p, threadHead(it.t, it.url) + it.t.body + '\n')) {
         this.log('  -> ' + fname);
@@ -299,9 +337,7 @@ class Cool18Core {
     }
     if (items.length > 1) {
       const mergedName = buildMergedName(items);
-      if (writeText(path.join(out, mergedName), merged.join('\n\n') + '\n')) {
-        this.log('成品: ' + mergedName);
-      }
+      writeMergedCool18(out, mergedName, merged.join('\n\n') + '\n', (m) => this.log(m));
     }
     this.log('完成: 共 ' + items.length + ' 帖 -> ' + out + (aborted ? '（已中断，仅保存已抓部分）' : ''));
     return { count: items.length, outDir: out, files, aborted, missing: findGaps(items), failed };

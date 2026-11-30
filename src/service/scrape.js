@@ -12,6 +12,7 @@ const os = require('os');
 const { spawn } = require('child_process');
 const { PixivCore } = require('../engine/pixiv/index');
 const { PixivError } = require('../engine/pixiv/fetcher');
+const { Writer } = require('../engine/pixiv/writer');
 const { Cool18Core } = require('../engine/cool18/core');
 const { parseEntries: parseCool18Entries, isCool18ish } = require('../engine/cool18/parse');
 const { parseInput: parsePixivInput } = require('../engine/pixiv/parseInput');
@@ -353,10 +354,24 @@ class ScrapeManager {
       this.log('处理结束：新增 ' + totalSaved + '，失败 ' + failures.length +
         (controller.signal.aborted ? '，已取消' : ''));
       if (totalSaved > 0) {
+        const savedDirs = new Set();
+        for (const r of saved) {
+          if (!r) continue;
+          if (r.type === 'novel' && !r.skipped && r.file) {
+            savedDirs.add(path.dirname(r.file));
+          } else if (r.type === 'series' && r.saved > 0) {
+            if (r.mergedFile) {
+              savedDirs.add(path.dirname(r.mergedFile));
+            } else if (core.writer && core.writer.manifest && core.writer.manifest.series && core.writer.manifest.series[r.id] && core.writer.manifest.series[r.id].dir) {
+              try { savedDirs.add(core.writer.safePath(core.writer.manifest.series[r.id].dir)); } catch (_) { /* ignore */ }
+            }
+          }
+        }
+        const historyDir = savedDirs.size === 1 ? [...savedDirs][0] : this.pixivOutputRoot();
         this.recordHistory({
           kind: 'pixiv',
           label: '新增 ' + totalSaved + ' 篇/章',
-          outDir: this.pixivOutputRoot(),
+          outDir: historyDir,
         });
       }
     } catch (e) {
@@ -436,6 +451,7 @@ class ScrapeManager {
     const failures = [];
     let authError = false;
     let emptyManifestMsg = null;
+    let updatedSeriesDir = '';
     try {
       const core = this.buildPixivCore(await this.pixivCookie());
       const ids = Object.keys(core.writer.manifest.series);
@@ -455,6 +471,12 @@ class ScrapeManager {
           const checked = await core.checkUpdates(ctx);
           updates.push(...(Array.isArray(checked) ? checked : checked.updates));
           failures.push(...(checked.failures || []));
+          if (updates.length === 1 && core.writer && typeof core.writer.safePath === 'function') {
+            const singleEntry = core.writer.manifest.series[updates[0].id];
+            if (singleEntry && singleEntry.dir) {
+              try { updatedSeriesDir = core.writer.safePath(singleEntry.dir); } catch (_) { /* ignore */ }
+            }
+          }
         } catch (e) {
           if (e instanceof PixivError && e.kind === 'auth') authError = true;
           else failures.push(e.message);
@@ -470,8 +492,17 @@ class ScrapeManager {
       this.releaseToken(tokenLink);
     }
     if (emptyManifestMsg) {
+      this.task(false, emptyManifestMsg);
       reporter && reporter.finish(null, emptyManifestMsg);
       return { msg: emptyManifestMsg };
+    }
+    const totalUpdatedSaved = updates.reduce((n, u) => n + (Number(u && u.saved) || 0), 0);
+    if (totalUpdatedSaved > 0) {
+      this.recordHistory({
+        kind: 'pixiv',
+        label: '增量更新 · 新增 ' + totalUpdatedSaved + ' 章',
+        outDir: updatedSeriesDir || this.pixivOutputRoot(),
+      });
     }
     if (failures.length) this.log('增量更新失败项: ' + failures.join('；'));
     const msg = controller.signal.aborted ? '更新检查已取消，已完成进度已保存'
@@ -521,6 +552,43 @@ class ScrapeManager {
   openOutput(kind) {
     this.openOutputDir(kind === 'cool18' ? this.cool18OutputRoot() : this.pixivOutputRoot());
   }
+
+  openSeriesOutput(seriesId) {
+    const root = this.pixivOutputRoot();
+    const id = String(seriesId || '').trim();
+    if (!id) {
+      this.openOutput('pixiv');
+      return root;
+    }
+    try {
+      const manifestFile = path.join(root, 'pixiv-manifest.json');
+      if (fs.existsSync(manifestFile)) {
+        const writer = new Writer({ outputRoot: root });
+        writer.safePath(manifestFile);
+        const manifest = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
+        const entry = manifest && manifest.series && manifest.series[id];
+        if (entry) {
+          let targetDir = '';
+          if (entry.dir) {
+            targetDir = writer.safePath(entry.dir);
+          } else if (Array.isArray(entry.files) && entry.files[0] && entry.files[0].file) {
+            targetDir = path.dirname(writer.safePath(entry.files[0].file));
+          }
+          if (targetDir && fs.existsSync(targetDir)) {
+            this.openOutputDir(targetDir);
+            return targetDir;
+          }
+        }
+      }
+    } catch (e) {
+      this.log('定位系列目录失败(' + id + '): ' + e.message);
+      vscode.window.showWarningMessage('定位系列目录失败（已拒绝不安全或无效路径）：' + e.message);
+      return null;
+    }
+    this.openOutput('pixiv');
+    return root;
+  }
+
   recordHistory(entry) {
     try {
       const list = this.context.globalState.get('novelToolkit.scrapeHistory', []);
@@ -533,6 +601,17 @@ class ScrapeManager {
 
   getHistory() {
     return this.context.globalState.get('novelToolkit.scrapeHistory', []);
+  }
+
+  async clearHistory() {
+    try {
+      await this.context.globalState.update('novelToolkit.scrapeHistory', []);
+      this.log('已清空抓取历史记录');
+      return true;
+    } catch (e) {
+      this.log('清空历史失败: ' + e.message);
+      return false;
+    }
   }
 
   openOutputDir(dir) {

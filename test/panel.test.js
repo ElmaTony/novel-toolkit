@@ -40,16 +40,30 @@ ok('HTML 注入脚本与 panel-script 模块一致', !!m && m[1].trim() === webv
     return {
       id, textContent: '', value: '', innerHTML: '', hidden: false, className: '',
       dataset: {},
-      style: {}, attributes: {},
+      style: {}, attributes: {}, children: [],
+      clientHeight: 100, scrollTop: 0, offsetTop: 0, offsetHeight: 30,
       classList: { toggle() {}, add() {}, remove() {} },
       addEventListener(type, fn) { this.listeners = this.listeners || {}; this.listeners[type] = fn; },
       setAttribute(name, value) { this.attributes[name] = value; },
       removeAttribute(name) { delete this.attributes[name]; },
       hasAttribute(name) { return name in this.attributes; },
-      appendChild() {},
+      appendChild(child) {
+        if (child && child.id === 'frag' && Array.isArray(child.children)) {
+          this.children.push(...child.children);
+        } else if (child) {
+          this.children.push(child);
+        }
+      },
       scrollIntoView() {},
-      querySelectorAll() { return []; },
-      querySelector() { return null; },
+      querySelectorAll(sel) {
+        if (sel === '[data-run]' && this._runBtns) return this._runBtns;
+        return [];
+      },
+      querySelector(sel) {
+        const m = sel.match(/\.ch\[data-line="(\d+)"\]/);
+        if (m) return this.children.find((ch) => String(ch.dataset && ch.dataset.line) === m[1]) || null;
+        return null;
+      },
     };
   }
   const document = {
@@ -60,6 +74,9 @@ ok('HTML 注入脚本与 panel-script 模块一致', !!m && m[1].trim() === webv
     querySelectorAll() { return []; },
     querySelector() { return null; },
   };
+  const wsArrowBtn = makeEl('wsArrow');
+  elements.rowWs = makeEl('rowWs');
+  elements.rowWs._runBtns = [wsArrowBtn];
   const window = { addEventListener(t, fn) { listeners[t] = fn; } };
   const api = { posts: [], state: null, postMessage(d) { this.posts.push(d); }, setState(state) { this.state = state; } };
   try {
@@ -72,17 +89,34 @@ ok('HTML 注入脚本与 panel-script 模块一致', !!m && m[1].trim() === webv
     ok('检查: 空白计数包含行首和正文', elements.countWs.textContent === '3' && elements.rowWs.className.includes('warn') && elements.rowWs.title === '空白：3 处');
     ok('检查: 通过项标记为 ok', elements.countShort.textContent === '0' && elements.rowShort.className.includes('ok'));
     ok('检查: 未暂停时隐藏恢复提示', elements.silenceNote.hidden === true);
-    listeners.message({ data: { type: 'update', silenced: true } });
+    listeners.message({ data: { type: 'update', silenced: true, wsCount: -1 } });
     ok('检查: 暂停时显示恢复提示并强调检查按钮', elements.silenceNote.hidden === false && elements.checkBtn.className.includes('emph') && elements.countWs.textContent === '—');
-    listeners.message({ data: { type: 'update', silenced: false } });
+    ok('检查: 静音状态下空白跳转箭头保持可用', wsArrowBtn.disabled === false);
+    listeners.message({ data: { type: 'update', silenced: false, wsCount: 1 } });
+    // 清空搜索框后应重置 lastScrollChapterLine 并重新滚动定位当前章
+    elements.chapters.children.forEach((ch, idx) => { ch.offsetTop = idx * 80; });
+    listeners.message({ data: { type: 'cursor', line: 1 } });
+    elements.search.value = '没有';
+    elements.search.listeners.input();
+    elements.search.value = '';
+    elements.chapters.scrollTop = 0;
+    elements.search.listeners.input();
+    elements.chapters.children.forEach((ch, idx) => { ch.offsetTop = idx * 140; });
+    elements.search.value = '没有';
+    elements.search.listeners.input();
+    elements.search.value = '';
+    elements.chapters.scrollTop = 0;
+    elements.search.listeners.input();
+    ok('目录: 清空搜索框后重新滚动定位到当前章节', elements.chapters.scrollTop > 0);
     elements.toolsPanel.open = false;
     elements.toolsPanel.listeners.toggle();
     ok('整理: 工具区折叠状态写入偏好', api.state && api.state.toolsOpen === false);
     listeners.message({ data: { type: 'cursor', line: 1 } });
     listeners.message({ data: { type: 'scrapeState', state: {
       busy: false, taskText: '', cool18Out: 'x', cool18Proxy: '', pixivOut: 'y',
-      pixivProxy: '', series: [], novelCount: 0, cookieSet: false,
+      pixivProxy: '', series: [{ id: '888', title: '测试系列', author: '作者', count: 5 }], novelCount: 0, cookieSet: false,
     } } });
+    ok('抓取: 已抓系列渲染续传与打开目录快捷按钮', elements.series.children.length === 1 && elements.series.children[0].children.length === 3);
     listeners.message({ data: { type: 'task', running: false, text: '' } });
     ok('冒烟: update/cursor/scrapeState/task 全部处理无异常', true);
     ok('冒烟: 初始 refresh 已上报主机', api.posts.some((p) => p.command === 'refresh'));
@@ -91,6 +125,11 @@ ok('HTML 注入脚本与 panel-script 模块一致', !!m && m[1].trim() === webv
       button.dataset = dataset;
       document.body.listeners.click({ target: { closest() { return button; } } });
     };
+    click({ seriesGrab: '888' });
+    ok('抓取: 点击已抓系列续传发送 pixivGrab 系列链接', api.posts.some((p) => p.command === 'pixivGrab' && p.text === 'https://www.pixiv.net/novel/series/888'));
+    listeners.message({ data: { type: 'task', running: false, text: '完成' } });
+    click({ seriesDir: '888' });
+    ok('抓取: 点击已抓系列目录发送 openSeriesDir', api.posts.some((p) => p.command === 'openSeriesDir' && p.id === '888'));
     click({ action: 'theme' });
     ok('主题: 切换为浅色并保存偏好', document.body.dataset.theme === 'light' && api.state.theme === 'light');
     click({ action: 'theme' });

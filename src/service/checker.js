@@ -67,7 +67,9 @@ class Checker {
     const version = doc.version;
     const publish = (r) => {
       if (this.disposed || doc.isClosed || doc.version !== version || !this.appliesTo(doc)) {
-        if (!this.scanJobs.has(doc) && this.pendingUris.delete(key)) this.notify();
+        if (!this.scanJobs.has(doc) && (!this.timers.has(key) || doc.isClosed || this.silenced.has(key) || !this.appliesTo(doc)) && this.pendingUris.delete(key)) {
+          this.notify();
+        }
         return;
       }
       if (version !== undefined) this.scanCache.set(doc, { version, signature, result: r });
@@ -99,14 +101,17 @@ class Checker {
     job.promise = this.analysis.run('scan', { text, options }).then(result => {
       if (this.scanJobs.get(doc) === job) this.scanJobs.delete(doc);
       if (this.scanEpoch !== epoch || this.silenced.has(key) || this.disposed || doc.isClosed || doc.version !== version || !this.appliesTo(doc)) {
-        if (!this.scanJobs.has(doc) && this.pendingUris.delete(key)) this.notify();
+        if (!this.scanJobs.has(doc) && (!this.timers.has(key) || doc.isClosed || this.silenced.has(key) || !this.appliesTo(doc)) && this.pendingUris.delete(key)) {
+          this.notify();
+        }
         return;
       }
       return publish(result);
     }, err => {
       if (this.scanJobs.get(doc) === job) this.scanJobs.delete(doc);
       if (!this.scanJobs.has(doc)) {
-        this.pendingUris.delete(key);
+        const keepPending = this.timers.has(key) && !this.disposed && !doc.isClosed && !this.silenced.has(key) && this.appliesTo(doc);
+        if (!keepPending) this.pendingUris.delete(key);
         if (!this.disposed && !doc.isClosed && this.scanEpoch === epoch && !this.silenced.has(key)) {
           this.failedUris.add(key);
         }
@@ -137,6 +142,7 @@ class Checker {
     return {
       ws: r.ws.map((w) => w.line),
       mid: [...new Set(r.mid.map((w) => w.line))],
+      midCount: r.mid.length,
       short: r.short.map((s) => s.line),
       quote: r.quote.map((q) => q.line),
       ranges: { blank, short, quote }
@@ -209,12 +215,21 @@ class Checker {
 
   // 防抖复查（小文件轻量防抖，大文件 250ms 防抖）
   schedule(doc, delayMs = 250) {
+    if (this.disposed || !doc || doc.isClosed || !doc.uri) {
+      return;
+    }
     const key = doc.uri.toString();
+    if (this.silenced.has(key)) {
+      return;
+    }
     const old = this.timers.get(key);
     if (old) {
       clearTimeout(old);
     }
-    if (!this.scannedUris.has(key) && !this.silenced.has(key) && this.appliesTo(doc)) {
+    if (!this.appliesTo(doc)) {
+      const hasState = this.scannedUris.has(key) || this.pendingUris.has(key) || this.failedUris.has(key) || (this.diags.get(doc.uri) || []).length > 0;
+      if (!hasState) return;
+    } else {
       this.pendingUris.add(key);
       this.failedUris.delete(key);
       this.notify();
@@ -292,6 +307,45 @@ class Checker {
       failed,
       ready
     };
+  }
+
+  snapshotState(uri) {
+    if (!uri) return null;
+    const key = uri.toString();
+    const list = this.diags.get(uri);
+    return {
+      silenced: this.silenced.has(key),
+      scanned: this.scannedUris.has(key),
+      pending: this.pendingUris.has(key),
+      failed: this.failedUris.has(key),
+      diags: Array.isArray(list) ? list.slice() : [],
+    };
+  }
+
+  restoreState(oldUri, newUri, snapshot) {
+    if (!snapshot) {
+      return this.moveState(oldUri, newUri);
+    }
+    const oldKey = oldUri.toString();
+    const newKey = newUri.toString();
+    const timer = this.timers.get(oldKey);
+    if (timer) {
+      clearTimeout(timer);
+      this.timers.delete(oldKey);
+    }
+    this.silenced.delete(oldKey);
+    this.scannedUris.delete(oldKey);
+    this.pendingUris.delete(oldKey);
+    this.failedUris.delete(oldKey);
+    this.diags.delete(oldUri);
+    if (snapshot.silenced) this.silenced.add(newKey);
+    if (snapshot.scanned) this.scannedUris.add(newKey);
+    if (snapshot.pending) this.pendingUris.add(newKey);
+    if (snapshot.failed) this.failedUris.add(newKey);
+    if (snapshot.diags && snapshot.diags.length) {
+      this.diags.set(newUri, snapshot.diags);
+    }
+    this.notify();
   }
 
   // 文件重命名时迁移检查状态（警告清单 + 静音标记），内容未变则状态不变

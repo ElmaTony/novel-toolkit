@@ -19,6 +19,10 @@ const BAK_RE = /\.bak$/i;
 const isCancelled = (signal) => !!(signal && (signal.aborted || signal.isCancellationRequested));
 // 文件之间让出事件循环，宿主才能接收取消事件并更新进度。
 const yieldToHost = () => new Promise((resolve) => setImmediate(resolve));
+const normBatchPath = (p) => {
+  const resolved = path.resolve(p);
+  return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+};
 
 function walkTxt(dir, out, errors, isRoot = true) {
   let names;
@@ -144,14 +148,28 @@ class BatchProcessor {
     };
   }
 
-  // 批量整理: 返回 { total, changed, unchanged, errors, needsReview[] }
+  // 批量整理: 返回 { total, changed, unchanged, errors, needsReview[], skippedDirty[] }
   async processFolder(folder, opts = {}) {
     const errors = [];
     const files = this.list(folder, errors);
-    const results = { total: files.length, changed: 0, unchanged: 0, errors, needsReview: [], files: [] };
+    const results = { total: files.length, changed: 0, unchanged: 0, errors, needsReview: [], skippedDirty: [], files: [] };
+    if (this.cancelled || isCancelled(opts.signal)) {
+      results.cancelled = true;
+      return results;
+    }
+    const excludeSet = opts.excludeFiles ? new Set(Array.from(opts.excludeFiles, normBatchPath)) : null;
+    const runnableFiles = excludeSet
+      ? files.filter((file) => {
+          if (excludeSet.has(normBatchPath(file))) {
+            results.skippedDirty.push(file);
+            return false;
+          }
+          return true;
+        })
+      : files;
     const analysis = new AnalysisWorker();
     try {
-    for (const file of files) {
+    for (const file of runnableFiles) {
       await yieldToHost();
       if (this.cancelled || isCancelled(opts.signal)) {
         results.cancelled = true;
@@ -180,7 +198,7 @@ class BatchProcessor {
         if (r.changed) results.changed++;
         else results.unchanged++;
         if (r.needsReview) results.needsReview.push(file);
-        if (opts.onProgress) opts.onProgress(file, r, results.files.length, results.total);
+        if (opts.onProgress) opts.onProgress(file, r, results.files.length, runnableFiles.length);
       } catch (e) {
         results.errors.push(file + ' (' + e.message + ')');
       }

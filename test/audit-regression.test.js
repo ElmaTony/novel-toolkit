@@ -1074,6 +1074,244 @@ async function main() {
     eq(providerDisposed, true, 'disposeOrganize 释放预览 ContentProvider');
   }
 
+  // 9) v0.20.3 全量审查 BUG 修复与功能补全回归
+  {
+    const zlib = require('zlib');
+    const proxyMod = require('../src/engine/proxy');
+    const c18Parse = require('../src/engine/cool18/parse');
+
+    // 9.1 同行「卷+章」分类、默认正则、双前缀汉字化、scanLines 豁免、分卷检查与问题章节跳转列表
+    const comboLines = [
+      '第一卷 第一章 起风了',
+      '第一卷 第12章 风继续吹',
+      '第一卷 第14章 跳章后',
+      '第二卷 第1章 新卷开始',
+      '第二卷 第一章 新卷开始',
+    ];
+    const comboEntries = chapters.chapterEntries(comboLines);
+    eq(comboEntries.every((e) => e.kind === 'chapter'), true, '同行「卷+章」不再被误判为 volume');
+    eq(chapters.buildChapterRegex().test('【卷2】 第5章 启程'), true, '默认正则识别括号卷+章组合');
+    eq(chapters.buildChapterRegex().test('【第1卷】第12章 这是一个超长标题'), true, '默认正则识别紧贴括号卷+章长标题');
+    eq(chapters.buildChapterRegex().test('Chapter 1我看完了。'), false, '默认正则拒绝含句号的 Chapter 正文长句');
+    eq(chapters.unifyChapterNumbers(['第一卷 第12章 标题', '【卷1】第12章 标题', '【第1卷】【第12章】']).lines,
+      ['第一卷 第十二章 标题', '【卷一】第十二章 标题', '【第一卷】【第十二章】'], 'unifyChapterNumbers 转换汉字卷+阿拉伯章及紧贴括号双前缀');
+    eq(transforms.scanLines(['【第一卷】第一章 起风了', '【第一卷】【第一章】 起风了']).mid, [], 'scanLines 豁免紧贴括号卷+章后的分隔空格');
+    const comboGaps = chapters.chapterGaps(comboLines);
+    eq(comboGaps.totalChapters, 5, 'chapterGaps 统计全部同行卷+章章节');
+    eq(comboGaps.groups.length, 2, 'chapterGaps 自动按行首卷切换分组不误判跨卷重置');
+    eq(comboGaps.totalMissing, 11, 'chapterGaps 正确检出卷1缺2~11及13共11章');
+    eq(comboGaps.totalDuplicates, 1, 'chapterGaps 检出卷2第1章重复');
+    eq(comboGaps.issues.some((it) => it.kind === 'missing' && it.line === 1), true, 'chapterGaps 输出可跳转缺章位置');
+    eq(comboGaps.issues.filter((it) => it.kind === 'duplicate').length, 2, 'chapterGaps 输出重复章节全部位置');
+
+    // 9.2 WORDISH_RE 假名与全角英数；normalizeEllipsis singles 带列号；UTF-16 奇字节/孤立代理项损坏识别
+    eq(transforms.isShortPunctLine('え？', 2), false, '假名短行不被误判为标点短行');
+    eq(transforms.isShortPunctLine('Ａ。', 2), false, '全角字母加标点不被误判为标点短行');
+    eq(transforms.isSeparatorLine('あああ'), false, '假名行不被误判为分隔线');
+    const nelCol = transforms.normalizeEllipsis(['前缀・']);
+    eq(nelCol.singles[0], { line: 0, char: '・', col: 2 }, 'normalizeEllipsis singles 附带列号以便精确定位');
+    const { decodeToUtf8 } = require('../src/engine/encoding');
+    const oddUtf16 = Buffer.from([0xFF, 0xFE, 0x4E, 0x2D, 0x65]);
+    eq(decodeToUtf8(oddUtf16).text.includes('\uFFFD'), true, 'decodeToUtf8 拦截奇数截断字节的 UTF-16');
+    const loneSurrogate = Buffer.from([0xFF, 0xFE, 0x00, 0xD8, 0x2D, 0x4E]);
+    eq(decodeToUtf8(loneSurrogate).text.includes('\uFFFD'), true, 'decodeToUtf8 拦截孤立代理项 UTF-16');
+
+    // 9.3 Checker midCount 精准处数、大文件防抖保持 pending、snapshotState/restoreState 保留静音
+    const { Checker: RegChecker } = load('src/service/checker.js', {
+      vscode: {
+        window: { activeTextEditor: null, createStatusBarItem: () => ({ show() {}, hide() {} }), setStatusBarMessage() {} },
+        languages: { createDiagnosticCollection: () => {
+          const store = new Map();
+          return {
+            set(u, l) { store.set(u.toString(), l); },
+            get(u) { return store.get(u.toString()); },
+            has(u) { return store.has(u.toString()); },
+            delete(u) { store.delete(u.toString()); },
+            clear() { store.clear(); },
+            dispose() {},
+          };
+        } },
+        workspace: { getConfiguration: () => ({ get: (_k, d) => d }) },
+        Diagnostic: function (r, m, s) { this.range = r; this.message = m; this.severity = s; },
+        DiagnosticSeverity: { Warning: 1 },
+        Range: function (a, b, c, d) { this.start = { line: a, character: b }; this.end = { line: c, character: d }; },
+        StatusBarAlignment: { Right: 1 },
+      },
+    });
+    const rck = new RegChecker({ subscriptions: [] });
+    const multiDoc = {
+      uri: { scheme: 'file', toString: () => 'file:///midcount.txt' },
+      version: 1, lineCount: 1, isClosed: false, languageId: 'plaintext',
+      lineAt: () => ({ text: '他 说 她 来' }),
+    };
+    const scanRes = rck.fullScan(multiDoc);
+    eq(scanRes.midCount, 3, 'Checker 返回精确正文空格处数 midCount');
+    rck.schedule(multiDoc, 5000);
+    eq(rck.counts(multiDoc.uri).pending, true, '已扫描文档进入防抖等待期间置为 pending 防闪烁');
+    rck.silence(multiDoc);
+    const snap = rck.snapshotState(multiDoc.uri);
+    rck.forget(multiDoc);
+    const renamedUri = { scheme: 'file', toString: () => 'file:///renamed.txt' };
+    rck.restoreState(multiDoc.uri, renamedUri, snap);
+    eq(rck.counts(renamedUri).silenced, true, '文件重命名经 forget 后仍可由 snapshotState/restoreState 保留静音');
+    rck.reset();
+
+    // 9.4 t2sFile Preview 确认先写回再关闭预览标签并恢复显示；checkChapters/normalizeEllipsis 一键跳转
+    let tabClosedBeforeWrite = -1;
+    let previewTabCount = 0;
+    const shownDocs = [];
+    const previewDoc = {
+      fileName: 'C:\\novels\\p.txt',
+      uri: { scheme: 'file', toString: () => 'file:///C:/novels/p.txt' },
+      eol: 1, version: 1, isClosed: false, lineCount: 1,
+      lineAt: () => ({ text: '繁體書' }),
+    };
+    const prevVs = {
+      EndOfLine: { CRLF: 2, LF: 1 },
+      Uri: { parse: (s) => ({ toString: () => s }) },
+      Position: function (l, c) { this.line = l; this.character = c; },
+      Range: function (a, b) { this.start = a; this.end = b; },
+      Selection: function (a, b) { this.anchor = a; this.active = b; },
+      TextEditorRevealType: { InCenterIfOutsideViewport: 2 },
+      workspace: { registerTextDocumentContentProvider: () => ({ dispose() {} }) },
+      commands: { executeCommand: async () => {} },
+      window: {
+        visibleTextEditors: [],
+        showTextDocument: async (d, opts) => { shownDocs.push({ d, opts }); },
+        tabGroups: {
+          all: [{ tabs: [{ input: { modified: { toString: () => 'novel-toolkit-preview:/t2s/1/p.txt' } } }] }],
+          close: async () => { previewTabCount++; },
+        },
+        showInformationMessage: async (_m, ...btns) => btns[0],
+        createOutputChannel: () => ({ clear() {}, appendLine() {}, show() {}, dispose() {} }),
+      },
+    };
+    const prevCmds = {};
+    const jumpedLines = [];
+    const prevEditor = { document: previewDoc, viewColumn: 1, revealRange() {}, selection: null };
+    load('src/commands/organize.js', {
+      vscode: prevVs,
+      '../core/editor': {
+        docLines: () => ['繁體書', '第一章 始', '第三章 跳', '・'],
+        docText: () => '繁體書',
+        eolOf: () => '\n',
+        applyLines: async (_ed, _lines, _m, actions) => {
+          tabClosedBeforeWrite = previewTabCount;
+          if (Array.isArray(actions) && actions.length) return { ok: true, picked: actions[0] };
+          return true;
+        },
+        noDoc() {},
+      },
+    }).registerOrganizeCommands({
+      reg: (n, f) => { prevCmds[n] = f; },
+      panel: { editor: () => prevEditor, jump: (ln) => jumpedLines.push(ln) },
+      checker: {},
+      cfg: () => ({ get: (_k, d) => d }),
+    });
+    await prevCmds.t2sFile({ mode: 'smart', preview: true });
+    eq(tabClosedBeforeWrite, 0, 't2sFile Preview 确认时先写回文档再关闭对比标签页');
+    eq(previewTabCount >= 1, true, 't2sFile Preview 写回后正常关闭对比标签页');
+    eq(shownDocs.some((x) => x.d === previewDoc && x.opts && x.opts.preview === false), true, '关闭对比标签页后确保原文档以非 Preview 状态可见');
+    await prevCmds.checkChapters();
+    eq(jumpedLines.pop(), 2, 'checkChapters 点击定位按钮直接跳转到缺章位置');
+    await prevCmds.normalizeEllipsis();
+    eq(prevEditor.selection && prevEditor.selection.anchor.line === 3 && prevEditor.selection.anchor.character === 0, true, 'normalizeEllipsis 定位孤立点号精准选中行列');
+
+    // 9.5 代理 IPv6/私网校验、HTTP 压缩响应流式解压与私网重定向拦截
+    eq(proxyMod.parseProxy('http://[::1]:7897').host, '::1', 'parseProxy 规范化 IPv6 host 去方括号');
+    eq(proxyMod.formatHostPort('::1', 7897), '[::1]:7897', 'formatHostPort 为 IPv6 补回方括号');
+    eq(proxyMod.isPrivateOrLocalHost('10.0.0.1'), true, 'isPrivateOrLocalHost 拦截 10/8 内网');
+    eq(proxyMod.isPrivateOrLocalHost('192.168.1.10'), true, 'isPrivateOrLocalHost 拦截 192.168/16 内网');
+    eq(proxyMod.isPrivateOrLocalHost('172.16.5.4'), true, 'isPrivateOrLocalHost 拦截 172.16/12 内网');
+    eq(proxyMod.isPrivateOrLocalHost('[::ffff:7f00:1]'), true, 'isPrivateOrLocalHost 拦截 IPv4-mapped IPv6 回环');
+    eq(proxyMod.isPrivateOrLocalHost('8.8.8.8'), false, 'isPrivateOrLocalHost 放行公网 IP');
+
+    for (const [enc, payload] of [
+      ['gzip', zlib.gzipSync(Buffer.from('{"error":false,"body":{"ok":"gz"}}'))],
+      ['deflate', zlib.deflateSync(Buffer.from('{"error":false,"body":{"ok":"df"}}'))],
+      ['deflate', zlib.deflateRawSync(Buffer.from('{"error":false,"body":{"ok":"raw"}}'))],
+      ['br', zlib.brotliCompressSync(Buffer.from('{"error":false,"body":{"ok":"br"}}'))],
+    ]) {
+      const fakeRes = new EventEmitter();
+      fakeRes.headers = { 'content-encoding': enc };
+      fakeRes.complete = true;
+      queueMicrotask(() => {
+        fakeRes.emit('data', payload.subarray(0, 4));
+        fakeRes.emit('data', payload.subarray(4));
+        fakeRes.emit('end');
+      });
+      const outBuf = await proxyMod.consumeResponseBuffer(fakeRes);
+      eq(outBuf.toString('utf8').includes('"error":false'), true, 'consumeResponseBuffer 流式解压 ' + enc);
+    }
+
+    // 9.6 cool18 实体扩展、多层无编号子帖分数键防溢出、补抓合集另存不覆盖、batch excludeFiles
+    eq(c18Parse.unescapeEntities('&emsp;&ensp;&NBSP;&AMP;&#xD800;&#55296;'), '\u2003\u2002 &', 'cool18 实体还原 emsp/大写命名实体并拦截孤立代理码点');
+    const { Cool18Core } = require('../src/engine/cool18/core');
+    const c18Tmp = folder('c18-span-merged');
+    const c18Pages = {
+      '100': '<h1 class="main-title">【多章】第一章 (完) 作者：甲</h1><pre>　　第一章。<a href="index.php?tid=101">番外一</a><a href="index.php?tid=102">番外二</a><a href="index.php?tid=104">第二章</a></pre>',
+      '101': '<h1 class="main-title">番外一</h1><pre>　　番外一内容。</pre>',
+      '102': '<h1 class="main-title">番外二</h1><pre>　　番外二内容。<a href="index.php?tid=103">番外附</a></pre>',
+      '103': '<h1 class="main-title">番外附</h1><pre>　　番外附内容。</pre>',
+      '104': '<h1 class="main-title">第二章 终</h1><pre>　　第二章内容。</pre>',
+    };
+    const c18Core = new Cool18Core({
+      outputRoot: c18Tmp,
+      fetchPage: async (u) => c18Pages[u.match(/tid=(\d+)/)[1]],
+      delayMs: 0,
+      log: () => {},
+    });
+    const r18 = await c18Core.scrape(['https://www.cool18.com/bbs4/index.php?app=forum&act=threadview&tid=100'], { deep: true });
+    eq(r18.files.map((f) => f.replace(/^\d+_/, '')), ['【多章】第一章_(完)_作者：甲.txt', '番外一.txt', '番外二.txt', '番外附.txt', '第二章_终.txt'], 'cool18 深层无编号子帖严格落在父章与下章之间不溢出');
+    // 模拟之前已有不完整合集（同名【完】），补抓新章后应另存为 (2).txt 而不覆盖既有文件
+    c18Pages['105'] = '<h1 class="main-title">第三章 补</h1><pre>　　第三章补内容。</pre>';
+    c18Pages['104'] = '<h1 class="main-title">第二章 终</h1><pre>　　第二章内容。<a href="index.php?tid=105">第三章</a></pre>';
+    await c18Core.scrape(['https://www.cool18.com/bbs4/index.php?app=forum&act=threadview&tid=100'], { deep: true });
+    const outFiles = fs.readdirSync(r18.outDir);
+    eq(outFiles.some((f) => f.includes(' (2).txt')), true, 'cool18 补抓新章后不覆盖同名旧合集而另存为 (2).txt');
+
+    const { BatchProcessor: DirtyBatch } = require('../src/service/batch');
+    const dirtyDir = folder('batch-exclude');
+    const dirtyF1 = path.join(dirtyDir, 'keep.txt');
+    const dirtyF2 = path.join(dirtyDir, 'edit.txt');
+    fs.writeFileSync(dirtyF1, '　　第一段\n续写。\n');
+    fs.writeFileSync(dirtyF2, '未保存原盘内容\n');
+    const dirtyRes = await new DirtyBatch().processFolder(dirtyDir, { excludeFiles: new Set([dirtyF1]), backup: false });
+    eq([dirtyRes.total, dirtyRes.skippedDirty.length, dirtyRes.changed], [2, 1, 1], 'BatchProcessor excludeFiles 正确跳过未保存文件');
+    eq(fs.readFileSync(dirtyF1, 'utf8'), '　　第一段\n续写。\n', 'BatchProcessor 被跳过文件磁盘内容保持原样');
+
+    // 9.7 openSeriesOutput 安全目录打开与越界拦截
+    const openRoot = folder('series-open');
+    const safeSeriesDir = path.join(openRoot, '作者A [1]', '系列B [77]');
+    fs.mkdirSync(safeSeriesDir, { recursive: true });
+    fs.writeFileSync(path.join(openRoot, 'pixiv-manifest.json'), JSON.stringify({
+      novels: {},
+      series: {
+        '77': { title: '系列B', dir: path.join('作者A [1]', '系列B [77]'), files: [] },
+        '99': { title: '恶意', dir: '../../outside', files: [] },
+      },
+    }));
+    const openedDirs = [];
+    const warnsSeries = [];
+    const { ScrapeManager: SeriesMgr } = load('src/service/scrape.js', {
+      vscode: {
+        window: {
+          createOutputChannel: () => ({ appendLine() {}, dispose() {} }),
+          showWarningMessage: (m) => warnsSeries.push(m),
+          setStatusBarMessage() {},
+        },
+        workspace: { getConfiguration: () => ({ get: (_k, d) => d }) },
+      },
+    });
+    const sm = new SeriesMgr({ subscriptions: [], globalState: { get: () => [], update() {} } });
+    sm.pixivOutputRoot = () => openRoot;
+    sm.openOutputDir = (d) => openedDirs.push(d);
+    sm.openSeriesOutput('77');
+    eq(path.resolve(openedDirs[0]), path.resolve(safeSeriesDir), 'openSeriesOutput 打开精确的系列子目录');
+    eq(sm.openSeriesOutput('99'), null, 'openSeriesOutput 拦截越界路径');
+    eq(warnsSeries.length, 1, 'openSeriesOutput 对越界路径发出警告提示');
+  }
+
   console.log('===== 审查回归：通过 ' + pass + '，失败 0 =====');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

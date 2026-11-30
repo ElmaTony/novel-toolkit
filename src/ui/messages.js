@@ -25,6 +25,7 @@ module.exports = {
     'refresh', 'chapter', 'scrapePreview',
     'cool18Grab', 'cool18GrabFile',
     'pixivGrab', 'pixivGrabFile', 'pixivCancel',
+    'openSeriesDir',
     'renameFile', 'openSettings',
   ],
 

@@ -125,23 +125,50 @@ function detectEncoding(buf) {
   return gb.cjk >= big5.cjk ? 'gb18030' : 'big5';
 }
 
+function sanitizeUtf16Text(text, oddByte) {
+  let out = '';
+  let changed = false;
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    if (code >= 0xD800 && code <= 0xDBFF) {
+      const next = i + 1 < text.length ? text.charCodeAt(i + 1) : 0;
+      if (next >= 0xDC00 && next <= 0xDFFF) {
+        out += text[i] + text[i + 1];
+        i++;
+      } else {
+        out += '\uFFFD';
+        changed = true;
+      }
+    } else if (code >= 0xDC00 && code <= 0xDFFF) {
+      out += '\uFFFD';
+      changed = true;
+    } else {
+      out += text[i];
+    }
+  }
+  const base = changed ? out : text;
+  return oddByte ? base + '\uFFFD' : base;
+}
+
 // 字节 → 字符串（BOM 自动剥离）
 // UTF-16 不走 TextDecoder：部分裁剪版 Node（small-icu）不支持该标签，
 // Buffer.toString('utf16le') 是 V8 内建、无 ICU 依赖，BE 用字节交换复用
 function decodeToUtf8(buf) {
   const enc = detectEncoding(buf);
   if (enc === 'utf16le' || enc === 'utf16be') {
-    let body = buf;
+    const oddByte = buf.length % 2 !== 0;
+    let body = oddByte ? buf.subarray(0, buf.length - 1) : buf;
     if (enc === 'utf16be') {
-      body = Buffer.allocUnsafe(buf.length - (buf.length % 2));
-      for (let i = 0; i + 1 < buf.length; i += 2) {
-        body[i] = buf[i + 1];
-        body[i + 1] = buf[i];
+      const swapped = Buffer.allocUnsafe(body.length);
+      for (let i = 0; i + 1 < body.length; i += 2) {
+        swapped[i] = body[i + 1];
+        swapped[i + 1] = body[i];
       }
+      body = swapped;
     }
     let text = body.toString('utf16le');
     if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1); // 剥 BOM
-    return { encoding: enc, text };
+    return { encoding: enc, text: sanitizeUtf16Text(text, oddByte) };
   }
   let decoder = safeDecoder(enc === 'utf8bom' ? 'utf-8' : enc);
   if (!decoder) {

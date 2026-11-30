@@ -80,7 +80,7 @@ class Api {
     const collected = [];
     let lastOrder = 0;
     let pages = 0;
-    const maxPages = Math.ceil((meta.publishedContentCount || 0) / 30) + 5;
+    const maxPages = meta.publishedContentCount ? Math.ceil(meta.publishedContentCount / 30) + 5 : 200;
     for (;;) {
       const page = await this.seriesContentPage(id, lastOrder, 30);
       pages++;

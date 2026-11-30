@@ -125,10 +125,10 @@ Press `Alt+F10` / `Alt+F11` or click **$(book) 小说工具箱** in the status b
 | --- | --- |
 | **Header** | Organize / Scrape tabs (`←` / `→` / `Home` / `End` keyboard navigation), 3-mode theme cycler, and direct extension settings shortcut |
 | **File Bar** | Active filename and dirty indicator (amber dot when unsaved); click filename to safely rename within the same directory (supports case-only renames, extension preservation, and Windows reserved-name protection) |
-| **Proofread** | Three cards for Whitespace (leading + mid/trailing spaces), Short Punctuation Lines, and Quote Pairs: `—` when unchecked/pending, vermilion counts on issues, green `✓` only when verified clean; prev/next arrows jump per exact range; Resume banner appears when paused |
+| **Proofread** | Three cards for Whitespace (leading + mid/trailing spaces), Short Punctuation Lines, and Quote Pairs: `—` when unchecked/pending, vermilion counts on issues, green `✓` only when verified clean; prev/next arrows jump per exact range (kept enabled when silenced so you can jump to resume immediately); Resume banner appears when paused |
 | **Organize** | Collapsible section (state persisted) grouping 11 active-file tools plus **Batch Process Folder** into **Paragraphs / Text / Chapters & Batch** |
-| **Outline** | Sticky volume headers, search filter (`Enter` jumps to first match, `Esc` clears and restores focus), vermilion active-chapter highlight, Locate Current, prev/next chapter, and click-to-jump; cursor moves scroll only the outline container |
-| **Taskbar Footer** | Live status dot, determinate/indeterminate progress bar, last run outcome (vermilion on errors), Cancel button, Scrape Log, and 50-entry Scrape History |
+| **Outline** | Sticky standalone volume headers (combined volume+chapter lines stay classified as chapters), search filter (`Enter` jumps to first match, `Esc` or clearing filter restores scroll position to active chapter), vermilion active-chapter highlight, Locate Current, prev/next chapter, and click-to-jump; cursor moves scroll only the outline container |
+| **Scrape & Footer** | Tracked series cards offer quick resume/update and open-folder buttons; footer displays live status dot, determinate/indeterminate progress bar, last run outcome (vermilion on errors), Cancel button, Scrape Log, and 50-entry Scrape History (with clear-history action) |
 
 ---
 
@@ -142,7 +142,7 @@ Press `Alt+F10` / `Alt+F11` or click **$(book) 小说工具箱** in the status b
   - **In-line &amp; trailing spaces**: Flags stray spaces/tabs between CJK characters (including CJK Extension A) and trailing whitespace, while ignoring spaces between English words, between CJK and Latin/digits, and valid single separators after chapter markers.
   - **Per-range navigation**: `Alt+F8` / `Shift+Alt+F8` step through exact diagnostic ranges (including multiple spaces on the same line and skipping valid chapter separators), matching the panel badge counts 1:1.
 - **Stub Lines &amp; Quote Pairs**:
-  - **Punctuation stubs** (`Alt+F7` / `Shift+Alt+F7`): Flags non-blank, non-pure-ellipsis punctuation lines up to `shortLineMaxChars` (default `2`), leaving longer divider lines untouched.
+  - **Punctuation stubs** (`Alt+F7` / `Shift+Alt+F7`): Flags non-blank, non-pure-ellipsis punctuation lines up to `shortLineMaxChars` (default `2`), leaving kana, fullwidth alphanumerics, and longer divider lines untouched.
   - **Quote pairs**: Matches `「」`, `『』`, `“”`, and `‘’` sequentially per line—catching inverted closing-before-opening pairs while ignoring English contractions/possessives (`don’t`, `John’s`).
 
 ### Formatting &amp; Chapters
@@ -150,12 +150,12 @@ Press `Alt+F10` / `Alt+F11` or click **$(book) 小说工具箱** in the status b
 - **Smart Line-Wrap Merging**: Combines indentation, sentence-ending punctuation (`。！？…”’」』】）)`), and dialogue opening quotes (`“「『‘`) to detect true paragraph starts even when almost every source line is indented (`smartParagraphs`). Automatically splits inline multi-space/fullwidth-space breaks, preserves chapter headings and dividers, and stays idempotent on empty documents when `keepBlankLines` is `false`.
 - **Indentation &amp; Blank Lines**: Strips all leading indentation, removes all blank lines, normalizes spacing before chapter headings to exactly one blank line (excluding the first chapter), or adds/normalizes first-line indentation (`indentString`, defaulting to two fullwidth spaces) with optional chapter-title skipping.
 - **Chapter Detection, Gap Checks &amp; Numeral Conversion**:
-  - Built-in detection covers `第X章/节/卷/回/部/集/话` (including `廿/卅/卌` and spaced `第 12 章`), `卷N`, bracketed headings, `序章/楔子/尾声/番外/終章/後記/尾聲`, `Chapter N`, and contextual fallback for medium-length unspaced headings. Supplying a valid `novelToolkit.chapterPattern` switches strictly to that pattern.
-  - **Gap &amp; duplicate checks**: Groups chapters per volume to detect skipped or duplicated numbers across Arabic, Chinese (including abbreviated forms like `一百一二`), and English `Chapter N` headings.
-  - **Unify chapter numerals**: Converts leading volume and chapter Arabic/fullwidth digits in recognized chapter headings to Chinese numerals in a single pass (including `第 12 章` → `第十二章` and `第1卷 第12章` → `第一卷 第十二章`), leaving body numbers untouched.
+  - Built-in detection covers `第X章/节/卷/回/部/集/话` (including `廿/卅/卌` and spaced `第 12 章`), `卷N`, bracketed and combined volume+chapter prefixes, `序章/楔子/尾声/番外/終章/後記/尾聲`, `Chapter N`, and contextual fallback for medium-length unspaced headings. Supplying a valid `novelToolkit.chapterPattern` switches strictly to that pattern.
+  - **Gap &amp; duplicate checks**: Groups chapters per volume (including inline volume prefix transitions) to detect skipped or duplicated numbers across Arabic, Chinese (including abbreviated forms like `一百一二`), and English `Chapter N` headings, with quick-jump buttons to locate missing or duplicate lines.
+  - **Unify chapter numerals**: Converts leading volume and chapter Arabic/fullwidth digits in recognized chapter headings to Chinese numerals in a single pass (including `第 12 章` → `第十二章`, `第1卷 第12章` → `第一卷 第十二章`, `第一卷 第12章` → `第一卷 第十二章`, and `【卷1】第12章` → `【卷一】第十二章`), leaving body numbers untouched.
 - **Text Conversions**:
-  - **Traditional to Simplified (T2S)**: Two-stage zero-dependency engine combining a deterministic pure-Traditional character table (OpenCC characters + CJK Compatibility Ideographs + Japanese Shinjitai with transitive closure) and `Intl.Segmenter` word-boundary/syntactic disambiguation with document-level tone awareness—eliminating static phrase-table false positives while handling 1-to-many splits (`鍊→链/炼`, `畫→划/画`, `彷彿→仿佛`, `傢俱→家具`) and protecting personal names and orthodox Simplified characters (`捱/薹/吒/袷/榘/濛`). Supports **Context Smart** and **Strict Pure-Traditional** modes, optional side-by-side `vscode.diff` preview confirmation before applying, and a three-section report (contextual changes, strict character changes, retained ambiguous characters).
-  - **Ellipsis Normalization**: Collapses runs of punctuation dots (`≥4` dots → `……`, `2–3` dots → `…`), leaves decimals/periods and alphanumeric/CJK middots (`哈利·波特`, `3·15`) alone, and reports stray isolated dots.
+  - **Traditional to Simplified (T2S)**: Two-stage zero-dependency engine combining a deterministic pure-Traditional character table (OpenCC characters + CJK Compatibility Ideographs + Japanese Shinjitai with transitive closure) and `Intl.Segmenter` word-boundary/syntactic disambiguation with document-level tone awareness—eliminating static phrase-table false positives while handling 1-to-many splits (`鍊→链/炼`, `畫→划/画`, `彷彿→仿佛`, `傢俱→家具`) and protecting personal names and orthodox Simplified characters (`捱/薹/吒/袷/榘/濛`). Supports **Context Smart** and **Strict Pure-Traditional** modes, optional side-by-side `vscode.diff` preview confirmation (writing back before closing the preview tab so documents stay open safely), and a three-section report (contextual changes, strict character changes, retained ambiguous characters).
+  - **Ellipsis Normalization**: Collapses runs of punctuation dots (`≥4` dots → `……`, `2–3` dots → `…`), leaves decimals/periods and alphanumeric/CJK middots (`哈利·波特`, `3·15`) alone, and reports stray isolated dots with quick-jump selection to the exact column.
   - **Corner Quotes &amp; Fullwidth to Halfwidth**: Maps `「」→“”` and `『』→‘’` with nested counts; converts fullwidth ASCII either in safe mode (preserving Chinese punctuation) or full mode while always keeping fullwidth spaces (`　`) and CJK/kana intact.
 
 ### Large-File Performance
@@ -190,7 +190,7 @@ Supports novel, series, author, and legacy `novel/show.php?id=...` URLs, includi
         └── Series Title（链接）.txt    # Optional URL note (plus optional .meta.json sidecar)
 ```
 
-- **Self-Healing Resume &amp; Incremental Updates**: Re-running a series skips valid chapters, retries failures, and re-fetches missing files or title-only shells while keeping legitimate short texts. **Check Updates** detects new chapter counts and resumes incomplete or previously aborted series, rebuilding `_合并.txt` once caught up. Single novels belonging to an ungrabbed series prompt asynchronously *after* the task lock is released so notifications never deadlock subsequent jobs.
+- **Self-Healing Resume &amp; Incremental Updates**: Re-running a series skips valid chapters, retries failures, and re-fetches missing files or title-only shells while keeping legitimate short texts. **Check Updates** detects new chapter counts and resumes incomplete or previously aborted series, rebuilding `_合并.txt` and recording history once new chapters are saved (single-novel/series history points directly to the target folder, and history can be cleared via QuickPick). Tracked series cards in the panel offer one-click update/resume and folder-open buttons. Single novels belonging to an ungrabbed series prompt asynchronously *after* the task lock is released so notifications never deadlock subsequent jobs.
 - **Safe Force Re-Download**: Applies to **Start Scraping**, **Current File Links**, and **Author All…**. Downloads fresh text first, backs up existing files as timestamped `.bak` only after success, keeps originals on error/cancel, never deletes whole series folders, and rejects out-of-root or symlink/junction paths (including dangling symlinks).
 - **Cookies &amp; Restricted Works**: Save `PHPSESSID` or a full Cookie header in VS Code `SecretStorage` via **Manage Cookie** (enter `CLEAR` to wipe; rejects tracking cookies like `uids=`). Empty bodies count as failures, and 3 consecutive empty chapters abort the remaining series cleanly.
 
@@ -199,15 +199,15 @@ Supports novel, series, author, and legacy `novel/show.php?id=...` URLs, includi
 Supports thread URLs/IDs (one per line), keyword search with multi-select, and scraping links from the active editor or selection.
 
 - **Full-Book Crawl &amp; List Mode**: A single entry crawls linked `tid=` chapters via BFS (cannot discover unlinked threads); multiple entries scrape strictly in list order.
-- **Ordering, Deduplication &amp; Gap Detection**: Orders by **volume → chapter → part (上/中/下)**, keeps longer bodies on duplicate chapter+part threads, avoids letting multi-link index threads mask missing child chapters, and reports detected gaps.
-- **Output &amp; Retries**: Saves UTF-8 BOM + CRLF files into `~/Novels/cool18/<first-thread-title>/` alongside a merged volume file when multiple threads are fetched without overwriting existing files; strips `<script>`/`<style>`/HTML comments and unclosed `<a>` bleed, logs conservatively stripped ad lines, retries each request up to 4 times with backoff, and re-queues failed crawl pages up to 2 rounds with delay pacing.
+- **Ordering, Deduplication &amp; Gap Detection**: Orders by **volume → chapter → part (上/中/下)**, keeps longer bodies on duplicate chapter+part threads, inherits parent volume with decaying fractional spans for multi-level unnumbered threads so they never spill into the next chapter, avoids letting multi-link index threads mask missing child chapters, and reports detected gaps.
+- **Output &amp; Retries**: Saves UTF-8 BOM + CRLF files into `~/Novels/cool18/<first-thread-title>/` alongside a merged volume file when multiple threads are fetched without overwriting existing files (saving updated merged editions as ` (2).txt` when missing chapters are backfilled); strips `<script>`/`<style>`/HTML comments and unclosed `<a>` bleed, decodes `&emsp;` and case-insensitive entities safely, logs conservatively stripped ad lines, retries each request up to 4 times with backoff, and re-queues failed crawl pages up to 2 rounds with delay pacing.
 
 ### Proxy &amp; Connection Hardening
 
-Both cool18 and Pixiv default to HTTP proxy **`http://127.0.0.1:7897`** (`novelToolkit.cool18Proxy` and `novelToolkit.pixivProxy`, supporting `host:port` shorthand and `http://user:pass@host:port` Basic auth).
+Both cool18 and Pixiv default to HTTP proxy **`http://127.0.0.1:7897`** (`novelToolkit.cool18Proxy` and `novelToolkit.pixivProxy`, supporting `host:port` shorthand, IPv6 literals, and `http://user:pass@host:port` Basic auth).
 
 > [!IMPORTANT]
-> Setting `novelToolkit.cool18Proxy` or `novelToolkit.pixivProxy` explicitly to an empty string `""` switches directly to a direct connection. Legacy `cool18Novel.proxy` / `pixivNovel.proxy` and the default proxy are only used when the new setting has not been explicitly configured (check the Scrape Log to verify). Direct-mode redirects block loopback/link-local hosts, and all requests enforce connect and total-duration timeouts.
+> Setting `novelToolkit.cool18Proxy` or `novelToolkit.pixivProxy` explicitly to an empty string `""` switches directly to a direct connection. Legacy `cool18Novel.proxy` / `pixivNovel.proxy` and the default proxy are only used when the new setting has not been explicitly configured (check the Scrape Log to verify). All HTTP responses support bounded streaming decompression for `gzip`, `deflate`, and `br`; redirects from public origins block loopback, private RFC1918, IPv4-mapped IPv6, and link-local hosts; and all requests enforce connect and total-duration timeouts.
 
 ---
 
@@ -216,8 +216,8 @@ Both cool18 and Pixiv default to HTTP proxy **`http://127.0.0.1:7897`** (`novelT
 Run **Batch Process Folder** (Organize · Chapters & Batch or Command Palette) to recursively process `.txt` files under a directory (skipping `.bak` files and symlinks/junctions; one batch job at a time; cancellable between files):
 
 - **Pipeline**: Executes `Merge Line Wraps → Dedent → Add First-Line Indent`. Files with text changes or non-UTF-8 encodings are written atomically as UTF-8 + CRLF (preserving existing UTF-8 BOMs without injecting BOMs into BOM-less files); 0-byte empty files remain untouched.
-- **Backups &amp; Concurrency**: `novelToolkit.batchBackup` is enabled by default and saves `file.txt.bak` once without overwriting existing backups. Files over `512 KB` run on a background worker and re-check file size and mtime before writing.
-- **Internal Decoding**: Automatically detects **UTF-8 / UTF-8 BOM / UTF-16 LE &amp; BE / GB18030 (GBK/GB2312) / Big5**. Files decoding with `U+FFFD` or `NUL` are skipped untouched and logged for review.
+- **Backups &amp; Concurrency**: Prompts before starting if open editors in the target folder have unsaved changes (allowing save-and-continue, skip dirty files, or cancel); `novelToolkit.batchBackup` is enabled by default and saves `file.txt.bak` once without overwriting existing backups. Files over `512 KB` run on a background worker and re-check file size and mtime before writing.
+- **Internal Decoding**: Automatically detects **UTF-8 / UTF-8 BOM / UTF-16 LE &amp; BE / GB18030 (GBK/GB2312) / Big5**. Files decoding with `U+FFFD` (including truncated odd-byte or lone-surrogate UTF-16) or `NUL` are skipped untouched and logged for review.
 - **Removed Standalone Encoding Tools**: The extension never alters your VS Code encoding settings and no longer includes standalone encoding detection, transcoding commands, or startup encoding prompts.
 
 ---

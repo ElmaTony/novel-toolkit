@@ -95,6 +95,43 @@ function renderT2sReport(ch, fileName, mode, r, isPreview) {
   }
 }
 
+async function jumpToEllipsisSingle(editor, singles) {
+  if (!editor || !editor.document || editor.document.isClosed || !singles || !singles.length) {
+    return;
+  }
+  let target = singles[0];
+  if (singles.length > 1 && typeof vscode.window.showQuickPick === 'function') {
+    const items = singles.map((s) => {
+      let preview = '';
+      try { preview = editor.document.lineAt(s.line).text.trim().slice(0, 50); } catch (_) { /* ignore */ }
+      return {
+        label: '第 ' + (s.line + 1) + ' 行第 ' + ((s.col || 0) + 1) + ' 列：「' + s.char + '」',
+        description: preview,
+        single: s,
+      };
+    });
+    const chosen = await vscode.window.showQuickPick(items, {
+      placeHolder: '选择要定位的孤立点号（共 ' + items.length + ' 处）',
+    });
+    if (!chosen || editor.document.isClosed) return;
+    target = chosen.single;
+  }
+  if (typeof vscode.Position === 'function' && typeof vscode.Range === 'function' && typeof vscode.Selection === 'function') {
+    const col = Math.max(0, target.col || 0);
+    const start = new vscode.Position(target.line, col);
+    const end = new vscode.Position(target.line, col + 1);
+    if (vscode.window && typeof vscode.window.showTextDocument === 'function' && editor.document.uri) {
+      try {
+        await vscode.window.showTextDocument(editor.document, { viewColumn: editor.viewColumn, preserveFocus: false });
+      } catch (_) { /* ignore */ }
+    }
+    if (typeof editor.revealRange === 'function') {
+      editor.revealRange(new vscode.Range(start, end), vscode.TextEditorRevealType && vscode.TextEditorRevealType.InCenterIfOutsideViewport);
+    }
+    editor.selection = new vscode.Selection(start, end);
+  }
+}
+
 function registerOrganizeCommands({ reg, panel, checker, cfg }) {
   reg('merge', async () => {
     const editor = panel.editor();
@@ -230,7 +267,21 @@ function registerOrganizeCommands({ reg, panel, checker, cfg }) {
       msg += '；另有 ' + r.singles.length + ' 处孤立点号未处理（' + lns + (r.singles.length > 6 ? ' 等' : '') + '），请自行确认';
     }
     if (r.changed === 0) {
-      return vscode.window.showInformationMessage(r.singles.length ? msg : '没有发现需要整改的省略号');
+      if (r.singles.length) {
+        const pick = await vscode.window.showInformationMessage(msg, '定位孤立点号…');
+        if (pick === '定位孤立点号…') {
+          await jumpToEllipsisSingle(editor, r.singles);
+        }
+        return;
+      }
+      return vscode.window.showInformationMessage('没有发现需要整改的省略号');
+    }
+    if (r.singles.length) {
+      const res = await applyLines(editor, r.lines, msg + '；不满意可 Ctrl+Z 撤销', ['定位孤立点号…']);
+      if (res && res.picked === '定位孤立点号…') {
+        await jumpToEllipsisSingle(editor, r.singles);
+      }
+      return;
     }
     await applyLines(editor, r.lines, msg + '；不满意可 Ctrl+Z 撤销');
   });
@@ -317,6 +368,24 @@ function registerOrganizeCommands({ reg, panel, checker, cfg }) {
     }
     if (r.totalDuplicates) {
       msg += '；重复编号 ' + r.totalDuplicates + ' 个（' + r.duplicateSamples.slice(0, 3).join('、') + '）';
+    }
+    const issues = Array.isArray(r.issues) ? r.issues : [];
+    if (issues.length > 0) {
+      const pick = await vscode.window.showInformationMessage(msg, '定位问题章节…');
+      if (pick === '定位问题章节…') {
+        if (issues.length === 1) {
+          if (typeof panel.jump === 'function') panel.jump(issues[0].line);
+        } else if (typeof vscode.window.showQuickPick === 'function') {
+          const chosen = await vscode.window.showQuickPick(
+            issues.map((it) => ({ label: it.label, description: it.detail, line: it.line })),
+            { placeHolder: '共发现 ' + issues.length + ' 处章节问题，选择后跳转' }
+          );
+          if (chosen && typeof panel.jump === 'function') {
+            panel.jump(chosen.line);
+          }
+        }
+      }
+      return;
     }
     vscode.window.showInformationMessage(msg);
   });
@@ -417,6 +486,7 @@ function registerOrganizeCommands({ reg, panel, checker, cfg }) {
 
     // 阶段 2: Diff 对比预览等待期间释放计算锁，彻底防止通知未点导致死锁
     const modeLabel = mode === MODES.STRICT ? '严格纯繁' : '语境智能';
+    let previewKey = null;
     if (
       preview &&
       doc.uri &&
@@ -429,7 +499,7 @@ function registerOrganizeCommands({ reg, panel, checker, cfg }) {
       const previewUri = vscode.Uri.parse(
         PREVIEW_SCHEME + ':/t2s/' + token + '/' + encodeURIComponent(baseName)
       );
-      const previewKey = previewUri.toString();
+      previewKey = previewUri.toString();
       const lineEol = typeof eolOf === 'function' ? eolOf(doc) : '\n';
       _previewStore.set(previewKey, out.join(lineEol));
 
@@ -496,36 +566,58 @@ function registerOrganizeCommands({ reg, panel, checker, cfg }) {
         return;
       }
       session.cleanup(false);
-      await closePreviewTab(previewKey);
       if (choice !== '确认应用转换') {
+        await closePreviewTab(previewKey);
+        if (!doc.isClosed && Array.isArray(vscode.window.visibleTextEditors) &&
+            typeof vscode.window.showTextDocument === 'function' &&
+            !vscode.window.visibleTextEditors.some((ve) => ve && ve.document === doc)) {
+          try {
+            await vscode.window.showTextDocument(doc, { viewColumn: editor.viewColumn, preview: false, preserveFocus: false });
+          } catch (_) { /* ignore */ }
+        }
         ch.appendLine('── 已放弃本次转换，原文档未作修改 ──');
         return;
       }
-      if (doc.isClosed) return noDoc();
+      if (doc.isClosed) {
+        await closePreviewTab(previewKey);
+        return noDoc();
+      }
       if (startVersion !== undefined && doc.version !== startVersion) {
+        await closePreviewTab(previewKey);
         return vscode.window.showWarningMessage('预览期间原文档内容已变化，为避免覆盖您的编辑，请重新运行繁体转简体');
       }
     }
 
-    // 阶段 3: 写回文档与输出正式清单
+    // 阶段 3: 写回文档与输出正式清单（先写回使文档进入 dirty 再关预览标签，避免 Preview Tab 被回收关闭）
     if (_t2sRunning) {
+      if (previewKey) await closePreviewTab(previewKey);
       return;
     }
     _t2sRunning = true;
+    let ok = false;
     try {
-      const ok = await applyLines(
+      ok = await applyLines(
         editor,
         out,
         '已转换 ' + r.changedLines + ' 行（共 ' + r.totalChanges + ' 处：纯繁 ' + r.strictChanges + ' 处、语境 ' + r.contextualChanges + ' 处），清单已输出到「繁简转换清单」面板；不满意可 Ctrl+Z 撤销'
       );
-      if (!ok) {
-        return;
+      if (ok) {
+        const ch = t2sChannel();
+        renderT2sReport(ch, doc.fileName, mode, r, false);
+        ch.show(true); // true = 保持编辑器焦点
       }
-      const ch = t2sChannel();
-      renderT2sReport(ch, doc.fileName, mode, r, false);
-      ch.show(true); // true = 保持编辑器焦点
     } finally {
       _t2sRunning = false;
+    }
+    if (previewKey) {
+      await closePreviewTab(previewKey);
+      if (ok && !doc.isClosed && Array.isArray(vscode.window.visibleTextEditors) &&
+          typeof vscode.window.showTextDocument === 'function' &&
+          !vscode.window.visibleTextEditors.some((ve) => ve && ve.document === doc)) {
+        try {
+          await vscode.window.showTextDocument(doc, { viewColumn: editor.viewColumn, preview: false, preserveFocus: false });
+        } catch (_) { /* ignore */ }
+      }
     }
   });
 }

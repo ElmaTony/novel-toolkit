@@ -24,6 +24,7 @@ const foldFW = (s) => String(s || '').replace(/[０-９－—–（）]/g, (c) =
 
 const NAMED_ENTITIES = {
   amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ',
+  emsp: '\u2003', ensp: '\u2002', thinsp: '\u2009', zwnj: '\u200C', zwj: '\u200D',
   hellip: '…', mdash: '—', ndash: '–', lsquo: '‘', rsquo: '’',
   ldquo: '“', rdquo: '”', laquo: '«', raquo: '»', copy: '©',
   reg: '®', trade: '™', middot: '·', deg: '°', times: '×',
@@ -33,7 +34,8 @@ const NAMED_ENTITIES = {
 };
 
 function isUnsafeCtrlCode(code) {
-  return code === 0 || (code > 0 && code < 32 && code !== 9 && code !== 10 && code !== 13);
+  return code === 0 || (code > 0 && code < 32 && code !== 9 && code !== 10 && code !== 13) ||
+    (code >= 0xD800 && code <= 0xDFFF) || code > 0x10FFFF;
 }
 
 function unescapeEntities(s) {
@@ -48,8 +50,11 @@ function unescapeEntities(s) {
       if (isUnsafeCtrlCode(code)) return '';
       try { return String.fromCodePoint(code); } catch (e) { return m; }
     })
-    .replace(/&([a-zA-Z][a-zA-Z0-9]{1,10});/g, (m, name) =>
-      Object.prototype.hasOwnProperty.call(NAMED_ENTITIES, name) ? NAMED_ENTITIES[name] : m);
+    .replace(/&([a-zA-Z][a-zA-Z0-9]{1,10});/g, (m, name) => {
+      if (Object.prototype.hasOwnProperty.call(NAMED_ENTITIES, name)) return NAMED_ENTITIES[name];
+      const lower = name.toLowerCase();
+      return Object.prototype.hasOwnProperty.call(NAMED_ENTITIES, lower) ? NAMED_ENTITIES[lower] : m;
+    });
 }
 
 function stripHtmlNoise(s) {
@@ -200,8 +205,8 @@ function bodyToText(bodyHtml, opts = {}) {
   html = html.replace(/<\/?p(?:\s[^>]*)?>/gi, PARA).replace(/<br\s*\/?>/gi, WRAP);
   const text = unescapeEntities(html.replace(/<\/?[a-zA-Z!/][^>]*>/g, '')).replace(/\r/g, '').replace(/\n/g, WRAP);
 
-  // 缩进/接缝标记: 全角缩进或 2+ 半角空格接缝都算
-  const hasMarkers = /\u3000{2,}/.test(text) || /[ \u00a0]{2,}/.test(text);
+  // 缩进/接缝标记: 全角缩进/em-space 或 2+ 半角空格接缝都算
+  const hasMarkers = /[\u3000\u2003]{2,}/.test(text) || /[ \u00a0]{2,}/.test(text);
 
   if (!hasMarkers && !hasParaTags) {
     const plain = collapseBlankRuns(text.split(WRAP));
@@ -230,7 +235,7 @@ function bodyToText(bodyHtml, opts = {}) {
       if (!piece) {
         continue;
       }
-      const startsIndent = hasMarkers && /^\u3000{2}/.test(piece);
+      const startsIndent = hasMarkers && /^[\u3000\u2003]{2}/.test(piece);
       if (startsIndent) {
         if (!inProse) {
           // 从元信息区进入正文: 去掉元信息末尾的空行

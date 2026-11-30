@@ -7,16 +7,18 @@ const { parseCool18Entries, isCool18ish, parsePixivInput } = require('../service
 
 async function collectScrapeInput(isCool18) {
   const ed = vscode.window.activeTextEditor;
-  let input = ed && !ed.selection.isEmpty ? ed.document.getText(ed.selection).trim() : '';
+  let input = ed && ed.selection && !ed.selection.isEmpty ? ed.document.getText(ed.selection).trim() : '';
   if (!input) {
     try { input = ((await vscode.env.clipboard.readText()) || '').trim(); } catch (e) { input = ''; }
   }
-  const okish = isCool18 ? isCool18ish(input) : /pixiv\.net|\d{5,}/.test(input);
-  if (!okish) input = '';
-  return input;
+  if (!input) return '';
+  const okish = isCool18
+    ? (typeof parseCool18Entries === 'function' ? parseCool18Entries(input).length > 0 : isCool18ish(input))
+    : (typeof parsePixivInput === 'function' && parsePixivInput(input).length > 0);
+  return okish ? input : '';
 }
 
-async function runCool18(scrape, entries, deep, title) {
+async function runCool18(scrape, entries, deep, title, panel) {
   if (!entries.length) {
     vscode.window.showInformationMessage('没有识别到 cool18 帖子链接或 ID（每行一个）');
     return;
@@ -38,6 +40,7 @@ async function runCool18(scrape, entries, deep, title) {
       result = r.result;
     }
   );
+  if (panel && typeof panel.postScrapeState === 'function') panel.postScrapeState();
   const items = [];
   if (result && !result.error) items.push('打开输出目录');
   items.push('查看日志');
@@ -54,7 +57,7 @@ async function offerSetCookie() {
   if (pick === '设置 Cookie') vscode.commands.executeCommand('novelToolkit.pixivSetCookie');
 }
 
-async function runPixiv(scrape, targets, title, opts = {}) {
+async function runPixiv(scrape, targets, title, opts = {}, panel) {
   if (!targets.length) {
     vscode.window.showInformationMessage('没有识别到 Pixiv 小说/系列/作者链接或 ID');
     return;
@@ -76,6 +79,7 @@ async function runPixiv(scrape, targets, title, opts = {}) {
       }
     }
   );
+  if (panel && typeof panel.postScrapeState === 'function') panel.postScrapeState();
   if (!msg) return;
   if (result && result.authError) return offerSetCookie();
   const pick = await vscode.window.showInformationMessage(msg, '打开输出目录', '查看日志');
@@ -93,7 +97,7 @@ function registerScrapeCommands({ reg, panel, scrape }) {
     });
     if (!input) return;
     const entries = parseCool18Entries(input, (m) => scrape.log(m));
-    await runCool18(scrape, entries, entries.length === 1, 'cool18 抓取');
+    await runCool18(scrape, entries, entries.length === 1, 'cool18 抓取', panel);
   });
 
   reg('cool18GrabFile', async () => {
@@ -103,7 +107,7 @@ function registerScrapeCommands({ reg, panel, scrape }) {
     }
     const text = !ed.selection.isEmpty ? ed.document.getText(ed.selection) : ed.document.getText();
     const entries = parseCool18Entries(text, (m) => scrape.log(m));
-    await runCool18(scrape, entries, false, 'cool18 抓取（本文件批量·按行顺序）');
+    await runCool18(scrape, entries, false, 'cool18 抓取（本文件批量·按行顺序）', panel);
   });
 
   reg('cool18Search', async () => {
@@ -143,7 +147,7 @@ function registerScrapeCommands({ reg, panel, scrape }) {
     });
     if (!picks || !picks.length) return;
     const entries = picks.map((p) => BBS4 + p.tid);
-    await runCool18(scrape, entries, picks.length === 1, 'cool18 抓取（搜索结果）');
+    await runCool18(scrape, entries, picks.length === 1, 'cool18 抓取（搜索结果）', panel);
   });
 
   reg('cool18OpenOutput', () => scrape.openOutput('cool18'));
@@ -156,7 +160,7 @@ function registerScrapeCommands({ reg, panel, scrape }) {
       ignoreFocusOut: true,
     });
     if (!input) return;
-    await runPixiv(scrape, parsePixivInput(input), 'Pixiv 抓取');
+    await runPixiv(scrape, parsePixivInput(input), 'Pixiv 抓取', {}, panel);
   });
 
   reg('pixivGrabFile', async () => {
@@ -165,12 +169,15 @@ function registerScrapeCommands({ reg, panel, scrape }) {
       return vscode.window.showInformationMessage('先打开一个含 Pixiv 链接的 txt 文件再运行');
     }
     const text = !ed.selection.isEmpty ? ed.document.getText(ed.selection) : ed.document.getText();
-    await runPixiv(scrape, parsePixivInput(text), 'Pixiv 抓取（本文件批量）');
+    await runPixiv(scrape, parsePixivInput(text), 'Pixiv 抓取（本文件批量）', {}, panel);
   });
 
   reg('pixivGrabUser', async (opts) => {
+    const candidate = await collectScrapeInput(false);
+    const hasUserUrl = /users\/\d+/.test(candidate);
     const input = await vscode.window.showInputBox({
       prompt: '输入作者主页链接（pixiv.net/users/数字）或作者 ID',
+      value: hasUserUrl ? candidate : '',
       ignoreFocusOut: true,
     });
     if (!input) return;
@@ -181,7 +188,7 @@ function registerScrapeCommands({ reg, panel, scrape }) {
     if (!targets.length) {
       return vscode.window.showInformationMessage('没有识别到 Pixiv 作者主页链接或作者 ID');
     }
-    await runPixiv(scrape, targets, 'Pixiv 抓取（作者全量）', opts);
+    await runPixiv(scrape, targets, 'Pixiv 抓取（作者全量）', opts, panel);
   });
 
   reg('pixivUpdate', async () => {
@@ -197,6 +204,7 @@ function registerScrapeCommands({ reg, panel, scrape }) {
         if (r && r.authError) authError = true;
       }
     );
+    if (panel && typeof panel.postScrapeState === 'function') panel.postScrapeState();
     if (authError) return offerSetCookie();
     if (!msg) return;
     const pick = await vscode.window.showInformationMessage(msg, '打开输出目录', '查看日志');
@@ -250,10 +258,30 @@ function registerScrapeCommands({ reg, panel, scrape }) {
       detail: h.outDir,
       outDir: h.outDir,
     }));
-    const pick = await vscode.window.showQuickPick(items, {
-      placeHolder: '最近 ' + items.length + ' 次抓取，选择条目打开其输出目录',
+    items.push({
+      label: '$(trash) 清空抓取历史…',
+      description: '清除全部历史记录（不删除已下载文件）',
+      clearAction: true,
     });
-    if (pick && pick.outDir) {
+    const pick = await vscode.window.showQuickPick(items, {
+      placeHolder: '最近 ' + list.length + ' 次抓取，选择条目打开其输出目录',
+    });
+    if (!pick) return;
+    if (pick.clearAction) {
+      const confirm = typeof vscode.window.showWarningMessage === 'function'
+        ? await vscode.window.showWarningMessage(
+            '确定清空全部 ' + list.length + ' 条抓取历史记录吗？（不会删除已下载的小说文件）',
+            '确认清空',
+            '取消'
+          )
+        : '确认清空';
+      if (confirm === '确认清空' && typeof scrape.clearHistory === 'function') {
+        await scrape.clearHistory();
+        vscode.window.showInformationMessage('已清空抓取历史记录');
+      }
+      return;
+    }
+    if (pick.outDir) {
       scrape.openOutputDir(pick.outDir);
     }
   });

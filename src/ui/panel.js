@@ -273,6 +273,12 @@ class PanelManager {
       }
       return;
     }
+    if (msg.command === 'openSeriesDir') {
+      if (this.scrape && typeof this.scrape.openSeriesOutput === 'function') {
+        this.scrape.openSeriesOutput(String(msg.id || ''));
+      }
+      return;
+    }
     if (msg.command === 'renameFile') {
       vscode.commands.executeCommand('novelToolkit.renameFile');
       return;

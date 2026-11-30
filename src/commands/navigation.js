@@ -13,14 +13,21 @@ function registerNavigationCommands({ reg, panel, checker }) {
     if (!checker.appliesTo(editor.document)) {
       return vscode.window.showInformationMessage('当前文件类型已排除检查');
     }
-    const r = await checker.fullScan(editor.document);
-    if (!r) {
+    let r;
+    try {
+      r = await checker.fullScan(editor.document);
+    } catch (err) {
+      vscode.window.setStatusBarMessage('全文检查失败：' + ((err && err.message) || err), 5000);
       return;
     }
-    if (r.ws.length === 0 && r.mid.length === 0 && r.short.length === 0 && r.quote.length === 0) {
+    if (!r || editor.document.isClosed) {
+      return;
+    }
+    const midTotal = typeof r.midCount === 'number' ? r.midCount : r.mid.length;
+    if (r.ws.length === 0 && midTotal === 0 && r.short.length === 0 && r.quote.length === 0) {
       return vscode.window.showInformationMessage('已扫描全文：没有空白、标点短行与引号配对问题 ✓');
     }
-    if (r.ws.length > 0 || r.mid.length > 0) {
+    if (r.ws.length > 0 || midTotal > 0) {
       if (r.ranges && Array.isArray(r.ranges.blank) && r.ranges.blank.length > 0) {
         jumpToRange(editor, r.ranges.blank[0], 0, r.ranges.blank.length, '空白');
       } else {
@@ -28,12 +35,20 @@ function registerNavigationCommands({ reg, panel, checker }) {
         jumpToLine(editor, blankLines, blankLines[0], '空白');
       }
     } else if (r.quote.length > 0) {
-      jumpToLine(editor, r.quote, r.quote[0], '引号配对');
+      if (r.ranges && Array.isArray(r.ranges.quote) && r.ranges.quote.length > 0) {
+        jumpToRange(editor, r.ranges.quote[0], 0, r.ranges.quote.length, '引号配对');
+      } else {
+        jumpToLine(editor, r.quote, r.quote[0], '引号配对');
+      }
     } else {
-      jumpToLine(editor, r.short, r.short[0], '残留短行');
+      if (r.ranges && Array.isArray(r.ranges.short) && r.ranges.short.length > 0) {
+        jumpToRange(editor, r.ranges.short[0], 0, r.ranges.short.length, '残留短行');
+      } else {
+        jumpToLine(editor, r.short, r.short[0], '残留短行');
+      }
     }
     vscode.window.showInformationMessage(
-      '已扫描全文：' + r.ws.length + ' 处行首空白、' + r.mid.length + ' 处正文空格、' +
+      '已扫描全文：' + r.ws.length + ' 处行首空白、' + midTotal + ' 处正文空格、' +
       r.short.length + ' 处疑似标点短行、' +
       r.quote.length + ' 处引号疑似不配对；Alt+F8 / Alt+F7 逐个跳转'
     );
@@ -44,8 +59,14 @@ function registerNavigationCommands({ reg, panel, checker }) {
     if (!editor) {
       return;
     }
-    const r = await checker.fullScan(editor.document);
-    if (!r) {
+    let r;
+    try {
+      r = await checker.fullScan(editor.document);
+    } catch (err) {
+      vscode.window.setStatusBarMessage(label + '检查失败：' + ((err && err.message) || err), 5000);
+      return;
+    }
+    if (!r || editor.document.isClosed) {
       return;
     }
     const keyList = Array.isArray(keys) ? keys : [keys];
@@ -121,7 +142,17 @@ function registerNavigationCommands({ reg, panel, checker }) {
     if (!editor) {
       return;
     }
-    const lines = (await panel.chapterEntries(editor.document)).map(entry => entry.line);
+    let entries;
+    try {
+      entries = await panel.chapterEntries(editor.document);
+    } catch (err) {
+      vscode.window.setStatusBarMessage('章节识别失败：' + ((err && err.message) || err), 5000);
+      return;
+    }
+    if (editor.document.isClosed) {
+      return;
+    }
+    const lines = entries.map(entry => entry.line);
     if (lines.length === 0) {
       vscode.window.setStatusBarMessage('未识别到章节名（可调整 novelToolkit.chapterPattern）', 4000);
       return;
@@ -165,7 +196,16 @@ function registerNavigationCommands({ reg, panel, checker }) {
       return noDoc();
     }
     const doc = editor.document;
-    const entries = await panel.chapterEntries(doc);
+    let entries;
+    try {
+      entries = await panel.chapterEntries(doc);
+    } catch (err) {
+      vscode.window.setStatusBarMessage('章节识别失败：' + ((err && err.message) || err), 5000);
+      return;
+    }
+    if (doc.isClosed) {
+      return;
+    }
     if (entries.length === 0) {
       return vscode.window.showInformationMessage('未识别到章节名（可调整设置里的 novelToolkit.chapterPattern）');
     }

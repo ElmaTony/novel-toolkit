@@ -129,6 +129,38 @@ async function main() {
   eq(tasks[0].running, true, '系列更新同步开始状态');
   eq(tasks[tasks.length - 1].running, false, '系列更新同步结束状态');
 
+  // openSeriesDir 宿主转发与系列/历史管理
+  const openedSeries = [];
+  panel.scrape = { openSeriesOutput: (id) => openedSeries.push(id) };
+  await panel.handle({ command: 'openSeriesDir', id: '777' });
+  eq(openedSeries, ['777'], '面板 openSeriesDir 转发系列 ID 至 ScrapeManager');
+
+  // pixivUpdate 新增章节写入历史 + emptyManifestMsg 同步状态 + clearHistory
+  let historyState = [];
+  const histManager = new ScrapeManager({
+    subscriptions: [],
+    globalState: {
+      get: (_k, d) => (historyState.length ? historyState : d),
+      update: async (_k, v) => { historyState = v; },
+    },
+  });
+  histManager.pixivOutputRoot = () => 'unused-hist';
+  histManager.pixivCookie = async () => '';
+  const histTasks = [];
+  histManager.onTask = (r, t) => histTasks.push({ r, t });
+  histManager.buildPixivCore = () => ({ writer: { manifest: { novels: {}, series: {} } } });
+  await histManager.pixivUpdate({ report() {}, finish() {} });
+  eq(histTasks[histTasks.length - 1], { r: false, t: 'manifest 里还没有已抓系列记录，先抓一个系列吧' }, 'pixivUpdate 空 manifest 同步更新任务栏提示');
+  histManager.buildPixivCore = () => ({
+    writer: { manifest: { novels: {}, series: { 10: { title: 'S', count: 2, dir: 'A [1]/S [10]' } } }, safePath: (p) => path.resolve('unused-hist', p) },
+    checkUpdates: async () => ({ updates: [{ id: '10', title: 'S', oldCount: 1, newCount: 2, saved: 1, failures: 0 }], failures: [] }),
+  });
+  await histManager.pixivUpdate({ report() {}, finish() {} });
+  eq(historyState.length, 1, 'pixivUpdate 新增章节计入抓取历史');
+  eq(historyState[0].outDir, path.resolve('unused-hist', 'A [1]/S [10]'), '单系列增量更新历史精准记录系列目录');
+  await histManager.clearHistory();
+  eq(historyState.length, 0, 'clearHistory 正确清空历史记录');
+
   const pkg = require('../package.json');
   const removed = ['setupEncoding', 'detectEncoding', 'convertToUtf8', 'batchConvert'];
   eq(pkg.contributes.commands.filter((entry) => removed.includes(entry.command.split('.').pop())).length, 0, '命令面板不再声明编码工具');

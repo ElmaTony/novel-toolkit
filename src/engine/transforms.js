@@ -5,16 +5,16 @@
 const getChapters = () => require('./chapters');
 
 const WS_RE = /^\s+/;
-const WORDISH_RE = /[\w\u4e00-\u9fff\u3400-\u4dbf]/;
+const WORDISH_RE = /[\p{L}\p{N}_]/u;
 
 // 正文空格检测（行首空白之外，v0.16.6）：
 //   汉字之间夹半角空格（"他 说"）→ 几乎必为复制/排版残留
 //   行尾空格/制表符 → 隐藏脏数据
 // 英文单词间空格、中英文之间的空格、章节标题的标记分隔空格不报（排版规范允许）
-const MID_SPACE_RE = /[\u3400-\u4DBF\u4E00-\u9FFF]([ \t]+)(?=[\u3400-\u4DBF\u4E00-\u9FFF])/g;
+const MID_SPACE_RE = /[\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF]([ \t]+)(?=[\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF])/g;
 const TRAIL_SPACE_RE = /[ \t]+$/;
 const CHAPTER_TOKEN_SRC = '(?:第\\s*[〇零一二三四五六七八九十百千万两廿卅卌0-9０-９]{1,9}\\s*[章节卷回部集话]|卷[〇零一二三四五六七八九十百千万两廿卅卌0-9０-９]{1,9}|序章|序言|楔子|引子|尾声|终章|后记|番外|終章|後記|尾聲)';
-const CHAPTER_HEAD_PREFIX_RE = new RegExp('^\\s*(?:[\\[【（(]\\s*)?' + CHAPTER_TOKEN_SRC + '(?:\\s*[\\]】）)]?\\s+' + CHAPTER_TOKEN_SRC + ')?');
+const CHAPTER_HEAD_PREFIX_RE = new RegExp('^\\s*(?:[\\[【（(]\\s*)?' + CHAPTER_TOKEN_SRC + '(?:\\s*[\\]】）)]?\\s*(?:[\\[【（(]\\s*)?' + CHAPTER_TOKEN_SRC + '(?:\\s*[\\]】）)])?)?');
 
 const isBlank = (text) => text.trim() === '';
 
@@ -173,8 +173,8 @@ function scanLines(lines, opts) {
 // smartParagraphs: 当源文件几乎每行都有缩进时，缩进不再是段落信号，
 // 改用“上一行是否以句末标点/收引号结束”和“本行是否以对话引号开头”判断段落起点，
 // 避免整本书被当成一段，或每行都被当成新段落。
-const SENTENCE_END_RE = /[。！？…”’」』】）)]\s*$/;
-const DIALOGUE_START_RE = /^\s*[“「『‘]/;
+const SENTENCE_END_RE = /[。！？…”’」』】）)~～"—]\s*$/;
+const DIALOGUE_START_RE = /^\s*[“「『‘"]/;
 
 function mergeLines(lines, opts) {
   const o = Object.assign(
@@ -361,14 +361,14 @@ function insertBlanksBeforeChapters(lines, chapterIdxs) {
 // 注意: String.split 会把匹配文本吞掉, 必须用 exec 手动切
 function splitInlineBreaks(line) {
   const s = String(line);
-  const trimmedRight = s.replace(/[ \t\u00a0\u3000]+$/, '');
+  const trimmedRight = s.replace(/[ \t\u00a0\u3000\u2003]+$/, '');
   if (!trimmedRight) {
     return [s];
   }
-  const leadMatch = trimmedRight.match(/^[ \t\u00a0\u3000]+/);
+  const leadMatch = trimmedRight.match(/^[ \t\u00a0\u3000\u2003]+/);
   const lead = leadMatch ? leadMatch[0] : '';
   const body = trimmedRight.slice(lead.length);
-  const re = /[\u3000\u00a0 ]{2,}/g;
+  const re = /[\u3000\u2003\u00a0 ]{2,}/g;
   if (!re.test(body)) {
     return [trimmedRight];
   }
@@ -380,9 +380,9 @@ function splitInlineBreaks(line) {
   while ((m = re.exec(body)) !== null) {
     const runStart = m.index;
     if (runStart > last) {
-      out.push(prefix + body.slice(last, runStart).replace(/[ \t\u00a0\u3000]+$/, ''));
+      out.push(prefix + body.slice(last, runStart).replace(/[ \t\u00a0\u3000\u2003]+$/, ''));
     }
-    prefix = /^\u3000+$/.test(m[0]) ? '　　' : '';
+    prefix = /^[\u3000\u2003]+$/.test(m[0]) ? '　　' : '';
     last = runStart + m[0].length;
   }
   if (last < body.length) {
@@ -449,7 +449,7 @@ function normalizeEllipsis(lines) {
           res += ch;
         } else {
           res += ch;
-          singles.push({ line: i, char: ch });
+          singles.push({ line: i, char: ch, col: res.length - 1 });
         }
       }
       j = k;

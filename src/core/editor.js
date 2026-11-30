@@ -8,9 +8,6 @@ const { isDocEditor } = require('./doc');
 const { firstSpaceIssueRange } = require('../engine/transforms');
 const chapters = require('../engine/chapters');
 
-const MID_SPACE_ONCE_RE = /[\u3400-\u4DBF\u4E00-\u9FFF]([ \t]+)(?=[\u3400-\u4DBF\u4E00-\u9FFF])/;
-const TRAIL_SPACE_ONCE_RE = /[ \t]+$/;
-
 function docLines(doc) {
   const out = new Array(doc.lineCount);
   for (let i = 0; i < doc.lineCount; i++) {
@@ -25,7 +22,7 @@ function docText(doc) {
 
 const eolOf = (doc) => (doc.eol === vscode.EndOfLine.CRLF ? '\r\n' : '\n');
 
-async function applyLines(editor, newLines, successMsg) {
+async function applyLines(editor, newLines, successMsg, actions = []) {
   const doc = editor.document;
   const edit = new vscode.WorkspaceEdit();
   let usedSparse = false;
@@ -53,6 +50,14 @@ async function applyLines(editor, newLines, successMsg) {
     );
   }
   const ok = await vscode.workspace.applyEdit(edit);
+  if (Array.isArray(actions) && actions.length > 0) {
+    if (!ok) {
+      vscode.window.showErrorMessage('修改失败，请重试');
+      return { ok: false, picked: undefined };
+    }
+    const picked = await vscode.window.showInformationMessage(successMsg, ...actions);
+    return { ok: true, picked };
+  }
   if (ok) {
     vscode.window.showInformationMessage(successMsg);
   } else {

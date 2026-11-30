@@ -152,6 +152,40 @@ async function main() {
   await commands.batchProcess();
   eq(folderSelections, 4, '任务异常后仍释放闸门');
 
+  // collectScrapeInput 不误吸普通含5位数字正文；showHistory 支持清空抓取历史
+  input = undefined;
+  let shownPromptValue = 'INIT';
+  const prevInputBox = vscode.window.showInputBox;
+  vscode.window.showInputBox = async (opts) => { shownPromptValue = opts && opts.value; return undefined; };
+  vscode.window.activeTextEditor = { selection: { isEmpty: true } };
+  vscode.env = { clipboard: { readText: async () => '错误码 12345 连接超时' } };
+  await commands.pixivGrab();
+  eq(shownPromptValue, '', '普通含数字日志文本不预填进 Pixiv 抓取框');
+  vscode.window.showInputBox = prevInputBox;
+
+  let historyCleared = false;
+  const histCmds = {};
+  const histVs = {
+    window: {
+      showInformationMessage: async (m) => { messages.push(m); },
+      showWarningMessage: async (_m, ...btns) => btns[0],
+      showQuickPick: async (items) => items.find((it) => it.clearAction),
+    },
+  };
+  loadCommands('scrape.js', histVs, {
+    '../service/scrape': { parseCool18Entries: () => [], isCool18ish: () => false, parsePixivInput: parseInput },
+  }).registerScrapeCommands({
+    reg: (n, fn) => { histCmds[n] = fn; },
+    panel: {},
+    scrape: {
+      getHistory: () => [{ date: '2026-11-29T10:00:00Z', label: '测试', kind: 'pixiv', outDir: 'x' }],
+      clearHistory: async () => { historyCleared = true; return true; },
+      openOutputDir() {},
+    },
+  });
+  await histCmds.showHistory();
+  eq(historyCleared, true, 'showHistory 清空按钮正确触发 clearHistory');
+
   console.log('===== 命令测试：通过 ' + pass + '，失败 0 =====');
 }
 
