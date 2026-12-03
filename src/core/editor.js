@@ -24,29 +24,32 @@ const eolOf = (doc) => (doc.eol === vscode.EndOfLine.CRLF ? '\r\n' : '\n');
 
 async function applyLines(editor, newLines, successMsg, actions = []) {
   const doc = editor.document;
+  const safeLines = Array.isArray(newLines) && newLines.length ? newLines : [''];
   const edit = new vscode.WorkspaceEdit();
   let usedSparse = false;
-  if (doc.lineCount === newLines.length && newLines.length >= 200) {
+  if (doc.lineCount === safeLines.length && safeLines.length >= 200) {
     const changed = [];
-    const limit = Math.min(200, Math.floor(newLines.length * 0.2));
-    for (let i = 0; i < newLines.length; i++) {
-      if (doc.lineAt(i).text !== newLines[i]) {
+    const limit = Math.min(200, Math.floor(safeLines.length * 0.2));
+    for (let i = 0; i < safeLines.length; i++) {
+      if (doc.lineAt(i).text !== safeLines[i]) {
         changed.push(i);
         if (changed.length > limit) break;
       }
     }
     if (changed.length > 0 && changed.length <= limit) {
       for (const idx of changed) {
-        edit.replace(doc.uri, new vscode.Range(idx, 0, idx, doc.lineAt(idx).text.length), newLines[idx]);
+        edit.replace(doc.uri, new vscode.Range(idx, 0, idx, doc.lineAt(idx).text.length), safeLines[idx]);
       }
       usedSparse = true;
     }
   }
   if (!usedSparse) {
+    const lastLine = doc.lineCount > 0 ? doc.lineCount - 1 : 0;
+    const lastCol = doc.lineCount > 0 ? doc.lineAt(lastLine).text.length : 0;
     edit.replace(
       doc.uri,
-      new vscode.Range(0, 0, doc.lineCount - 1, doc.lineAt(doc.lineCount - 1).text.length),
-      newLines.join(eolOf(doc))
+      new vscode.Range(0, 0, lastLine, lastCol),
+      safeLines.join(eolOf(doc))
     );
   }
   const ok = await vscode.workspace.applyEdit(edit);

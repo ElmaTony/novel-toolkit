@@ -208,8 +208,8 @@ const SHEN_STATE_AFTER_RE = /^(?:不语|寡言|不醒|下来|片刻|良久|许�
 const SHEN_STATE_BEFORE_RE = /(?:陷入|保持|打破|一片|一阵|一番|几分|十分|非常|极为|颇为|格外|有些|略显|显得|变得|愈发|越发|渐渐|久久|长久|短暂|面色|神色|脸色|心情|心头|气氛|空气|声音|嗓音|语气|语调|脚步|眼皮|脑袋|呼吸|胸口|房间里|屋里|室内|低头|闭目)[了的地]*$/;
 
 // ⑫ 鍊 / 畫 一繁多简与高频异形分流
-const LIAN_CHAIN_PREV = new Set([...'项锁铁拉手脚金银铜钢珠颈腕腰表怀狗锚铰掉上脱断栓拴绑捆宝魔魂灵']);
-const LIAN_CHAIN_NEXT = new Set([...'条子坠环扣锁锤球衣甲索桥车接']);
+const LIAN_CHAIN_PREV = new Set([...'项锁铁拉手脚金银铜钢珠颈腕腰表怀狗锚铰掉上脱断栓拴绑捆宝魔魂灵胸细粗长短星应物业块态据因利价外内超']);
+const LIAN_CHAIN_NEXT = new Set([...'条子坠环扣锁锤球衣甲索桥车接断崩碎缠绕缚']);
 const HUA_PLAN_PREV = new Set([...'计筹企规策']);
 const HUA_DRAW_NEXT = new Set([...'面家作廊师卷像册页展板笔风皮舫栋梁眉饼符']);
 
@@ -454,8 +454,9 @@ function convertLine(line, options = {}, docCtx = null) {
   }
   const s1 = s1Chars.join('');
 
-  // 快速路径: strict 模式，或 smart 模式且完全不含任何分化字/异形词触发字符
-  if (mode === MODES.STRICT || (!hasAmbiguous && !AMBIGUOUS_TRIGGER_RE.test(line))) {
+  // 快速路径: strict 模式（且不含 鍊/畫 一繁多简）, 或 smart 模式且完全不含任何分化字/异形词触发字符
+  const hasStrictVariant = mode === MODES.STRICT && /[鍊錬畫畵]/.test(line);
+  if ((mode === MODES.STRICT && !hasStrictVariant) || (mode !== MODES.STRICT && !hasAmbiguous && !AMBIGUOUS_TRIGGER_RE.test(line))) {
     const changes = collect ? [] : null;
     if (collect) {
       for (let i = 0; i < n; i++) {
@@ -471,42 +472,45 @@ function convertLine(line, options = {}, docCtx = null) {
     return { output: s1, changes: changes || [] };
   }
 
-  // 第 2 阶段: 语境智能判定（下标 1:1 对齐扫描，绝不重复计数）
-  const tone = computeTone(line, docCtx);
-  const tokenAt = buildTokenMap(s1);
+  // 第 2 阶段: 语境智能判定与纯繁一繁多简分流（下标 1:1 对齐扫描，绝不重复计数）
+  const isStrictMode = mode === MODES.STRICT;
+  const tone = isStrictMode ? null : computeTone(line, docCtx);
+  const tokenAt = isStrictMode ? null : buildTokenMap(s1);
   const changes = collect ? [] : null;
   let out = '';
   let i = 0;
   while (i < n) {
-    // 1. 甚麼 / 甚麽 → 什么；彷彿 → 仿佛；傢俱 → 家具（合并为单条语境替换）
-    if (line[i] === '甚' && (line[i + 1] === '麼' || line[i + 1] === '麽')) {
-      out += '什么';
-      if (collect) changes.push({ from: line.slice(i, i + 2), to: '什么', kind: 'contextual' });
-      i += 2;
-      continue;
-    }
-    if (line[i] === '彷' && line[i + 1] === '彿') {
-      out += '仿佛';
-      if (collect) changes.push({ from: '彷彿', to: '仿佛', kind: 'contextual' });
-      i += 2;
-      continue;
-    }
-    if (line[i] === '傢' && line[i + 1] === '俱') {
-      out += '家具';
-      if (collect) changes.push({ from: '傢俱', to: '家具', kind: 'contextual' });
-      i += 2;
-      continue;
+    // 1. 甚麼 / 甚麽 → 什么；彷彿 → 仿佛；傢俱 → 家具（仅语境智能模式）
+    if (!isStrictMode) {
+      if (line[i] === '甚' && (line[i + 1] === '麼' || line[i + 1] === '麽')) {
+        out += '什么';
+        if (collect) changes.push({ from: line.slice(i, i + 2), to: '什么', kind: 'contextual' });
+        i += 2;
+        continue;
+      }
+      if (line[i] === '彷' && line[i + 1] === '彿') {
+        out += '仿佛';
+        if (collect) changes.push({ from: '彷彿', to: '仿佛', kind: 'contextual' });
+        i += 2;
+        continue;
+      }
+      if (line[i] === '傢' && line[i + 1] === '俱') {
+        out += '家具';
+        if (collect) changes.push({ from: '傢俱', to: '家具', kind: 'contextual' });
+        i += 2;
+        continue;
+      }
     }
     const rawCh = line[i];
     const c1 = s1Chars[i];
     const prev = i > 0 ? s1[i - 1] : '';
     const next = i + 1 < n ? s1[i + 1] : '';
 
-    // 2. 一繁多简与特殊异形词分流
+    // 2. 一繁多简与特殊异形词分流（鍊/錬 与 畫/畵 为 100% 纯繁字，strict 模式亦同步分流避免错字）
     if (rawCh === '鍊' || rawCh === '錬') {
       if (LIAN_CHAIN_PREV.has(prev) || LIAN_CHAIN_NEXT.has(next)) {
         out += '链';
-        if (collect) changes.push({ from: rawCh, to: '链', kind: 'contextual' });
+        if (collect) changes.push({ from: rawCh, to: '链', kind: isStrictMode ? 'strict' : 'contextual' });
       } else {
         out += '炼';
         if (collect) changes.push({ from: rawCh, to: '炼', kind: 'strict' });
@@ -517,7 +521,7 @@ function convertLine(line, options = {}, docCtx = null) {
     if (rawCh === '畫' || rawCh === '畵') {
       if (HUA_PLAN_PREV.has(prev) && !HUA_DRAW_NEXT.has(next)) {
         out += '划';
-        if (collect) changes.push({ from: rawCh, to: '划', kind: 'contextual' });
+        if (collect) changes.push({ from: rawCh, to: '划', kind: isStrictMode ? 'strict' : 'contextual' });
       } else {
         out += '画';
         if (collect) changes.push({ from: rawCh, to: '画', kind: 'strict' });
@@ -525,7 +529,7 @@ function convertLine(line, options = {}, docCtx = null) {
       i++;
       continue;
     }
-    if (rawCh === '哩') {
+    if (!isStrictMode && rawCh === '哩') {
       if (!tone.isPureSimplified && (prev === '英' || prev === '海')) {
         out += '里';
         if (collect) changes.push({ from: '哩', to: '里', kind: 'contextual' });
@@ -536,9 +540,9 @@ function convertLine(line, options = {}, docCtx = null) {
       continue;
     }
 
-    // 3. 简繁共用分化字（含日文新字体 徴）
+    // 3. 简繁共用分化字（strict 模式一律原样保留，smart 模式按语境分流）
     const keyCh = rawCh === '徴' ? '徵' : c1;
-    if ((AMBIGUOUS_SET.has(c1) && RAW_AMBIGUOUS_SET.has(rawCh)) || rawCh === '徴') {
+    if (!isStrictMode && ((AMBIGUOUS_SET.has(c1) && RAW_AMBIGUOUS_SET.has(rawCh)) || rawCh === '徴')) {
       const c2 = decideAmbiguous(keyCh, i, s1, line, tone, tokenAt);
       const finalCh = rawCh === '徴' && c2 === '徵' ? '徴' : c2;
       out += finalCh;
@@ -553,8 +557,9 @@ function convertLine(line, options = {}, docCtx = null) {
       continue;
     }
     out += c1;
-    if (collect && rawCh !== c1) {
-      changes.push({ from: rawCh, to: c1, kind: 'strict' });
+    if (collect) {
+      if (rawCh !== c1) changes.push({ from: rawCh, to: c1, kind: 'strict' });
+      else if (AMBIGUOUS_SET.has(c1)) changes.push({ from: c1, to: c1, kind: 'retained' });
     }
     i++;
   }

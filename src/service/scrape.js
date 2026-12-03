@@ -48,6 +48,7 @@ class ScrapeManager {
     this.active = null; // { label, controller }
     this.taskText = '';
     this.onTask = null; // (running, text) => void —— 面板任务行
+    this.onStateChange = null; // () => void —— 异步系列跟进等完成后刷新面板
     this.lastSearchStatus = 'ok';
     this.lastSearchError = '';
     this.snapshotCache = null;
@@ -409,13 +410,27 @@ class ScrapeManager {
           followToken,
           { force }
         );
-        if (typeof vscode.window.withProgress === 'function') {
-          await vscode.window.withProgress(
-            { location: vscode.ProgressLocation.Notification, title: 'Pixiv 抓取系列《' + prompt.seriesTitle + '》', cancellable: true },
-            runSeries
+        const r = typeof vscode.window.withProgress === 'function'
+          ? await vscode.window.withProgress(
+              { location: vscode.ProgressLocation.Notification, title: 'Pixiv 抓取系列《' + prompt.seriesTitle + '》', cancellable: true },
+              runSeries
+            )
+          : await runSeries(null, undefined);
+        if (typeof this.onStateChange === 'function') this.onStateChange();
+        if (r && r.authError) {
+          const authPick = await vscode.window.showWarningMessage(
+            'Cookie 缺失或已失效：抓取该系列需要登录 Cookie（账号还需开启“浏览R-18作品”显示设置）。',
+            '设置 Cookie', '取消'
           );
-        } else {
-          await runSeries(null, undefined);
+          if (authPick === '设置 Cookie' && vscode.commands && typeof vscode.commands.executeCommand === 'function') {
+            vscode.commands.executeCommand('novelToolkit.pixivSetCookie');
+          }
+        } else if (r && typeof r.msg === 'string') {
+          vscode.window.showInformationMessage(r.msg);
+        } else if (r && Array.isArray(r.saved)) {
+          const donePick = await vscode.window.showInformationMessage(this.summarizePixiv(r), '打开输出目录', '查看日志');
+          if (donePick === '打开输出目录') this.openOutput('pixiv');
+          if (donePick === '查看日志') this.showLog();
         }
       }
     }).catch((err) => {

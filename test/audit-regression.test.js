@@ -1312,6 +1312,306 @@ async function main() {
     eq(warnsSeries.length, 1, 'openSeriesOutput 对越界路径发出警告提示');
   }
 
+  // 10) v0.20.4 全代码审计修复回归
+  {
+    const { EventEmitter } = require('events');
+    const proxyMod = require('../src/engine/proxy');
+    const c18Parse = require('../src/engine/cool18/parse');
+    const { Cool18Core, buildMergedName } = require('../src/engine/cool18/core');
+    const { renderContent } = require('../src/engine/pixiv/render');
+    const { parseInput } = require('../src/engine/pixiv/parseInput');
+    const { PixivCore } = require('../src/engine/pixiv/index');
+    const { MODES, t2s } = require('../src/engine/zh-convert');
+    const { AnalysisWorker } = require('../src/engine/analysis-worker');
+
+    // 10.1 enabled=false 下仍可手动检查与跳转，excludedLanguages 仍拦截，silence 忽略非文稿文档，chapterList 数字编号检索
+    const manualStatusBar = { text: '', tooltip: '', show() {}, hide() {} };
+    let manualEnabled = false;
+    let manualExcluded = [];
+    const manualDoc = {
+      uri: { scheme: 'file', toString: () => 'file:///manual.txt' },
+      version: 1, lineCount: 1, isClosed: false, languageId: 'plaintext',
+      lineAt: () => ({ text: '  缩进行' }),
+    };
+    const manualSettingDoc = {
+      uri: { scheme: 'vscode-userdata', toString: () => 'vscode-userdata:/settings.json' },
+      version: 1, lineCount: 1, isClosed: false, languageId: 'jsonc',
+      lineAt: () => ({ text: '{}' }),
+    };
+    const manualDiags = new Map();
+    const manualVs = {
+      Diagnostic: class { constructor(range, message, severity) { this.range = range; this.message = message; this.severity = severity; } },
+      DiagnosticSeverity: { Warning: 1 },
+      Range: class { constructor(a, b, c, d) { this.start = { line: a, character: b }; this.end = { line: c, character: d }; } },
+      Position: class { constructor(line, character) { this.line = line; this.character = character; } },
+      Selection: class { constructor(anchor, active) { this.anchor = anchor; this.active = active; this.start = anchor; this.end = active; } },
+      TextEditorRevealType: { InCenterIfOutsideViewport: 2 },
+      StatusBarAlignment: { Right: 1 },
+      window: {
+        activeTextEditor: { document: manualDoc, selection: { active: { line: 0, character: 0 } } },
+        createStatusBarItem: () => manualStatusBar,
+        setStatusBarMessage() {},
+        showInformationMessage() {},
+      },
+      languages: {
+        createDiagnosticCollection: () => ({
+          get: (u) => manualDiags.get(u.toString()),
+          set: (u, v) => manualDiags.set(u.toString(), v),
+          delete: (u) => manualDiags.delete(u.toString()),
+          clear: () => manualDiags.clear(),
+          dispose() {},
+        }),
+      },
+      workspace: {
+        getConfiguration: () => ({
+          get: (k, d) => k === 'enabled' ? manualEnabled : k === 'excludedLanguages' ? manualExcluded : d,
+        }),
+      },
+    };
+    const { Checker: ManualChecker } = load('src/service/checker.js', { vscode: manualVs });
+    const mck = new ManualChecker({ subscriptions: [] });
+    mck.silence(manualSettingDoc);
+    eq(mck.silenced.has(manualSettingDoc.uri.toString()), false, 'silence 忽略 vscode-userdata 非文稿虚拟文档');
+    mck.refreshStatusBar();
+    eq(manualStatusBar.text, '贴左:关', 'enabled=false 且未手动扫描时状态栏显示 贴左:关');
+    const manRes = mck.manualScan(manualDoc);
+    eq(manRes.ws, [0], 'enabled=false 时 manualScan 正常扫出行首空白');
+    eq(manualStatusBar.text, '贴左:1', 'enabled=false 手动扫描后状态栏刷新问题计数');
+
+    const navJumped = [];
+    const navQuickPicks = [];
+    const navCmds2 = {};
+    const manEditor = {
+      document: manualDoc,
+      selection: { start: { line: 0, character: 0 }, end: { line: 0, character: 0 }, active: { line: 0, character: 0 } },
+      revealRange() {},
+    };
+    const navEditorMod = load('src/core/editor.js', {
+      vscode: {
+        Position: manualVs.Position,
+        Range: manualVs.Range,
+        Selection: manualVs.Selection,
+        TextEditorRevealType: manualVs.TextEditorRevealType,
+        window: { setStatusBarMessage(m) { navJumped.push(m); }, showInformationMessage(m) { navJumped.push(m); } },
+      },
+    });
+    load('src/commands/navigation.js', {
+      vscode: {
+        Position: manualVs.Position, Range: manualVs.Range, Selection: manualVs.Selection, TextEditorRevealType: manualVs.TextEditorRevealType,
+        window: {
+          setStatusBarMessage(m) { navJumped.push(m); },
+          showInformationMessage(m) { navJumped.push(m); },
+          showQuickPick(items, opts) { navQuickPicks.push({ items, opts }); return Promise.resolve(items[0]); },
+        },
+      },
+      '../core/editor': navEditorMod,
+    }).registerNavigationCommands({
+      reg: (n, f) => { navCmds2[n] = f; },
+      panel: {
+        editor: () => manEditor,
+        chapterEntries: async () => [{ line: 0, title: '第一百零五章 归来', kind: 'chapter' }],
+        jump: (ln, opts) => navJumped.push({ ln, opts }),
+      },
+      checker: mck,
+    });
+    await navCmds2.nextProblem();
+    eq(manEditor.selection.end.character, 2, 'enabled=false 时 Alt+F8 跳转命令可正常工作');
+    await navCmds2.chapterList();
+    eq(navQuickPicks[0].opts.matchOnDescription, true, 'chapterList 开启 description 匹配以支持数字查汉字章节');
+    eq(navQuickPicks[0].items[0].description.includes('#105'), true, 'chapterList description 附带解析章号');
+    eq(navJumped.pop(), { ln: 0, opts: { preserveFocus: false } }, 'chapterList 选中后跳转并聚焦文档');
+    manualExcluded = ['plaintext'];
+    eq(mck.canCheck(manualDoc), false, 'excludedLanguages 仍阻止检查');
+
+    // 10.2 繁体章节单位/数字、chapterNumber 防副标题污染、chapterGaps 开头/跨卷警告与后台 worker
+    eq(chapters.chapterEntries(['第一話 相遇', '第12節 再會', '第兩百章 終局']).map(e => e.line), [0, 1, 2], '内置章节识别支持繁体 話/節 与 兩');
+    eq(chapters.unifyChapterNumbers(['第12話 相遇', '第3節 啟程']).lines, ['第十二話 相遇', '第三節 啟程'], 'unifyChapterNumbers 转换繁体章节单位');
+    eq(transforms.scanLines(['第一話 相遇', '第12節 啟程']).mid, [], 'scanLines 豁免繁体章节标题分隔空格');
+    eq(chapters.chapterNumber('序章 他在第三节车厢醒来'), null, 'chapterNumber 不被序章副标题数字误导');
+    eq(chapters.chapterNumber('第一卷 番外 第1章 相遇'), null, 'chapterNumber 不被卷内番外副标题数字误导');
+    const warnGaps = chapters.chapterGaps(['第一卷 开篇', '第三章 起', '第二卷 续', '第六章 跳']);
+    eq(warnGaps.warnings.length, 2, 'chapterGaps 检出首章未从第1章起与跨卷衔接缺章');
+    eq(warnGaps.warningIssues.length, 2, 'chapterGaps 生成可跳转警告项');
+    const gapWorker = new AnalysisWorker();
+    try {
+      const wgRes = await gapWorker.run('chapterGaps', { text: '第一章\n第三章' });
+      eq(wgRes.totalMissing, 1, 'AnalysisWorker 支持后台 chapterGaps');
+    } finally {
+      gapWorker.dispose();
+    }
+
+    // 10.3 zh-convert 新增链条词与 strict 模式纯繁一繁多简分流
+    eq(t2s('供應鍊與食物鍊還有證據鍊都鍊斷了'), '供应链与食物链还有证据链都链断了', 'smart 模式准确转换现代链条词');
+    eq(t2s('項鍊、計畫與修鍊，看著大乾王朝', { mode: MODES.STRICT }), '项链、计划与修炼，看著大乾王朝', 'strict 模式修正 鍊/畫 错字且不动歧义字');
+
+    // 10.4 大小写重命名第二步失败自动回滚不留孤儿文件
+    const renDir = folder('case-rename-rollback');
+    const renOld = path.join(renDir, 'story.txt');
+    fs.writeFileSync(renOld, '正文');
+    let renStep = 0;
+    const renErrors = [];
+    const renCmds = {};
+    load('src/commands/files.js', {
+      vscode: {
+        Uri: { file: (p) => ({ fsPath: p, toString: () => p }) },
+        window: {
+          showInputBox: async () => 'Story.txt',
+          showErrorMessage: (m) => renErrors.push(m),
+        },
+        workspace: {
+          fs: {
+            rename: async (src, dst) => {
+              renStep++;
+              if (renStep === 1) throw new Error('EEXIST');
+              if (renStep === 2) { fs.renameSync(src.fsPath, dst.fsPath); return; }
+              if (renStep === 3) throw new Error('模拟第二步失败');
+              if (renStep === 4) { fs.renameSync(src.fsPath, dst.fsPath); return; }
+            },
+          },
+        },
+      },
+      '../core/editor': { noDoc() {} },
+    }).registerFileCommands({
+      reg: (n, f) => { renCmds[n] = f; },
+      panel: { editor: () => ({ viewColumn: 1, document: { uri: { scheme: 'file', fsPath: renOld, toString: () => renOld }, isDirty: false } }), scheduleUpdate() {} },
+      checker: {},
+    });
+    await renCmds.renameFile();
+    eq(fs.existsSync(renOld), true, '大小写重命名第二步失败自动回滚保留原文件');
+    eq(fs.readdirSync(renDir), ['story.txt'], '大小写重命名失败回滚后无残留临时文件');
+    eq(renErrors.length, 1, '大小写重命名失败向用户提示错误');
+
+    // 10.5 Pixiv parseInput / render / 繁体章节前缀 / 插章重排 / checkUpdates 缺失自愈
+    eq(parseInput('https://www.pixiv.net/novel/111\nhttps://www.pixiv.net/novel/series/222\nhttps://www.pixiv.net/member.php?id=333\n444\n555'),
+      [
+        { type: 'novel', id: '111' },
+        { type: 'series', id: '222' },
+        { type: 'user', id: '333' },
+        { type: 'novel', id: '444' },
+        { type: 'novel', id: '555' },
+      ], 'parseInput 保留混合链接顺序、支持 member.php 与多行裸数字');
+    eq(renderContent('[[jumpuri:官网 > https://example.com]] [[rb:漢字 > かんじ]] [chapter:第一話 [前編]]').text,
+      '官网（https://example.com） 漢字 第一話 [前編]', 'render 支持双方括号 jumpuri、修剪注音空格与含内括号 chapter');
+
+    const pxReRoot = folder('pixiv-reorder');
+    const pxCore = new PixivCore({ outputRoot: pxReRoot, saveUrlNote: false });
+    let chOrderSwap = false;
+    pxCore.api = {
+      async seriesAll() {
+        return {
+          meta: { id: '88', title: '测试重排', userId: '7', userName: '作者七', publishedContentCount: chOrderSwap ? 3 : 2 },
+          chapters: chOrderSwap
+            ? [{ id: '1', order: 1 }, { id: '3', order: 2 }, { id: '2', order: 3 }]
+            : [{ id: '1', order: 1 }, { id: '2', order: 2 }],
+        };
+      },
+      async novel(id) {
+        const map = {
+          '1': { id: '1', title: '第一話 相遇', userId: '7', userName: '作者七', content: '正文一', tags: [], createDate: '', uploadDate: '', wordCount: 3, xRestrict: 0, seriesNav: null },
+          '2': { id: '2', title: '后续发展', userId: '7', userName: '作者七', content: '正文二', tags: [], createDate: '', uploadDate: '', wordCount: 3, xRestrict: 0, seriesNav: null },
+          '3': { id: '3', title: '插章', userId: '7', userName: '作者七', content: '正文三', tags: [], createDate: '', uploadDate: '', wordCount: 3, xRestrict: 0, seriesNav: null },
+        };
+        return map[id];
+      },
+      async seriesMeta() { return { id: '88', title: '测试重排', userId: '7', userName: '作者七', publishedContentCount: 3 }; },
+    };
+    await pxCore.downloadSeries('88');
+    const ch1File = pxCore.writer.safePath(pxCore.writer.manifest.series['88'].files[0].file);
+    eq(fs.readFileSync(ch1File, 'utf8').split(/\r?\n/)[0], '第一話 相遇', 'Pixiv 繁体 第一話 不再重复加 第1话 前缀');
+    chOrderSwap = true;
+    const reRes = await pxCore.downloadSeries('88');
+    eq([reRes.saved, reRes.skipped], [1, 2], '插章改序只新抓插章而不重抓旧章');
+    const movedFile2 = pxCore.writer.chapterPath('作者七', '7', '测试重排', 3, '后续发展', '88');
+    eq(fs.existsSync(movedFile2), true, '旧章已按新序号无损重排到新文件名');
+    eq(fs.readFileSync(movedFile2, 'utf8').split(/\r?\n/)[0], '第3话 后续发展', '重排章节同步更新首行话数');
+    fs.unlinkSync(movedFile2);
+    const healUpd = await pxCore.checkUpdates();
+    eq(healUpd.updates.length, 1, 'checkUpdates 检测到本地缺失文件后触发自愈补齐');
+    eq(fs.existsSync(movedFile2), true, 'checkUpdates 自愈补回被删章节文件');
+
+    // 10.6 cool18 bodyToText 保留半角缩进与元信息行、buildMergedName、符号链接隔离、proxy 内嵌私网拦截
+    eq(c18Parse.bodyToText('作者：甲  日期：2026\n　　正文。'), '作者：甲  日期：2026\n　　正文。', 'cool18 元信息行双半角空格不被误拆行');
+    eq(c18Parse.bodyToText('    第一段第一行\n第一段第二行。\n    第二段第一行'), '    第一段第一行\n第一段第二行。\n    第二段第一行', 'cool18 无全角缩进帖保留段首半角缩进');
+    eq(buildMergedName([{ key: [0, 1, 0, 1, 5], t: { title: '【完】【测试长书名】第01-05章完', author: '甲' }, url: '' }]),
+      '测试长书名【完】作者：甲.txt', 'buildMergedName 忽略【完】状态标签并保留书名');
+    eq(proxyMod.isPrivateOrLocalHost('printer.local'), true, 'isPrivateOrLocalHost 拦截 .local 主机');
+    eq(proxyMod.isPrivateOrLocalHost('[64:ff9b::127.0.0.1]'), true, 'isPrivateOrLocalHost 拦截 NAT64 内嵌私网');
+    eq(proxyMod.isPrivateOrLocalHost('[2002:0a00:0001::1]'), true, 'isPrivateOrLocalHost 拦截 6to4 内嵌私网');
+
+    const symRoot = folder('c18-symlink-guard');
+    const symOutside = folder('c18-outside');
+    const symLink = path.join(symRoot, '书名');
+    let symlinkCreated = false;
+    try {
+      fs.symlinkSync(symOutside, symLink, process.platform === 'win32' ? 'junction' : 'dir');
+      symlinkCreated = true;
+    } catch (_) { /* 权限受限时跳过 symlink 物理创建 */ }
+    if (symlinkCreated) {
+      const guardCore = new Cool18Core({
+        outputRoot: symRoot,
+        fetchPage: async () => '<h1 class="main-title">书名</h1><pre>　　正文。</pre>',
+        delayMs: 0,
+      });
+      await assert.rejects(guardCore.scrape(['https://www.cool18.com/bbs4/index.php?app=forum&act=threadview&tid=1']), /符号链接|目录联接/);
+      pass++;
+    }
+
+    // 10.7 panel postScrapeState 防乱序覆盖、jump 折叠光标、showHistory 本地时区格式化
+    const { PanelManager: SeqPanel } = load('src/ui/panel.js', { vscode: {
+      window: { createStatusBarItem: () => ({ show() {}, hide() {} }), showTextDocument: async (_d, opts) => ({
+        document: { isClosed: false, lineCount: 1, lineAt: () => ({ firstNonWhitespaceCharacterIndex: 2 }) },
+        revealRange() {},
+        set selection(v) { seqSels.push({ v, opts }); },
+      }) },
+      workspace: { getConfiguration: () => ({ get: (_k, d) => d }) },
+      Position: manualVs.Position, Range: manualVs.Range, Selection: manualVs.Selection, TextEditorRevealType: manualVs.TextEditorRevealType,
+      StatusBarAlignment: { Right: 1 },
+    } });
+    const seqSels = [];
+    const seqMsgs = [];
+    let res1, res2;
+    const seqScrape = {
+      busy: false, taskText: '', snapshot: () => ({ busy: false, taskText: '' }),
+      pixivCookie: (() => { let call = 0; return () => ++call === 1 ? new Promise(r => { res1 = r; }) : new Promise(r => { res2 = r; }); })(),
+    };
+    const sp = new SeqPanel({ subscriptions: [] }, { canCheck: () => false, appliesTo: () => false }, seqScrape);
+    sp.panel = { webview: { postMessage: (m) => seqMsgs.push(m) } };
+    sp.postScrapeState();
+    sp.postScrapeState();
+    res2('second_cookie_token');
+    await Promise.resolve();
+    res1('');
+    await Promise.resolve();
+    eq(seqMsgs.length, 1, 'postScrapeState 丢弃过期异步响应');
+    eq(seqMsgs[0].state.cookieSet, true, 'postScrapeState 保留最新异步 Cookie 状态');
+    sp.lastEditor = { document: { isClosed: false, lineCount: 1 }, viewColumn: 1 };
+    sp.jump(0);
+    await Promise.resolve();
+    eq([seqSels[0].v.anchor.character, seqSels[0].v.active.character], [2, 2], 'panel.jump 光标折叠至首个非空白字符不反白选区');
+
+    const histPicked = [];
+    const histCmds2 = {};
+    load('src/commands/scrape.js', {
+      vscode: {
+        window: {
+          showQuickPick: async (items) => { histPicked.push(...items); return undefined; },
+          showInformationMessage() {},
+        },
+      },
+      '../service/scrape': { parseCool18Entries: () => [], isCool18ish: () => false, parsePixivInput: parseInput },
+    }).registerScrapeCommands({
+      reg: (n, f) => { histCmds2[n] = f; },
+      panel: {},
+      scrape: { getHistory: () => [{ date: '2026-01-01T00:00:00.000Z', label: '本地时间测试', kind: 'pixiv', outDir: 'x' }] },
+    });
+    await histCmds2.showHistory();
+    const dLocal = new Date('2026-01-01T00:00:00.000Z');
+    const pad2 = (n) => String(n).padStart(2, '0');
+    const expectedStamp = dLocal.getFullYear() + '-' + pad2(dLocal.getMonth() + 1) + '-' + pad2(dLocal.getDate()) + ' ' +
+      pad2(dLocal.getHours()) + ':' + pad2(dLocal.getMinutes());
+    eq(histPicked[0].label.startsWith(expectedStamp), true, 'showHistory 按本地时区格式化历史时间戳');
+  }
+
   console.log('===== 审查回归：通过 ' + pass + '，失败 0 =====');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

@@ -3,6 +3,7 @@
 // 检查与跳转命令：全文检查、空白/短行/引号/章节跳转、章节列表
 const vscode = require('vscode');
 const { jumpToLine, jumpToRange, noDoc } = require('../core/editor');
+const chapters = require('../engine/chapters');
 
 function registerNavigationCommands({ reg, panel, checker }) {
   reg('check', async () => {
@@ -10,12 +11,17 @@ function registerNavigationCommands({ reg, panel, checker }) {
     if (!editor) {
       return noDoc();
     }
-    if (!checker.appliesTo(editor.document)) {
+    const eligible = typeof checker.canCheck === 'function'
+      ? checker.canCheck(editor.document)
+      : checker.appliesTo(editor.document);
+    if (!eligible) {
       return vscode.window.showInformationMessage('当前文件类型已排除检查');
     }
     let r;
     try {
-      r = await checker.fullScan(editor.document);
+      r = typeof checker.manualScan === 'function'
+        ? await checker.manualScan(editor.document)
+        : await checker.fullScan(editor.document);
     } catch (err) {
       vscode.window.setStatusBarMessage('全文检查失败：' + ((err && err.message) || err), 5000);
       return;
@@ -59,9 +65,15 @@ function registerNavigationCommands({ reg, panel, checker }) {
     if (!editor) {
       return;
     }
+    if (typeof checker.canCheck === 'function' && !checker.canCheck(editor.document)) {
+      vscode.window.setStatusBarMessage('当前文件类型已排除检查', 4000);
+      return;
+    }
     let r;
     try {
-      r = await checker.fullScan(editor.document);
+      r = typeof checker.manualScan === 'function'
+        ? await checker.manualScan(editor.document)
+        : await checker.fullScan(editor.document);
     } catch (err) {
       vscode.window.setStatusBarMessage(label + '检查失败：' + ((err && err.message) || err), 5000);
       return;
@@ -209,16 +221,20 @@ function registerNavigationCommands({ reg, panel, checker }) {
     if (entries.length === 0) {
       return vscode.window.showInformationMessage('未识别到章节名（可调整设置里的 novelToolkit.chapterPattern）');
     }
-    const items = entries.map((e) => ({
-      label: (e.kind === 'volume' ? '▍[卷] ' : '') + e.title.slice(0, 60),
-      description: '第 ' + (e.line + 1) + ' 行',
-      line: e.line
-    }));
+    const items = entries.map((e) => {
+      const num = e.kind === 'volume' ? null : chapters.chapterNumber(e.title);
+      return {
+        label: (e.kind === 'volume' ? '▍[卷] ' : '') + e.title.slice(0, 60),
+        description: (num !== null ? '#' + num + ' · ' : '') + '第 ' + (e.line + 1) + ' 行',
+        line: e.line,
+      };
+    });
     const pick = await vscode.window.showQuickPick(items, {
-      placeHolder: '共 ' + items.length + ' 项（含卷），选择后跳转'
+      placeHolder: '共 ' + items.length + ' 项（含卷），选择后跳转',
+      matchOnDescription: true,
     });
     if (pick) {
-      panel.jump(pick.line);
+      panel.jump(pick.line, { preserveFocus: false });
     }
   });
 }

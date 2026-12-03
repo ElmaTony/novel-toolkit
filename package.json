@@ -2,7 +2,7 @@
   "name": "novel-toolkit",
   "displayName": "小说工具箱 Novel Toolkit",
   "description": "朱墨主题的小说工具箱：空白、短行与引号检查，段落整理、繁简转换、章节导航、文件夹批量整理，以及 cool18/Pixiv 小说抓取。",
-  "version": "0.20.3",
+  "version": "0.20.4",
   "publisher": "localtools",
   "license": "MIT",
   "repository": {
@@ -295,7 +295,7 @@
         "novelToolkit.chapterPattern": {
           "type": "string",
           "default": "",
-          "description": "章节名识别正则（对每一行做测试）。留空使用内置识别（支持中文章节号含廿/卅/卌、卷名、序章/番外、Chapter N、标题内 ！？… 标点及上下文兜底）；填写合法自定义正则时严格按该正则匹配，不叠加内置松散规则"
+          "description": "章节名识别正则（对每一行做测试）。留空使用内置识别（支持中文章节号含廿/卅/卌及繁体数字与節/話、卷名、序章/番外、Chapter N、标题内 ！？… 标点及上下文兜底）；填写合法自定义正则时严格按该正则匹配，不叠加内置松散规则"
         },
         "novelToolkit.batchBackup": {
           "type": "boolean",

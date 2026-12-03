@@ -153,6 +153,16 @@ ok('HTML 注入脚本与 panel-script 模块一致', !!m && m[1].trim() === webv
     ok('结果: 任务结束后清除强制重抓', elements.forceGrab.checked === false);
     click({ line: '42' });
     ok('章节: 点击时发送行号', api.posts.some((p) => p.command === 'chapter' && p.line === 42));
+    listeners.message({ data: { type: 'update', fileName: 'c.txt', chapters: [
+      { line: 5, title: '第一百零五章 终局', kind: 'chapter', num: 105 },
+    ], wsCount: -1, midCount: -1, shortCount: -1, quoteCount: -1, silenced: false, hasDocument: true, canCheck: true } });
+    ok('检查: 未就绪但允许检查时跳转箭头保持可用', wsArrowBtn.disabled === false && elements.checkBtn.disabled === false);
+    elements.chapters.children.length = 0;
+    elements.search.value = '105';
+    elements.search.listeners.input();
+    ok('目录: 搜索阿拉伯数字可匹配汉字章节真实章号', elements.chapters.children.length === 1 && elements.chapters.children[0].dataset.line === 5);
+    listeners.message({ data: { type: 'update', canCheck: false, hasDocument: true } });
+    ok('检查: 语言排除时禁用检查按钮与跳转箭头', elements.checkBtn.disabled === true && wsArrowBtn.disabled === true && elements.rowWs.title.includes('已排除检查'));
   } catch (e) {
     ok('冒烟: 脚本执行异常 ' + (e && e.message), false);
   }

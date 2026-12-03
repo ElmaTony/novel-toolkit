@@ -9,14 +9,17 @@ function renderContent(raw, opts = {}) {
   const unknown = [];
   let text = String(raw || '').replace(/\r\n?/g, '\n');
 
-  // 顺序：先处理带标签内容的，最后处理结构类，避免嵌套干扰（> 分隔符先于 : 分隔符，避免 URL 里的 https: 被当成标签分隔）
-  text = text.replace(/\[jumpuri:([^\[\]>]+?)\s*>\s*([^\[\]\s]+)\]/g, (m, label, url) => `${label}（${url}）`);
-  text = text.replace(/\[jumpuri:([^\[\]:]+):([^\[\]]+)\]/g, (m, label, url) => `${label}（${url}）`);
+  // 顺序：先处理双方括号与带标签内容的，最后处理结构类，避免嵌套干扰（> 分隔符先于 : 分隔符，避免 URL 里的 https: 被当成标签分隔）
+  text = text.replace(/\[\[jumpuri:([^\[\]>]+?)\s*>\s*([^\[\]\s]+)\]\]/g, (m, label, url) => `${label.trim()}（${url.trim()}）`);
+  text = text.replace(/\[\[jumpuri:([^\[\]:]+):([^\[\]]+)\]\]/g, (m, label, url) => `${label.trim()}（${url.trim()}）`);
+  text = text.replace(/\[jumpuri:([^\[\]>]+?)\s*>\s*([^\[\]\s]+)\]/g, (m, label, url) => `${label.trim()}（${url.trim()}）`);
+  text = text.replace(/\[jumpuri:([^\[\]:]+):([^\[\]]+)\]/g, (m, label, url) => `${label.trim()}（${url.trim()}）`);
   text = text.replace(/\[pixivimage:(\d+)(?:-\d+)?\]/g, (m, id) => `［插图］https://www.pixiv.net/artworks/${id}`);
   text = text.replace(/\[uploadedimage:\d+\]/g, () => '［内嵌插图］');
+  text = text.replace(/\[\[rb:([^>\[\]]+)>([^\[\]]+)\]\]/g, (m, base, ruby) => (rubyKeep ? `${base.trim()}（${ruby.trim()}）` : base.trim()));
+  text = text.replace(/\[rb:([^>\[\]]+)>([^\[\]]+)\]/g, (m, base, ruby) => (rubyKeep ? `${base.trim()}（${ruby.trim()}）` : base.trim()));
+  text = text.replace(/\[chapter:((?:[^\[\]\n]|\[[^\[\]\n]*\])*)\]/g, (m, t) => t);
   text = text.replace(/\[jump:(\d+)\]/g, (m, id) => `[→novel/${id}]`);
-  text = text.replace(/\[\[rb:([^>\[\]]+)>([^\[\]]+)\]\]/g, (m, base, ruby) => (rubyKeep ? `${base}（${ruby}）` : base));
-  text = text.replace(/\[chapter:([^\[\]]*)\]/g, (m, t) => t);
   text = text.replace(/\n*\[newpage\]\n*/gi, () => (pageSeparator ? `\n\n${pageSeparator}\n\n` : '\n\n'));
 
   // 未知标记：ASCII 词 + 冒号 + ASCII 方括号 → 原样保留并上报（防静默丢内容）

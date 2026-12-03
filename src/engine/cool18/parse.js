@@ -92,18 +92,17 @@ function decodePage(buf) {
 const ANCHOR_RE = /<a\b[^>]*?\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))[^>]*>((?:(?!<a\b)[\s\S])*?)<\/a>/gi;
 
 function extractThread(page, opts = {}) {
-  let m = page.match(/<h1 class="main-title">([\s\S]*?)<\/h1>/);
+  let m = page.match(/<h1\b[^>]*class\s*=\s*["'][^"']*\bmain-title\b[^"']*["'][^>]*>([\s\S]*?)<\/h1>/i);
   const title = m ? cleanText(m[1]) : '未知标题';
 
-  m = page.match(/送交者:\s*<a[^>]*>([^<]+)<\/a>/);
-  const author = m ? cleanText(m[1]) : '';
+  m = page.match(/送交者[:：]\s*(?:<a\b[^>]*>([\s\S]*?)<\/a>|([^\s<]+))/);
+  const author = m ? cleanText(m[1] || m[2] || '') : '';
   m = page.match(/于\s*(\d{4}-\d{2}-\d{2}[^\n<]*)/);
   const date = m ? cleanText(m[1]) : '';
 
-  m = page.match(/<pre>([\s\S]*?)<\/pre>/i);
-  if (!m) {
-    m = page.match(/id\s*=\s*["']?content-section["']?[^>]*>([\s\S]*?)(?=<div\b[^>]*class\s*=\s*["']?(?:view_ad_incontent|ai-detection-feedback)|$)/i);
-  }
+  const secM = page.match(/id\s*=\s*["']?content-section["']?[^>]*>([\s\S]*?)(?=<div\b[^>]*class\s*=\s*["']?(?:view_ad_incontent|ai-detection-feedback)|$)/i);
+  const preM = (secM && secM[1].match(/<pre\b[^>]*>([\s\S]*?)<\/pre>/i)) || page.match(/<pre\b[^>]*>([\s\S]*?)<\/pre>/i);
+  m = preM || secM;
   if (!m) {
     throw new Error('找不到正文 (<pre> / content-section 均未命中)');
   }
@@ -205,10 +204,10 @@ function bodyToText(bodyHtml, opts = {}) {
   html = html.replace(/<\/?p(?:\s[^>]*)?>/gi, PARA).replace(/<br\s*\/?>/gi, WRAP);
   const text = unescapeEntities(html.replace(/<\/?[a-zA-Z!/][^>]*>/g, '')).replace(/\r/g, '').replace(/\n/g, WRAP);
 
-  // 缩进/接缝标记: 全角缩进/em-space 或 2+ 半角空格接缝都算
-  const hasMarkers = /[\u3000\u2003]{2,}/.test(text) || /[ \u00a0]{2,}/.test(text);
+  // 缩进标记: 仅把成对全角/em-space 视为小说段首与行内段落接缝信号，避免把半角空格当缩进破坏元信息与普通排版
+  const hasFullwidthIndent = /[\u3000\u2003]{2,}/.test(text);
 
-  if (!hasMarkers && !hasParaTags) {
+  if (!hasFullwidthIndent && !hasParaTags) {
     const plain = collapseBlankRuns(text.split(WRAP));
     return opts.cleanAds === false ? plain : stripAdLines(plain, opts.onRemove);
   }
@@ -227,15 +226,52 @@ function bodyToText(bodyHtml, opts = {}) {
     }
   };
 
-  for (const seg of text.split(PARA)) {
+  const pushMetaLines = (rawSeg) => {
+    for (const ln of String(rawSeg).split(WRAP)) {
+      const t2 = ln.replace(/\s+$/, '');
+      if (!t2) {
+        if (paras.length && paras[paras.length - 1] !== '') {
+          paras.push('');
+        }
+      } else {
+        paras.push(t2);
+      }
+    }
+  };
+
+  for (const rawSeg of text.split(PARA)) {
+    if (!hasFullwidthIndent) {
+      if (!rawSeg) continue;
+      flush();
+      pushMetaLines(rawSeg);
+      continue;
+    }
+    let seg = rawSeg;
+    if (!inProse) {
+      const firstIndent = seg.search(/[\u3000\u2003]{2}/);
+      if (firstIndent < 0) {
+        flush();
+        pushMetaLines(seg);
+        continue;
+      }
+      if (firstIndent > 0) {
+        const before = seg.slice(0, firstIndent);
+        const lastWrap = before.lastIndexOf(WRAP);
+        if (lastWrap >= 0) {
+          flush();
+          pushMetaLines(before.slice(0, lastWrap));
+          seg = seg.slice(lastWrap + 1);
+        }
+      }
+    }
     // 段中切分（行内"　　"缩进 / 句读+多空格接缝）, 切出的后续片段强制作为新段落
-    const pieces = hasMarkers ? splitInlineBreaks(seg) : [seg];
+    const pieces = splitInlineBreaks(seg);
     for (let k = 0; k < pieces.length; k++) {
       let piece = pieces[k].replace(/^[ \t]+/, '');
       if (!piece) {
         continue;
       }
-      const startsIndent = hasMarkers && /^[\u3000\u2003]{2}/.test(piece);
+      const startsIndent = /^[\u3000\u2003]{2}/.test(piece);
       if (startsIndent) {
         if (!inProse) {
           // 从元信息区进入正文: 去掉元信息末尾的空行
@@ -248,16 +284,7 @@ function bodyToText(bodyHtml, opts = {}) {
       if (!inProse) {
         // 元信息区: 逐行保留, 空行折叠
         flush();
-        for (const ln of piece.split(WRAP)) {
-          const t2 = ln.replace(/\s+$/, '');
-          if (!t2) {
-            if (paras.length && paras[paras.length - 1] !== '') {
-              paras.push('');
-            }
-          } else {
-            paras.push(t2);
-          }
-        }
+        pushMetaLines(piece);
         continue;
       }
       if (startsIndent || k > 0 || buf === null) {
@@ -275,14 +302,14 @@ function bodyToText(bodyHtml, opts = {}) {
   return opts.cleanAds === false ? cleaned : stripAdLines(cleaned, opts.onRemove);
 }
 
-// 中文数字 → 阿拉伯数字（支持 〇零一二三四五六七八九十百千万亿两廿卅卌，兼容“一百一二→112”“一百二→120”）
+// 中文数字 → 阿拉伯数字（支持 〇零一二三四五六七八九十百千万萬亿億两兩廿卅卌，兼容“一百一二→112”“一百二→120”）
 function cnNumeral(str) {
-  const digits = { 零: 0, 〇: 0, 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 };
+  const digits = { 零: 0, 〇: 0, 一: 1, 二: 2, 两: 2, 兩: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 };
   const specials = { 廿: 20, 卅: 30, 卌: 40 };
-  const units = { 十: 10, 百: 100, 千: 1000, 万: 10000, 亿: 100000000 };
+  const units = { 十: 10, 百: 100, 千: 1000, 万: 10000, 萬: 10000, 亿: 100000000, 億: 100000000 };
   const raw = String(str || '');
   if (!raw) return 0;
-  if (/^[零〇一二两三四五六七八九]+$/.test(raw)) return Number([...raw].map(ch => digits[ch]).join(''));
+  if (/^[零〇一二两兩三四五六七八九]+$/.test(raw)) return Number([...raw].map(ch => digits[ch]).join(''));
   let total = 0;
   let section = 0;
   let num = 0;
@@ -332,16 +359,16 @@ function cnNumeral(str) {
   return total + section + num;
 }
 
-// 部序: 章号后紧邻的 上/中/下（或 前/中/后）分部 —— （5上）（13中）第5章(下) 这类一章分帖连载
+// 部序: 章号后紧邻的 上/中/下（或 前/中/后/後）分部 —— （5上）（13中）第5章(下) 这类一章分帖连载
 // 部序字符后不能再紧跟汉字/数字, 否则视为正文词（"第5章 中间人"的 中、"第5章前的回忆"的 前 都不匹配）
-const PART_MAP = { 前: 1, 上: 1, 中: 2, 下: 3, 后: 3 };
-const C18_NUM_CHARS = '〇零一二三四五六七八九十百千万两廿卅卌0-9０-９';
-const VOL_TOKEN_RE = new RegExp('第\\s*([' + C18_NUM_CHARS + ']{1,8})\\s*卷(?![章节话回集部])|(?:^|[(\\[【\\s])卷([' + C18_NUM_CHARS + ']{1,8})', 'g');
-const CHAP_RANGE_RE = new RegExp('第\\s*([' + C18_NUM_CHARS + ']{1,8})\\s*[章节回部集话]?\\s*[-~～至到]\\s*第?\\s*([' + C18_NUM_CHARS + ']{1,8})\\s*[章节回部集话]');
-const CHAP_SINGLE_RE = new RegExp('第\\s*([' + C18_NUM_CHARS + ']{1,8})\\s*[章节回部集话]', 'g');
+const PART_MAP = { 前: 1, 上: 1, 中: 2, 下: 3, 后: 3, 後: 3 };
+const C18_NUM_CHARS = '〇零一二三四五六七八九十百千万萬两兩廿卅卌0-9０-９';
+const VOL_TOKEN_RE = new RegExp('第\\s*([' + C18_NUM_CHARS + ']{1,8})\\s*卷(?![章节節话話回集部])|(?:^|[(\\[【\\s])卷([' + C18_NUM_CHARS + ']{1,8})', 'g');
+const CHAP_RANGE_RE = new RegExp('第\\s*([' + C18_NUM_CHARS + ']{1,8})\\s*[章节節回部集话話]?\\s*[-~～至到]\\s*第?\\s*([' + C18_NUM_CHARS + ']{1,8})\\s*[章节節回部集话話]');
+const CHAP_SINGLE_RE = new RegExp('第\\s*([' + C18_NUM_CHARS + ']{1,8})\\s*[章节節回部集话話]', 'g');
 
 function partIndex(s) {
-  const m = s.match(/(?:\d{1,4}|[〇零一二三四五六七八九十百千万两廿卅卌]{1,8})(?:\s*[章节卷回部集话])?\s*[（(\[【]?\s*([上中下前后])(?![〇零一二三四五六七八九十百千万两廿卅卌0-9０-９\u4e00-\u9fff])/);
+  const m = s.match(/(?:\d{1,4}|[〇零一二三四五六七八九十百千万萬两兩廿卅卌]{1,8})(?:\s*[章节節卷回部集话話])?\s*[（(\[【]?\s*([上中下前后後])(?![〇零一二三四五六七八九十百千万萬两兩廿卅卌0-9０-９\u4e00-\u9fff])/);
   return m ? (PART_MAP[m[1]] || 0) : 0;
 }
 

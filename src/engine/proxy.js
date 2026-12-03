@@ -62,12 +62,17 @@ function isPrivateIpv4Parts(a, b, c, d) {
   for (const x of [a, b, c, d]) {
     if (!Number.isInteger(x) || x < 0 || x > 255) return false;
   }
-  if (a === 0 || a === 10 || a === 127) return true;
+  if (a === 0 || a === 10 || a === 127 || a >= 224) return true;
   if (a === 169 && b === 254) return true;
   if (a === 172 && b >= 16 && b <= 31) return true;
   if (a === 192 && b === 168) return true;
+  if (a === 198 && (b === 18 || b === 19)) return true;
   if (a === 100 && b >= 64 && b <= 127) return true;
   return false;
+}
+
+function isEmbeddedPrivateIpv4(wHi, wLo) {
+  return isPrivateIpv4Parts((wHi >> 8) & 0xff, wHi & 0xff, (wLo >> 8) & 0xff, wLo & 0xff);
 }
 
 function isPrivateIpv4(ip) {
@@ -120,7 +125,7 @@ function expandIpv6Words(ip) {
 function isPrivateOrLocalHost(hostname) {
   const h = String(hostname || '').trim().toLowerCase().replace(/^\[|\]$/g, '');
   if (!h) return true;
-  if (h === 'localhost' || h.endsWith('.localhost')) return true;
+  if (h === 'localhost' || h.endsWith('.localhost') || h === 'local' || h.endsWith('.local')) return true;
   if (isPrivateIpv4(h)) return true;
   const words = expandIpv6Words(h);
   if (words) {
@@ -131,12 +136,16 @@ function isPrivateOrLocalHost(hostname) {
     if ((words[0] & 0xffc0) === 0xfe80) return true; // fe80::/10 link-local
     if ((words[0] & 0xfe00) === 0xfc00) return true; // fc00::/7 ULA
     if (words.slice(0, 5).every((w) => w === 0) && words[5] === 0xffff) {
-      return isPrivateIpv4Parts(
-        (words[6] >> 8) & 0xff,
-        words[6] & 0xff,
-        (words[7] >> 8) & 0xff,
-        words[7] & 0xff
-      );
+      return isEmbeddedPrivateIpv4(words[6], words[7]); // ::ffff:a.b.c.d
+    }
+    if (words.slice(0, 4).every((w) => w === 0) && words[4] === 0xffff && words[5] === 0) {
+      return isEmbeddedPrivateIpv4(words[6], words[7]); // ::ffff:0:a.b.c.d (SIIT)
+    }
+    if (words[0] === 0x0064 && words[1] === 0xff9b && words.slice(2, 6).every((w) => w === 0)) {
+      return isEmbeddedPrivateIpv4(words[6], words[7]); // 64:ff9b::/96 (NAT64)
+    }
+    if (words[0] === 0x2002) {
+      return isEmbeddedPrivateIpv4(words[1], words[2]); // 2002::/16 (6to4)
     }
   }
   return false;

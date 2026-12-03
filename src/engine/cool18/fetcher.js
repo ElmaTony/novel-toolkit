@@ -83,6 +83,10 @@ function requestBuffer(urlStr, { proxy, timeoutMs, signal }, redirectsLeft = 5) 
       req.on('error', (err) => done(reject, err));
     };
     const onRes = (res) => {
+      if (settled) {
+        if (res && typeof res.destroy === 'function') res.destroy();
+        return;
+      }
       if (REDIRECT_CODES.has(res.statusCode) && res.headers && res.headers.location) {
         res.resume();
         if (redirectsLeft <= 0) {
@@ -141,6 +145,10 @@ function requestBuffer(urlStr, { proxy, timeoutMs, signal }, redirectsLeft = 5) 
       });
       activeTarget = tunnel;
       tunnel.on('connect', (res, socket, head) => {
+        if (settled) {
+          socket.destroy();
+          return;
+        }
         if (typeof tunnel.setTimeout === 'function') tunnel.setTimeout(0);
         if (res.statusCode !== 200) {
           socket.destroy();

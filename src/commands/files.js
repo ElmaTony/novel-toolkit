@@ -53,6 +53,8 @@ function registerFileCommands({ reg, panel, checker }) {
     }
     const newPath = path.join(dir, clean);
     const newUri = vscode.Uri.file(newPath);
+    const viewColumn = editor.viewColumn;
+    const oldUriStr = doc.uri && typeof doc.uri.toString === 'function' ? doc.uri.toString() : '';
     const stateSnap = checker && typeof checker.snapshotState === 'function' ? checker.snapshotState(doc.uri) : null;
     try {
       await vscode.workspace.fs.rename(doc.uri, newUri, { overwrite: false });
@@ -65,7 +67,12 @@ function registerFileCommands({ reg, panel, checker }) {
           if (stOld.dev === stNew.dev && stOld.ino === stNew.ino) {
             const tmpUri = vscode.Uri.file(path.join(dir, '.rename-' + crypto.randomBytes(6).toString('hex') + '-' + clean));
             await vscode.workspace.fs.rename(doc.uri, tmpUri, { overwrite: false });
-            await vscode.workspace.fs.rename(tmpUri, newUri, { overwrite: false });
+            try {
+              await vscode.workspace.fs.rename(tmpUri, newUri, { overwrite: false });
+            } catch (renameBackErr) {
+              try { await vscode.workspace.fs.rename(tmpUri, doc.uri, { overwrite: false }); } catch (_) { /* ignore */ }
+              throw renameBackErr;
+            }
             caseRenamed = true;
           }
         } catch (_) { /* 落入下方统一报错 */ }
@@ -82,7 +89,19 @@ function registerFileCommands({ reg, panel, checker }) {
       }
     }
     const newDoc = await vscode.workspace.openTextDocument(newUri);
-    const shown = await vscode.window.showTextDocument(newDoc, { viewColumn: editor.viewColumn, preserveFocus: true });
+    const shown = await vscode.window.showTextDocument(newDoc, { viewColumn, preserveFocus: true });
+    if (oldUriStr && vscode.window && vscode.window.tabGroups && Array.isArray(vscode.window.tabGroups.all)) {
+      try {
+        for (const group of vscode.window.tabGroups.all) {
+          for (const tab of group.tabs || []) {
+            const tabUri = tab && tab.input && tab.input.uri;
+            if (tabUri && typeof tabUri.toString === 'function' && tabUri.toString() === oldUriStr && !tab.isDirty) {
+              await vscode.window.tabGroups.close(tab, true);
+            }
+          }
+        }
+      } catch (_) { /* 忽略非关键旧标签清理 */ }
+    }
     panel.lastEditor = shown;
     panel.scheduleUpdate();
     vscode.window.showInformationMessage('已重命名为：' + clean);

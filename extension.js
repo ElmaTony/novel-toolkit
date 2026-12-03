@@ -49,11 +49,11 @@ function activate(context) {
     }),
     vscode.workspace.onDidOpenTextDocument((d) => checker.checkDocument(d)),
     vscode.workspace.onDidCloseTextDocument((d) => {
-      checker.forget(d);
       if (panel.lastEditor && panel.lastEditor.document === d) {
         panel.lastEditor = isDocEditor(vscode.window.activeTextEditor) ? vscode.window.activeTextEditor : null;
         panel.scheduleUpdate();
       }
+      checker.forget(d);
     }),
     vscode.workspace.onDidChangeTextDocument((e) => {
       if (!e || !e.document) return;
@@ -65,6 +65,9 @@ function activate(context) {
       panel.scheduleUpdate();
     }),
     vscode.workspace.onDidSaveTextDocument((doc) => {
+      const scheme = doc && doc.uri && doc.uri.scheme;
+      if (scheme && scheme !== 'file' && scheme !== 'untitled') return;
+      if (typeof checker.canCheck === 'function' && !checker.canCheck(doc)) return;
       if (cfg().get('silenceAfterSave', true)) {
         checker.silence(doc);
       } else {

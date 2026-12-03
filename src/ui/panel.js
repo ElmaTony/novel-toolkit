@@ -22,11 +22,13 @@ class PanelManager {
     this.updateTimer = null;
     this.cursorTimer = null;
     this.cursorLine = -1;
+    this.scrapeStateSeq = 0;
     this.disposed = false;
     this.chapterCache = new WeakMap();
     this.analysis = new AnalysisWorker();
     context.subscriptions.push({ dispose: () => { this.disposed = true; clearTimeout(this.updateTimer); clearTimeout(this.cursorTimer); this.analysis.dispose(); if (this.panel) this.panel.dispose(); } });
     scrape.onTask = (running, text) => this.postTask(running, text);
+    scrape.onStateChange = () => this.postScrapeState();
 
     const btn = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 99);
     btn.name = '小说工具箱面板';
@@ -108,17 +110,20 @@ class PanelManager {
   }
 
   postScrapeState() {
-    if (!this.panel) {
+    if (!this.panel || this.disposed) {
       return;
     }
+    const seq = ++this.scrapeStateSeq;
     const st = this.scrape.snapshot();
     this.scrape.pixivCookie().then((c) => {
+      if (seq !== this.scrapeStateSeq || !this.panel || this.disposed) return;
       st.busy = this.scrape.busy;
       st.taskText = this.scrape.taskText || '';
       st.cookieSet = !!c;
       st.cookieLen = c.length;
       this.post({ type: 'scrapeState', state: st });
     }, () => {
+      if (seq !== this.scrapeStateSeq || !this.panel || this.disposed) return;
       st.busy = this.scrape.busy;
       st.taskText = this.scrape.taskText || '';
       st.cookieSet = false;
@@ -285,19 +290,23 @@ class PanelManager {
     }
   }
 
-  jump(line) {
+  jump(line, opts = {}) {
     const ed = this.editor();
     if (!ed || line < 0 || line >= ed.document.lineCount) {
       return;
     }
-    const start = new vscode.Position(line, 0);
-    const end = new vscode.Position(line, ed.document.lineAt(line).firstNonWhitespaceCharacterIndex);
+    const preserveFocus = opts && opts.preserveFocus !== undefined ? !!opts.preserveFocus : true;
     vscode.window.showTextDocument(ed.document, {
       viewColumn: ed.viewColumn,
-      preserveFocus: true
+      preserveFocus,
     }).then((shown) => {
-      shown.revealRange(new vscode.Range(start, end), vscode.TextEditorRevealType.InCenterIfOutsideViewport);
-      shown.selection = new vscode.Selection(start, end);
+      if (!shown || !shown.document || shown.document.isClosed || line < 0 || line >= shown.document.lineCount) {
+        return;
+      }
+      const col = shown.document.lineAt(line).firstNonWhitespaceCharacterIndex || 0;
+      const pos = new vscode.Position(line, col);
+      shown.revealRange(new vscode.Range(pos, pos), vscode.TextEditorRevealType.InCenterIfOutsideViewport);
+      shown.selection = new vscode.Selection(pos, pos);
     }, () => {});
   }
 
@@ -334,7 +343,7 @@ class PanelManager {
       this.post({
         type: 'update', fileName: '（没有打开的文件）', chapters: [],
         wsCount: -1, midCount: -1, shortCount: -1, quoteCount: -1,
-        silenced: false, hasDocument: false, dirty: false
+        silenced: false, hasDocument: false, dirty: false, canCheck: false
       });
       return;
     }
@@ -344,7 +353,13 @@ class PanelManager {
     let entries = this.chapterEntries(doc);
     if (entries && entries.then) entries = await entries;
     if (doc.isClosed || doc.version !== version || this.editor() !== ed) return;
-    const chs = entries.map(e => ({ line: e.line, title: e.title, kind: e.kind }));
+    this.cursorLine = ed.selection.active.line;
+    const chs = entries.map(e => ({
+      line: e.line,
+      title: e.title,
+      kind: e.kind,
+      num: e.kind === 'volume' ? null : chapters.chapterNumber(e.title),
+    }));
     let fileName;
     if (doc.isUntitled) {
       fileName = '未保存文件';
@@ -356,10 +371,14 @@ class PanelManager {
     let shortCount = -1;
     let quoteCount = -1;
     let silencedFlag = false;
-    if (this.checker.appliesTo(doc)) {
+    const canCheck = typeof this.checker.canCheck === 'function'
+      ? this.checker.canCheck(doc)
+      : (typeof this.checker.appliesTo === 'function' ? this.checker.appliesTo(doc) : false);
+    const autoEnabled = typeof this.checker.appliesTo === 'function' ? this.checker.appliesTo(doc) : canCheck;
+    if (canCheck) {
       const c = this.checker.counts(doc.uri);
       silencedFlag = !!c.silenced;
-      if (c.ready !== false) {
+      if (c.ready !== false && (autoEnabled || c.ready === true)) {
         wsCount = c.ws;
         midCount = c.mid;
         shortCount = c.short;
@@ -376,7 +395,8 @@ class PanelManager {
       quoteCount: quoteCount,
       silenced: silencedFlag,
       hasDocument: true,
-      dirty: doc.isDirty
+      dirty: doc.isDirty,
+      canCheck
     });
     this.postCursor();
   }

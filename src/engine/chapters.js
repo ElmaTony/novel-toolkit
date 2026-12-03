@@ -10,15 +10,15 @@ const { cnNumeral } = require('./cool18/parse');
 //   3) 空格分隔的标题上限 30 字（长标题不再被截）
 //   4) 编号 1~9 位（覆盖 第一千零二十四章 这类长数字）, 且允许 第 12 章 式空格
 //   5) 容忍整行被 【】（）[] 包裹, Chapter 大小写, 繁体 終章/後記/尾聲
-const NUM_CHARS = '〇零一二三四五六七八九十百千万两廿卅卌0-9０-９';
+const NUM_CHARS = '〇零一二三四五六七八九十百千万萬两兩廿卅卌0-9０-９';
 // 标题尾部规则 v3:
 //   - 空格分隔的标题放宽到 40 字，允许 ！？…（章节标题常见），但仍禁止 。；
 //   - 无空格紧贴标题保留 6 字上限，避免把正文句子当成章节名；
 //   - 6 字以上的无空格标题由 chapterEntries 的上下文候选逻辑兜底。
 const TITLE_TAIL = '(?:[ \\t\\u3000]+[^。；\\n]{0,40}|[^。；\\n\\s]{0,6}(?![^。；\\s\\]】）)]))?';
-const VOL_PREFIX_OPT = '(?:(?:[\\[【（(]\\s*)?(?:第\\s*[' + NUM_CHARS + ']{1,9}\\s*卷(?![章节话回集部])|卷[' + NUM_CHARS + ']{1,9})(?:\\s*[\\]】）)]\\s*|\\s*))?';
+const VOL_PREFIX_OPT = '(?:(?:[\\[【（(]\\s*)?(?:第\\s*[' + NUM_CHARS + ']{1,9}\\s*卷(?![章节節话話回集部])|卷[' + NUM_CHARS + ']{1,9})(?:\\s*[\\]】）)]\\s*|\\s*))?';
 const DEFAULT_CHAPTER_PATTERN = '^\\s*' + VOL_PREFIX_OPT + '(?:[\\[【（(]\\s*)?(?:'
-  + '第\\s*[' + NUM_CHARS + ']{1,9}\\s*[章节卷回部集话]' + TITLE_TAIL
+  + '第\\s*[' + NUM_CHARS + ']{1,9}\\s*[章节節卷回部集话話]' + TITLE_TAIL
   + '|卷[' + NUM_CHARS + ']{1,9}' + TITLE_TAIL
   + '|(?:序章|序言|楔子|引子|尾声|终章|后记|番外|終章|後記|尾聲)[^。；\\n]{0,20}'
   + '|(?:Chapter|CHAPTER|chapter)\\s*\\d+\\s*[^。；\\n]{0,40}'
@@ -27,8 +27,8 @@ const DEFAULT_CHAPTER_PATTERN = '^\\s*' + VOL_PREFIX_OPT + '(?:[\\[【（(]\\s*)
 // 中等长度章节候选: 严格正则漏掉时，用“章节标记 + 上下文”兜底。
 // 只接受标题特征明显、或明显独立成行的候选，避免把“第二节课开始了……”当章节。
 const LOOSE_HEAD_RE = new RegExp(
-  '^\\s*(?:[\\[【（(]\\s*)?('
-  + '第\\s*[' + NUM_CHARS + ']{1,9}\\s*[章节卷回部集话]'
+  '^\\s*' + VOL_PREFIX_OPT + '(?:[\\[【（(]\\s*)?('
+  + '第\\s*[' + NUM_CHARS + ']{1,9}\\s*[章节節卷回部集话話]'
   + '|卷[' + NUM_CHARS + ']{1,9}'
   + '|(?:序章|序言|楔子|引子|尾声|终章|后记|番外|終章|後記|尾聲)'
   + '|(?:Chapter|CHAPTER|chapter)\\s*\\d+'
@@ -106,8 +106,8 @@ function chapterLines(lines, pattern) {
 }
 
 // 卷-章两级结构: 独立卷行（第一卷/卷二/【第一卷】/第 1 卷）标记 kind='volume', 同行卷+章（第一卷 第一章）标记 kind='chapter'
-const LEADING_VOLUME_RE = /^\s*(?:[\[【（(]\s*)?(?:第\s*([〇零一二三四五六七八九十百千万两廿卅卌0-9０-９]{1,9})\s*卷(?![章节话回集部])|卷([〇零一二三四五六七八九十百千万两廿卅卌0-9０-９]{1,9}))/;
-const AFTER_VOL_CHAP_START_RE = /^\s*(?:[\]】）)]\s*)?(?:[\[【（(]\s*)?(?:第\s*[〇零一二三四五六七八九十百千万两廿卅卌0-9０-９]{1,9}\s*[章节回部集话]|序章|序言|楔子|引子|尾声|终章|后记|番外|終章|後記|尾聲|(?:Chapter|CHAPTER|chapter)\s*\d+)/;
+const LEADING_VOLUME_RE = /^\s*(?:[\[【（(]\s*)?(?:第\s*([〇零一二三四五六七八九十百千万萬两兩廿卅卌0-9０-９]{1,9})\s*卷(?![章节節话話回集部])|卷([〇零一二三四五六七八九十百千万萬两兩廿卅卌0-9０-９]{1,9}))/;
+const AFTER_VOL_CHAP_START_RE = /^\s*(?:[\]】）)]\s*)?(?:[\[【（(]\s*)?(?:第\s*[〇零一二三四五六七八九十百千万萬两兩廿卅卌0-9０-９]{1,9}\s*[章节節回部集话話]|序章|序言|楔子|引子|尾声|终章|后记|番外|終章|後記|尾聲|(?:Chapter|CHAPTER|chapter)\s*\d+)/;
 
 function parseVolumeToken(raw) {
   if (!raw) return null;
@@ -198,10 +198,10 @@ function numToCn(num) {
 
 // 第N+单位（第123章 / 第 12 章 / 第４５卷…）。
 // 行首"卷N"样式（卷123 / 【卷1】 / （卷2）），支持同一行“第1卷 第12章”、“第一卷 第12章”与“【卷1】第12章”双前缀一次转完
-const CH_ARABIC_AT_HEAD_RE = /^(\s*(?:[\[【（(]\s*)?)(第\s*)([0-9０-９]+)\s*(?=[章节卷回部集话])/;
+const CH_ARABIC_AT_HEAD_RE = /^(\s*(?:[\[【（(]\s*)?)(第\s*)([0-9０-９]+)\s*(?=[章节節卷回部集话話])/;
 const VOL_ARABIC_RE = /^(\s*(?:[\[【（(]\s*)?卷)([0-9０-９]+)/;
-const CN_VOL_AT_HEAD_RE = /^(\s*(?:[\[【（(]\s*)?(?:第\s*[〇零一二三四五六七八九十百千万两廿卅卌]{1,9}\s*卷(?![章节话回集部])|卷[〇零一二三四五六七八九十百千万两廿卅卌]{1,9}))/;
-const AFTER_VOL_CH_RE = /^(\s*[\]】）)]?\s*(?:[\[【（(]\s*)?)(第\s*)([0-9０-９]+)\s*(?=[章节回部集话])/;
+const CN_VOL_AT_HEAD_RE = /^(\s*(?:[\[【（(]\s*)?(?:第\s*[〇零一二三四五六七八九十百千万萬两兩廿卅卌]{1,9}\s*卷(?![章节節话話回集部])|卷[〇零一二三四五六七八九十百千万萬两兩廿卅卌]{1,9}))/;
+const AFTER_VOL_CH_RE = /^(\s*[\]】）)]?\s*(?:[\[【（(]\s*)?)(第\s*)([0-9０-９]+)\s*(?=[章节節回部集话話])/;
 
 function fwToInt(s) {
   let v = 0;
@@ -272,15 +272,28 @@ function unifyChapterNumbers(lines, pattern) {
 // ---------- 章节缺失检查 ----------
 
 const FW_DIG_MAP = { '０': '0', '１': '1', '２': '2', '３': '3', '４': '4', '５': '5', '６': '6', '７': '7', '８': '8', '９': '9' };
+const UNNUMBERED_HEAD_RE = /^\s*(?:[\]】）)]\s*)?(?:[\[【（(]\s*)?(?:序章|序言|楔子|引子|尾声|终章|后记|番外|終章|後記|尾聲)/;
+const CHAP_HEAD_NUM_RE = /^\s*(?:[\]】）)]\s*)?(?:[\[【（(]\s*)?第\s*([0-9０-９〇零一二三四五六七八九十百千万萬两兩廿卅卌]+)\s*[章节節回部集话話]/;
+const CHAP_ANY_NUM_RE = /第\s*([0-9０-９〇零一二三四五六七八九十百千万萬两兩廿卅卌]+)\s*[章节節回部集话話]/;
+const EN_HEAD_NUM_RE = /^\s*(?:[\]】）)]\s*)?(?:[\[【（(]\s*)?chapter\s*([0-9０-９]+)/i;
+const EN_ANY_NUM_RE = /\bchapter\s*([0-9０-９]+)/i;
 
-// 从章节行提取编号: 第12章→12, 第十二章→12, 第一千零二十四章→1024; 序章/番外→null
-function chapterNumber(title) {
-  const m = String(title || '').match(/第\s*([0-9０-９〇零一二三四五六七八九十百千万两廿卅卌]+)\s*[章节回部集话]/);
-  if (!m) { const english = String(title || '').match(/\bchapter\s*(\d+)/i); return english ? Number(english[1]) : null; }
-  const raw = m[1].replace(/[０-９]/g, (c) => FW_DIG_MAP[c]);
+function parseChapterNumToken(token) {
+  const raw = String(token || '').replace(/[０-９]/g, (c) => FW_DIG_MAP[c]);
   if (/^\d+$/.test(raw)) { return Number(raw); }
   const n = cnNumeral(raw);
   return n > 0 ? n : null;
+}
+
+// 从章节行提取编号: 第12章→12, 第十二章→12, 第一千零二十四章→1024; 序章/番外→null（不被副标题数字误导）
+function chapterNumber(title) {
+  const s = String(title || '');
+  const hit = extractLeadingVolume(s);
+  const rest = hit ? hit.rest : s;
+  if (UNNUMBERED_HEAD_RE.test(rest)) { return null; }
+  let m = rest.match(CHAP_HEAD_NUM_RE) || rest.match(EN_HEAD_NUM_RE);
+  if (!m) { m = rest.match(CHAP_ANY_NUM_RE) || rest.match(EN_ANY_NUM_RE); }
+  return m ? parseChapterNumToken(m[1]) : null;
 }
 
 // 分卷检查编号连续性: 每卷内提取编号, 找 [min,max] 间缺失; 无编号章不计入
@@ -320,6 +333,11 @@ function chapterGaps(lines, pattern) {
   const duplicateSamples = [];
   const groups = [];
   const issues = [];
+  const warnings = [];
+  const warningIssues = [];
+  let numberedGroupIdx = 0;
+  let prevMax = 0;
+  let prevLastEntry = null;
   for (const g of rawGroups) {
     if (!g.length) { continue; }
     const numbers = [];
@@ -358,6 +376,33 @@ function chapterGaps(lines, pattern) {
     if (numbers.length) {
       min = Math.min(...numbers);
       max = Math.max(...numbers);
+      const firstList = byNumber.get(min) || [];
+      const firstEntry = firstList[0];
+      const lastList = byNumber.get(max) || [];
+      const lastEntry = lastList[lastList.length - 1];
+      if (numberedGroupIdx === 0 && min > 1 && firstEntry) {
+        warnings.push('首章从第' + min + '章起（未从第1章开始）');
+        warningIssues.push({
+          kind: 'start',
+          label: '首章从第' + min + '章起',
+          detail: firstEntry.title.slice(0, 40) + '（第 ' + (firstEntry.line + 1) + ' 行）',
+          line: firstEntry.line,
+        });
+      } else if (numberedGroupIdx > 0 && prevMax > 0 && min > prevMax + 1 && (min - prevMax - 1) <= 50 && firstEntry && prevLastEntry) {
+        const gapStart = prevMax + 1;
+        const gapEnd = min - 1;
+        const gapLabel = gapStart === gapEnd ? '跨卷衔接缺第' + gapStart + '章' : '跨卷衔接缺第' + gapStart + '–' + gapEnd + '章';
+        warnings.push(gapLabel);
+        warningIssues.push({
+          kind: 'cross-volume-missing',
+          label: gapLabel,
+          detail: '位于「' + prevLastEntry.title.slice(0, 25) + '」与「' + firstEntry.title.slice(0, 25) + '」之间（第 ' + (firstEntry.line + 1) + ' 行）',
+          line: firstEntry.line,
+        });
+      }
+      prevMax = max;
+      prevLastEntry = lastEntry;
+      numberedGroupIdx++;
       const sorted = [...frequencies.keys()].sort((a, b) => a - b);
       for (let index = 1; index < sorted.length; index++) {
         const prevNum = sorted[index - 1];
@@ -388,7 +433,7 @@ function chapterGaps(lines, pattern) {
     totalUnparsed += unparsed;
     groups.push({ count: g.length, numbered: numbers.length, unparsed, min, max, missing, duplicates: [...new Set(dup)] });
   }
-  return { totalChapters, totalMissing, totalUnparsed, totalDuplicates, duplicateSamples, groups, issues };
+  return { totalChapters, totalMissing, totalUnparsed, totalDuplicates, duplicateSamples, groups, issues, warnings, warningIssues };
 }
 
 module.exports = {

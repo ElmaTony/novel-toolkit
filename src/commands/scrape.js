@@ -87,6 +87,15 @@ async function runPixiv(scrape, targets, title, opts = {}, panel) {
   if (pick === '查看日志') scrape.showLog();
 }
 
+function formatHistoryDate(iso) {
+  const raw = String(iso || '');
+  const d = new Date(raw);
+  if (!Number.isFinite(d.getTime())) return raw.slice(0, 16).replace('T', ' ');
+  const pad = (n) => String(n).padStart(2, '0');
+  return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' +
+    pad(d.getHours()) + ':' + pad(d.getMinutes());
+}
+
 function registerScrapeCommands({ reg, panel, scrape }) {
   reg('cool18Grab', async () => {
     let input = await collectScrapeInput(true);
@@ -174,17 +183,32 @@ function registerScrapeCommands({ reg, panel, scrape }) {
 
   reg('pixivGrabUser', async (opts) => {
     const candidate = await collectScrapeInput(false);
-    const hasUserUrl = /users\/\d+/.test(candidate);
+    const hasUserUrl = /(?:users\/|(?:users|member)\.php\?(?:[^#\s]*&)?id=)\d+/.test(candidate);
     const input = await vscode.window.showInputBox({
-      prompt: '输入作者主页链接（pixiv.net/users/数字）或作者 ID',
+      prompt: '输入作者主页链接（pixiv.net/users/数字）或作者 ID（可多行）',
       value: hasUserUrl ? candidate : '',
       ignoreFocusOut: true,
     });
     if (!input) return;
-    const trimmed = input.trim();
-    const targets = /^\d+$/.test(trimmed)
-      ? [{ type: 'user', id: trimmed }]
-      : parsePixivInput(trimmed).filter((target) => target.type === 'user');
+    const targets = [];
+    const seenIds = new Set();
+    for (const rawLine of input.split(/\r?\n/)) {
+      const line = rawLine.trim();
+      if (!line || line.startsWith('#')) continue;
+      if (/^\d+$/.test(line)) {
+        if (!seenIds.has(line)) {
+          seenIds.add(line);
+          targets.push({ type: 'user', id: line });
+        }
+      } else {
+        for (const target of parsePixivInput(line)) {
+          if (target.type === 'user' && !seenIds.has(target.id)) {
+            seenIds.add(target.id);
+            targets.push(target);
+          }
+        }
+      }
+    }
     if (!targets.length) {
       return vscode.window.showInformationMessage('没有识别到 Pixiv 作者主页链接或作者 ID');
     }
@@ -253,7 +277,7 @@ function registerScrapeCommands({ reg, panel, scrape }) {
       return vscode.window.showInformationMessage('还没有抓取记录（抓取成功后会自动记录，保留最近 50 条）');
     }
     const items = list.map((h) => ({
-      label: h.date.slice(0, 16).replace('T', ' ') + '　' + h.label,
+      label: formatHistoryDate(h.date) + '　' + h.label,
       description: h.kind,
       detail: h.outDir,
       outDir: h.outDir,

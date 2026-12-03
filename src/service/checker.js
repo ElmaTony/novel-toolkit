@@ -29,17 +29,21 @@ class Checker {
     context.subscriptions.push(this.diags, this.statusBar);
   }
 
-  appliesTo(doc) {
-    const c = this.cfg();
+  canCheck(doc) {
+    if (!doc || !doc.uri || doc.isClosed) return false;
     const schemeOk = doc.uri.scheme === 'file' || doc.uri.scheme === 'untitled';
-    return schemeOk &&
-      c.get('enabled', true) &&
-      !c.get('excludedLanguages', []).includes(doc.languageId);
+    return schemeOk && !this.cfg().get('excludedLanguages', []).includes(doc.languageId);
   }
 
-  fullScan(doc, force = false) {
+  appliesTo(doc) {
+    return this.canCheck(doc) && this.cfg().get('enabled', true);
+  }
+
+  fullScan(doc, force = false, opts = {}) {
+    const manual = !!(opts && opts.manual);
     const key = doc.uri.toString();
-    if (!this.appliesTo(doc)) {
+    const eligible = manual ? this.canCheck(doc) : this.appliesTo(doc);
+    if (!eligible) {
       const hadDiag = (this.diags.get(doc.uri) || []).length > 0;
       const wasSilenced = this.silenced.delete(key);
       const hadPending = this.pendingUris.delete(key);
@@ -65,9 +69,10 @@ class Checker {
     const signature = JSON.stringify(options);
     const cached = this.scanCache.get(doc);
     const version = doc.version;
+    const isStillEligible = () => (manual ? this.canCheck(doc) : this.appliesTo(doc));
     const publish = (r) => {
-      if (this.disposed || doc.isClosed || doc.version !== version || !this.appliesTo(doc)) {
-        if (!this.scanJobs.has(doc) && (!this.timers.has(key) || doc.isClosed || this.silenced.has(key) || !this.appliesTo(doc)) && this.pendingUris.delete(key)) {
+      if (this.disposed || doc.isClosed || doc.version !== version || !isStillEligible()) {
+        if (!this.scanJobs.has(doc) && (!this.timers.has(key) || doc.isClosed || this.silenced.has(key) || !isStillEligible()) && this.pendingUris.delete(key)) {
           this.notify();
         }
         return;
@@ -100,8 +105,8 @@ class Checker {
     this.notify();
     job.promise = this.analysis.run('scan', { text, options }).then(result => {
       if (this.scanJobs.get(doc) === job) this.scanJobs.delete(doc);
-      if (this.scanEpoch !== epoch || this.silenced.has(key) || this.disposed || doc.isClosed || doc.version !== version || !this.appliesTo(doc)) {
-        if (!this.scanJobs.has(doc) && (!this.timers.has(key) || doc.isClosed || this.silenced.has(key) || !this.appliesTo(doc)) && this.pendingUris.delete(key)) {
+      if (this.scanEpoch !== epoch || this.silenced.has(key) || this.disposed || doc.isClosed || doc.version !== version || !isStillEligible()) {
+        if (!this.scanJobs.has(doc) && (!this.timers.has(key) || doc.isClosed || this.silenced.has(key) || !isStillEligible()) && this.pendingUris.delete(key)) {
           this.notify();
         }
         return;
@@ -110,7 +115,7 @@ class Checker {
     }, err => {
       if (this.scanJobs.get(doc) === job) this.scanJobs.delete(doc);
       if (!this.scanJobs.has(doc)) {
-        const keepPending = this.timers.has(key) && !this.disposed && !doc.isClosed && !this.silenced.has(key) && this.appliesTo(doc);
+        const keepPending = this.timers.has(key) && !this.disposed && !doc.isClosed && !this.silenced.has(key) && isStillEligible();
         if (!keepPending) this.pendingUris.delete(key);
         if (!this.disposed && !doc.isClosed && this.scanEpoch === epoch && !this.silenced.has(key)) {
           this.failedUris.add(key);
@@ -120,6 +125,10 @@ class Checker {
       throw err;
     });
     return job.promise;
+  }
+
+  manualScan(doc, force = false) {
+    return this.fullScan(doc, force, { manual: true });
   }
 
   _summarizeResult(doc, r) {
@@ -253,6 +262,9 @@ class Checker {
   }
 
   silence(doc) {
+    if (!doc || !doc.uri || (doc.uri.scheme !== 'file' && doc.uri.scheme !== 'untitled')) {
+      return;
+    }
     this.scanJobs.delete(doc);
     const key = doc.uri.toString();
     const timer = this.timers.get(key);
@@ -392,15 +404,17 @@ class Checker {
       return;
     }
     const c = this.cfg();
-    if (!c.get('enabled', true)) {
-      this.statusBar.text = '贴左:关';
-      this.statusBar.tooltip = '自动检查已关闭（点击手动检查当前文件）';
-      this.statusBar.show();
-      return;
-    }
     if (c.get('excludedLanguages', []).includes(editor.document.languageId)) {
       this.statusBar.text = '贴左:—';
       this.statusBar.tooltip = '该文件类型已排除检查';
+      this.statusBar.show();
+      return;
+    }
+    const enabled = c.get('enabled', true);
+    const key = editor.document.uri ? editor.document.uri.toString() : '';
+    if (!enabled && !this.scannedUris.has(key) && !this.pendingUris.has(key) && !this.failedUris.has(key)) {
+      this.statusBar.text = '贴左:关';
+      this.statusBar.tooltip = '自动检查已关闭（点击手动检查当前文件）';
       this.statusBar.show();
       return;
     }
@@ -423,9 +437,10 @@ class Checker {
       this.statusBar.show();
       return;
     }
+    const clickHint = enabled ? '（点击重新检查）' : '（自动检查已关闭，点击重新检查）';
     if (counts.ws === 0 && counts.mid === 0 && counts.short === 0 && counts.quote === 0) {
       this.statusBar.text = '贴左:✓';
-      this.statusBar.tooltip = '当前文件无空白、标点短行与引号配对问题（点击重新检查）';
+      this.statusBar.tooltip = '当前文件无空白、标点短行与引号配对问题' + clickHint;
     } else {
       this.statusBar.text = '贴左:' + counts.ws +
         (counts.mid > 0 ? ' 空格:' + counts.mid : '') +
@@ -433,7 +448,7 @@ class Checker {
         (counts.quote > 0 ? ' 引号:' + counts.quote : '');
       this.statusBar.tooltip = '当前文件有 ' + counts.ws + ' 处行首空白、' + counts.mid + ' 处正文空格' +
         (counts.short > 0 ? '、' + counts.short + ' 处疑似标点短行' : '') +
-        (counts.quote > 0 ? '、' + counts.quote + ' 处引号疑似不配对' : '') + '（点击重新检查）';
+        (counts.quote > 0 ? '、' + counts.quote + ' 处引号疑似不配对' : '') + clickHint;
     }
     this.statusBar.show();
   }

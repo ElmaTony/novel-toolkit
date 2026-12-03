@@ -15,8 +15,8 @@ const pad3 = (n) => String(n).padStart(3, '0');
 const novelUrl = (id) => `https://www.pixiv.net/novel/${id}`;
 const seriesUrl = (id) => `https://www.pixiv.net/novel/series/${id}`;
 
-// 章节名行: 已带章节标记（第X章/话/卷…、括号包裹、序章/楔子、繁体終章/後記/尾聲、Chapter N）就用原标题, 否则补成 "第N话 标题"
-const CHAPTER_MARK_RE = /^\s*(?:[\[【（(]\s*)?(?:第\s*[〇零一二三四五六七八九十百千万两廿卅卌0-9０-９]+\s*[章节卷回部集话]|卷[〇零一二三四五六七八九十百千万两廿卅卌0-9０-９]+|序章|序言|楔子|引子|尾声|后记|终章|番外|終章|後記|尾聲|chapter\s*\d+)/i;
+// 章节名行: 已带章节标记（第X章/话/卷…、括号包裹、序章/楔子、繁体終章/後記/尾聲/節/話、Chapter N）就用原标题, 否则补成 "第N话 标题"
+const CHAPTER_MARK_RE = /^\s*(?:[\[【（(]\s*)?(?:第\s*[〇零一二三四五六七八九十百千万萬两兩廿卅卌0-9０-９]+\s*[章节節卷回部集话話]|卷[〇零一二三四五六七八九十百千万萬两兩廿卅卌0-9０-９]+|序章|序言|楔子|引子|尾声|后记|终章|番外|終章|後記|尾聲|chapter\s*\d+)/i;
 function chapterTitleLine(order, title) {
   const t = String(title || '').trim();
   if (t && CHAPTER_MARK_RE.test(t)) {
@@ -157,6 +157,79 @@ class PixivCore {
 
     const knownIds = new Map(entry.files.map(f => [String(f.id), f]));
     const force = this.forceSeries.has(String(seriesId));
+    let reordered = false;
+    if (!legacy && !ambiguousLegacy && !force && entry.files.length) {
+      const targetOrderById = new Map(chapters.map((c, idx) => [String(c.id), c.order || idx + 1]));
+      const moves = [];
+      for (const known of entry.files) {
+        if (!known || !known.file) continue;
+        const desiredOrder = targetOrderById.get(String(known.id));
+        if (!desiredOrder || !known.order || known.order === desiredOrder) continue;
+        let oldPath;
+        let newPath;
+        try {
+          oldPath = this.writer.safePath(known.file);
+          newPath = this.writer.chapterPath(meta.userName, meta.userId, meta.title, desiredOrder, known.title, seriesId);
+        } catch (_) {
+          continue;
+        }
+        if (fs.existsSync(oldPath)) {
+          moves.push({ known, oldOrder: known.order, newOrder: desiredOrder, oldPath, newPath });
+        }
+      }
+      if (moves.length) {
+        const staged = [];
+        const stamp = Date.now();
+        try {
+          for (let mIdx = 0; mIdx < moves.length; mIdx++) {
+            const mv = moves[mIdx];
+            const tmpPath = mv.oldPath + '.reorder-' + stamp + '-' + mIdx + '.tmp';
+            fs.renameSync(mv.oldPath, tmpPath);
+            const oldMeta = mv.oldPath.replace(/\.txt$/i, '') + '.meta.json';
+            let tmpMeta = null;
+            if (fs.existsSync(oldMeta)) {
+              tmpMeta = oldMeta + '.reorder-' + stamp + '-' + mIdx + '.tmp';
+              fs.renameSync(oldMeta, tmpMeta);
+            }
+            staged.push({ ...mv, tmpPath, tmpMeta, oldMeta });
+          }
+          for (const st of staged) {
+            if (fs.existsSync(st.newPath)) {
+              throw new Error('目标章节文件已存在: ' + path.basename(st.newPath));
+            }
+            const oldHead = chapterTitleLine(st.oldOrder, st.known.title);
+            const newHead = chapterTitleLine(st.newOrder, st.known.title);
+            if (oldHead !== newHead) {
+              const rawTxt = fs.readFileSync(st.tmpPath, 'utf8');
+              const lines = rawTxt.replace(/\r\n?/g, '\n').split('\n');
+              if (lines[0] === oldHead) {
+                lines[0] = newHead;
+                this.writer.saveText(st.newPath, lines.join('\n'), { overwrite: true });
+                fs.unlinkSync(st.tmpPath);
+              } else {
+                fs.renameSync(st.tmpPath, st.newPath);
+              }
+            } else {
+              fs.renameSync(st.tmpPath, st.newPath);
+            }
+            if (st.tmpMeta) {
+              const newMeta = st.newPath.replace(/\.txt$/i, '') + '.meta.json';
+              fs.renameSync(st.tmpMeta, newMeta);
+            }
+            st.known.order = st.newOrder;
+            st.known.file = this.writer.relative(st.newPath);
+          }
+          reordered = true;
+          this.log(`系列《${meta.title}》检测到章节顺序变动，已同步重排 ${staged.length} 个本地文件`);
+        } catch (err) {
+          for (const st of staged) {
+            try { if (fs.existsSync(st.tmpPath) && !fs.existsSync(st.oldPath)) fs.renameSync(st.tmpPath, st.oldPath); } catch (_) { /* ignore */ }
+            try { if (st.tmpMeta && fs.existsSync(st.tmpMeta) && !fs.existsSync(st.oldMeta)) fs.renameSync(st.tmpMeta, st.oldMeta); } catch (_) { /* ignore */ }
+          }
+          this.log(`系列《${meta.title}》本地文件重排跳过: ${err.message}`);
+        }
+      }
+    }
     const failures = [];
     let saved = 0;
     let skipped = 0;
@@ -250,6 +323,7 @@ class PixivCore {
     completedNormally = true;
     } finally { if (!completedNormally) this.writer.saveManifest(); }
     this.forceSeries.delete(String(seriesId));
+    entry.files.sort((a, b) => (Number(a && a.order) || 0) - (Number(b && b.order) || 0));
     const wasAborted = !!(ctx.signal && ctx.signal.aborted);
     const prevCount = entry.count;
     const prevAborted = !!entry.aborted;
@@ -259,7 +333,7 @@ class PixivCore {
     entry.failed = failures;
     this.writer.writeUrlNote(dir, seriesUrl(seriesId), meta.title);
     const mergedTarget = path.join(dir, '_合并.txt');
-    const needMerged = !wasAborted && (saved > 0 || failures.length > 0 || force || prevAborted || prevCount !== meta.publishedContentCount || !entry.mergedFile || !fs.existsSync(mergedTarget));
+    const needMerged = !wasAborted && (saved > 0 || reordered || failures.length > 0 || force || prevAborted || prevCount !== meta.publishedContentCount || !entry.mergedFile || !fs.existsSync(mergedTarget));
     if (needMerged) this.writeMerged(meta, chapters, dir, entry);
     this.writer.saveManifest();
     ctx.onProgress && ctx.onProgress(total, total, `系列《${meta.title}》完成 新${saved}/跳${skipped}/败${failures.length}`);
@@ -367,15 +441,31 @@ class PixivCore {
         const meta = await this.api.seriesMeta(sid);
         const savedCount = (entry.files || []).length;
         const oldCount = entry.count || savedCount;
+        let localMissing = false;
+        if (entry.mergedFile) {
+          try {
+            if (!fs.existsSync(this.writer.safePath(entry.mergedFile))) localMissing = true;
+          } catch (_) { localMissing = true; }
+        }
+        if (!localMissing) {
+          for (const f of entry.files || []) {
+            if (!f || !f.file) continue;
+            try {
+              if (!fs.existsSync(this.writer.safePath(f.file))) { localMissing = true; break; }
+            } catch (_) { localMissing = true; break; }
+          }
+        }
         const incomplete = !!entry.aborted || (Array.isArray(entry.failed) && entry.failed.length > 0) ||
-          (oldCount > 0 && savedCount < Math.min(oldCount, meta.publishedContentCount));
+          (oldCount > 0 && savedCount < Math.min(oldCount, meta.publishedContentCount)) || localMissing;
         if (meta.publishedContentCount > oldCount || incomplete) {
           this.log(meta.publishedContentCount > oldCount
             ? `《${entry.title}》${oldCount} → ${meta.publishedContentCount} 章，补抓新章`
-            : `《${entry.title}》上次未抓完（已存 ${savedCount}/${meta.publishedContentCount} 章），继续补齐`);
+            : localMissing
+              ? `《${entry.title}》检测到本地章节或合集文件缺失，正在补齐`
+              : `《${entry.title}》上次未抓完（已存 ${savedCount}/${meta.publishedContentCount} 章），继续补齐`);
           const result = await this.downloadSeries(sid, ctx);
           failures.push(...result.failures.map(f => '系列 ' + sid + ' / ' + f.id + ': ' + f.message));
-          if (result.saved > 0 || meta.publishedContentCount > oldCount) {
+          if (result.saved > 0 || meta.publishedContentCount > oldCount || localMissing) {
             updates.push({ id: sid, title: entry.title, oldCount: savedCount, newCount: meta.publishedContentCount, saved: result.saved, failures: result.failures.length });
           }
         } else {

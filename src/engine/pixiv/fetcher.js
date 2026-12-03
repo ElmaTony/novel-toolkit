@@ -194,7 +194,10 @@ class Fetcher {
         signal: this.signal || undefined,
       };
       if (net.isIP(cleanHost)) reqOpts.servername = '';
-      const req = https.request(reqOpts, (res) => this._consume(res).then((v) => done(resolve, v), (e) => done(reject, e)));
+      const req = https.request(reqOpts, (res) => {
+        if (settled) { if (res && typeof res.destroy === 'function') res.destroy(); return; }
+        this._consume(res).then((v) => done(resolve, v), (e) => done(reject, e));
+      });
       if (this.timeoutMs > 0) {
         totalTimer = setTimeout(() => {
           const err = new Error('请求总耗时超时');
@@ -252,6 +255,10 @@ class Fetcher {
         if (totalTimer.unref) totalTimer.unref();
       }
       tunnel.on('connect', (res, socket, head) => {
+        if (settled) {
+          socket.destroy();
+          return;
+        }
         if (typeof tunnel.setTimeout === 'function') tunnel.setTimeout(0);
         if (res.statusCode !== 200) {
           socket.destroy();
@@ -273,7 +280,10 @@ class Fetcher {
           signal: this.signal || undefined,
         };
         if (net.isIP(cleanHost)) httpsOpts.servername = '';
-        const req = https.request(httpsOpts, (r) => this._consume(r).then((v) => done(resolve, v), (e) => done(reject, e)));
+        const req = https.request(httpsOpts, (r) => {
+          if (settled) { if (r && typeof r.destroy === 'function') r.destroy(); return; }
+          this._consume(r).then((v) => done(resolve, v), (e) => done(reject, e));
+        });
         activeReq = req;
         req.on('timeout', () => req.destroy(new Error('连接超时')));
         req.on('error', (e) => done(reject, e));

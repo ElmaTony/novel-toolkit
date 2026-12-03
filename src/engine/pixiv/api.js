@@ -114,10 +114,22 @@ class Api {
   // 再用 profile/all 补系列列表；novels/all 不可用时整个降级到 profile/all
   async userWorks(id) {
     let novelIds = [];
+    const harvest = (v, out) => {
+      if (Array.isArray(v)) {
+        for (const x of v) {
+          const s = String(typeof x === 'object' && x ? (x.id || '') : x || '');
+          if (/^\d+$/.test(s)) out.push(s);
+        }
+      } else if (v && typeof v === 'object') {
+        for (const k of Object.keys(v)) {
+          if (/^\d+$/.test(k)) out.push(k);
+        }
+      }
+    };
     try {
       const b = await this.f.getJson(`${BASE}/ajax/user/${id}/novels/all`);
-      const ids = Array.isArray(b) ? b : (Array.isArray(b && b.ids) ? b.ids : []);
-      novelIds = ids.map(String);
+      const ids = Array.isArray(b) ? b : (b && b.ids !== undefined ? b.ids : b);
+      harvest(ids, novelIds);
     } catch (e) {
       if (e.kind === 'auth' || e.kind === 'rate') throw e;
       this.log(`novels/all 不可用(${e.message})，降级 profile/all`);
@@ -125,18 +137,6 @@ class Api {
     let seriesIds = [];
     try {
       const p = await this.f.getJson(`${BASE}/ajax/user/${id}/profile/all`);
-      const harvest = (v, out) => {
-        if (Array.isArray(v)) {
-          for (const x of v) {
-            const s = String(typeof x === 'object' && x ? (x.id || '') : x || '');
-            if (/^\d+$/.test(s)) out.push(s);
-          }
-        } else if (v && typeof v === 'object') {
-          for (const k of Object.keys(v)) {
-            if (/^\d+$/.test(k)) out.push(k);
-          }
-        }
-      };
       harvest(p.novelSeries, seriesIds);
       harvest(p.novelIds, novelIds);
       harvest(p.novels, novelIds);

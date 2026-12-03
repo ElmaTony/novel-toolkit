@@ -10,7 +10,7 @@ const preferences = {
   search: typeof initial.search === 'string' ? initial.search : '',
   toolsOpen: initial.toolsOpen !== false,
 };
-let data = { fileName: '正在读取文件…', chapters: [], hasDocument: false, wsCount: -1, midCount: -1, shortCount: -1, quoteCount: -1, silenced: false };
+let data = { fileName: '正在读取文件…', chapters: [], hasDocument: false, canCheck: true, wsCount: -1, midCount: -1, shortCount: -1, quoteCount: -1, silenced: false };
 let scrape = { busy: false, taskText: '' };
 let cursorLine = -1;
 let lastScrollChapterLine = -1;
@@ -68,10 +68,12 @@ function showSource(source) {
 
 function updateDisabled() {
   document.querySelectorAll('[data-doc]').forEach((el) => { el.disabled = !data.hasDocument; });
+  const checkDisallowed = data.canCheck === false;
+  $('checkBtn').disabled = !data.hasDocument || checkDisallowed;
   const issueCounts = { Ws: Math.max(0, data.wsCount) + Math.max(0, data.midCount || 0), Short: data.shortCount, Quote: data.quoteCount };
   Object.keys(issueCounts).forEach((key) => {
     $('row' + key).querySelectorAll('[data-run]').forEach((el) => {
-      el.disabled = !data.hasDocument || (!data.silenced && (data.wsCount < 0 || issueCounts[key] === 0));
+      el.disabled = !data.hasDocument || checkDisallowed || (!data.silenced && data.wsCount >= 0 && issueCounts[key] === 0);
     });
   });
   document.querySelectorAll('[data-task-start]').forEach((el) => { el.disabled = scrape.busy || (el.hasAttribute('data-doc') && !data.hasDocument); });
@@ -79,7 +81,7 @@ function updateDisabled() {
 }
 
 function renderIssues() {
-  const available = data.hasDocument && data.wsCount >= 0;
+  const available = data.hasDocument && data.canCheck !== false && data.wsCount >= 0;
   const counts = { Ws: Math.max(0, data.wsCount) + Math.max(0, data.midCount || 0), Short: data.shortCount, Quote: data.quoteCount };
   const names = { Ws: '空白', Short: '标点短行', Quote: '引号配对' };
   Object.keys(counts).forEach((key) => {
@@ -87,11 +89,11 @@ function renderIssues() {
     const row = $('row' + key);
     const state = !available ? '' : data.silenced ? 'paused' : count > 0 ? 'warn' : 'ok';
     row.className = 'check card' + (state ? ' ' + state : '');
-    const summary = !available ? '未检查' : data.silenced ? '已暂停' : count > 0 ? count + ' 处' : '已通过';
+    const summary = data.canCheck === false ? '已排除检查' : !available ? '未检查' : data.silenced ? '已暂停' : count > 0 ? count + ' 处' : '已通过';
     row.title = names[key] + '：' + summary;
     $('count' + key).textContent = !available || data.silenced ? '—' : String(count);
   });
-  const paused = data.hasDocument && data.silenced;
+  const paused = data.hasDocument && data.canCheck !== false && data.silenced;
   $('silenceNote').hidden = !paused;
   $('checkBtn').className = 'ghost check-btn' + (paused ? ' emph' : '');
 }
@@ -140,7 +142,7 @@ function renderList() {
   const chapterCount = data.chapters.filter((entry) => entry.kind !== 'volume').length;
   const volumeCount = data.chapters.length - chapterCount;
   $('chCount').textContent = data.chapters.length ? chapterCount + ' 章' + (volumeCount ? ' · ' + volumeCount + ' 卷' : '') : '';
-  const sig = query + '\n' + data.chapters.length + '\n' + data.chapters.map((c) => c.line + ':' + c.kind + ':' + c.title).join('\n');
+  const sig = query + '\n' + data.chapters.length + '\n' + data.chapters.map((c) => c.line + ':' + c.kind + ':' + (c.num || '') + ':' + c.title).join('\n');
   if (sig === renderedChaptersSig && data.hasDocument === renderedHasDoc) {
     highlightCurrent(false);
     return;
@@ -172,7 +174,13 @@ function renderList() {
   let shown = 0;
   groups.forEach((g) => {
     const volumeMatch = !!g.volume && !!query && g.volume.title.toLocaleLowerCase().includes(query);
-    const items = g.items.filter((item) => !query || volumeMatch || item.entry.title.toLocaleLowerCase().includes(query) || String(item.number).padStart(3, '0').includes(query));
+    const items = g.items.filter((item) => {
+      if (!query || volumeMatch) return true;
+      if (item.entry.title.toLocaleLowerCase().includes(query)) return true;
+      if (String(item.number).padStart(3, '0').includes(query)) return true;
+      const numStr = item.entry.num != null ? String(item.entry.num) : '';
+      return !!numStr && (numStr.includes(query) || numStr.padStart(3, '0').includes(query));
+    });
     if (!items.length && !(g.volume && (!query || volumeMatch))) return;
     if (g.volume) {
       const volEl = chapterRow(g.volume, null, currentLine);

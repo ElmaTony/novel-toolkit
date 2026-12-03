@@ -51,7 +51,7 @@ function buildMergedName(items) {
   }
 
   const complete = items.some((it) =>
-    /(\d+\s*完[）)])|（完）|\(完\)|完[）)]|全文完|大结局|完结|全一帖/.test(it.t.title));
+    /(\d+\s*完[）)])|（完）|\(完\)|【\s*完\s*】|完[）)]|[章节節回部集话話]\s*完\s*$|全文完|大结局|完结|全一帖/.test(it.t.title));
   const starts = items.map((it) => (it.cover ? it.cover.a : it.key[1])).filter((n) => Number.isInteger(n) && n > 0 && n < 1e8);
   const ends = items.map((it) => (it.key[4] || (it.cover ? it.cover.b : it.key[1]))).filter((n) => Number.isInteger(n) && n > 0 && n < 1e8);
   let tag;
@@ -63,21 +63,54 @@ function buildMergedName(items) {
     tag = '【1-' + items.length + '】';
   }
 
+  const STATUS_BRACKET_RE = /^(?:全文完|完结|连载中?|精校版?|未删减|全本|合集|补完|首发|原创)$/;
   let book = '';
   const brackets = title.match(/【([^】]{2,})】/g) || [];
   for (const b of brackets) {
-    const inner = b.slice(1, -1);
+    const inner = b.slice(1, -1).trim();
+    if (!inner || STATUS_BRACKET_RE.test(inner)) continue;
     if (inner.length > book.length) {
       book = inner; // 书名通常是标题里最长的【】内文
     }
   }
   if (!book) {
     book = title
+      .replace(/[（(]\s*第?\s*[0-9０-９]+\s*[-－—–~～]\s*[0-9０-９]+\s*[章节節回部集话話]?\s*完?\s*[）)]/g, '')
       .replace(/[（(]\s*\d+\s*-\s*\d+\s*完?\s*[）)]/g, '')
       .replace(/作者[:：_][^）)】]*/g, '')
       .replace(/\s+$/, '');
   }
   return sanitizeName(book + tag + '作者：' + author) + '.txt';
+}
+
+function assertNoSymlinkPath(target, stopAt) {
+  let cur = path.resolve(target);
+  const stop = stopAt ? path.resolve(stopAt) : null;
+  for (;;) {
+    try {
+      if (fs.lstatSync(cur).isSymbolicLink()) {
+        throw new Error('输出路径包含符号链接或目录联接: ' + cur);
+      }
+    } catch (e) {
+      if (e.code !== 'ENOENT') throw e;
+    }
+    if (stop && (process.platform === 'win32' ? cur.toLowerCase() === stop.toLowerCase() : cur === stop)) break;
+    const parent = path.dirname(cur);
+    if (parent === cur) break;
+    cur = parent;
+  }
+}
+
+function resolveSafeOutDir(outputRoot, title) {
+  const root = path.resolve(String(outputRoot || ''));
+  assertNoSymlinkPath(root, root);
+  const out = path.resolve(root, sanitizeName(title));
+  const rel = path.relative(root, out);
+  if (!rel || rel.startsWith('..' + path.sep) || rel === '..' || path.isAbsolute(rel)) {
+    throw new Error('输出路径超出输出根目录');
+  }
+  assertNoSymlinkPath(out, root);
+  return out;
 }
 
 function writeText(filePath, text) {
@@ -316,7 +349,7 @@ class Cool18Core {
       throw new Error(signal && signal.aborted ? '已取消' : '没有抓到任何帖子');
     }
 
-    const out = path.join(this.outputRoot, sanitizeName(items[0].t.title));
+    const out = resolveSafeOutDir(this.outputRoot, items[0].t.title);
     fs.mkdirSync(out, { recursive: true });
     const merged = [];
     const files = [];

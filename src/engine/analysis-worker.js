@@ -27,6 +27,7 @@ if (!isMainThread) {
       let result;
       if (kind === 'scan') result = require('./transforms').scanLines(lines, payload.options);
       else if (kind === 'chapters') result = require('./chapters').chapterEntries(lines, payload.pattern);
+      else if (kind === 'chapterGaps') result = require('./chapters').chapterGaps(lines, payload.pattern);
       else if (kind === 't2s') {
         const { convertLines } = require('./zh-convert');
         result = convertLines(lines, { mode: payload.mode || 'smart' });

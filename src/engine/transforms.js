@@ -13,7 +13,7 @@ const WORDISH_RE = /[\p{L}\p{N}_]/u;
 // 英文单词间空格、中英文之间的空格、章节标题的标记分隔空格不报（排版规范允许）
 const MID_SPACE_RE = /[\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF]([ \t]+)(?=[\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF])/g;
 const TRAIL_SPACE_RE = /[ \t]+$/;
-const CHAPTER_TOKEN_SRC = '(?:第\\s*[〇零一二三四五六七八九十百千万两廿卅卌0-9０-９]{1,9}\\s*[章节卷回部集话]|卷[〇零一二三四五六七八九十百千万两廿卅卌0-9０-９]{1,9}|序章|序言|楔子|引子|尾声|终章|后记|番外|終章|後記|尾聲)';
+const CHAPTER_TOKEN_SRC = '(?:第\\s*[〇零一二三四五六七八九十百千万萬两兩廿卅卌0-9０-９]{1,9}\\s*[章节節卷回部集话話]|卷[〇零一二三四五六七八九十百千万萬两兩廿卅卌0-9０-９]{1,9}|序章|序言|楔子|引子|尾声|终章|后记|番外|終章|後記|尾聲)';
 const CHAPTER_HEAD_PREFIX_RE = new RegExp('^\\s*(?:[\\[【（(]\\s*)?' + CHAPTER_TOKEN_SRC + '(?:\\s*[\\]】）)]?\\s*(?:[\\[【（(]\\s*)?' + CHAPTER_TOKEN_SRC + '(?:\\s*[\\]】）)])?)?');
 
 const isBlank = (text) => text.trim() === '';
@@ -173,7 +173,7 @@ function scanLines(lines, opts) {
 // smartParagraphs: 当源文件几乎每行都有缩进时，缩进不再是段落信号，
 // 改用“上一行是否以句末标点/收引号结束”和“本行是否以对话引号开头”判断段落起点，
 // 避免整本书被当成一段，或每行都被当成新段落。
-const SENTENCE_END_RE = /[。！？…”’」』】）)~～"—]\s*$/;
+const SENTENCE_END_RE = /[。！？!?…⋯”’」』】）)~～"—]\s*$/;
 const DIALOGUE_START_RE = /^\s*[“「『‘"]/;
 
 function mergeLines(lines, opts) {

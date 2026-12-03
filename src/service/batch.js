@@ -113,20 +113,27 @@ class BatchProcessor {
     const original = det.text;
     if (original.includes('\uFFFD') || original.includes('\u0000')) return { file, sourceEncoding, changed: false, skipped: true, needsReview: true, merged: 0, paragraphs: 0 };
     if (original === '') return { file, sourceEncoding, changed: false, merged: 0, paragraphs: 0, needsReview: false };
-    const lines = original.replace(/\r\n?/g, '\n').replace(/\n$/, '').split('\n');
 
-    const r = prepared ? prepared.result.merged : transforms.mergeLines(lines, {
-      indentStartsParagraph: o.indentStartsParagraph,
-      smartParagraphs: o.smartParagraphs,
-      keepBlankLines: o.keepBlankLines,
-      chapterPattern: o.chapterPattern,
-    });
-    const id = prepared ? prepared.result.indented : transforms.indentLines(transforms.dedentLines(r.lines).lines, {
-      indentString: o.indentString,
-      skipChapterTitles: o.skipChapterTitles,
-      chapterPattern: o.chapterPattern,
-      normalizeExisting: o.normalizeExisting,
-    });
+    let r;
+    let id;
+    if (prepared && prepared.result) {
+      r = prepared.result.merged;
+      id = prepared.result.indented;
+    } else {
+      const lines = original.replace(/\r\n?/g, '\n').replace(/\n$/, '').split('\n');
+      r = transforms.mergeLines(lines, {
+        indentStartsParagraph: o.indentStartsParagraph,
+        smartParagraphs: o.smartParagraphs,
+        keepBlankLines: o.keepBlankLines,
+        chapterPattern: o.chapterPattern,
+      });
+      id = transforms.indentLines(transforms.dedentLines(r.lines).lines, {
+        indentString: o.indentString,
+        skipChapterTitles: o.skipChapterTitles,
+        chapterPattern: o.chapterPattern,
+        normalizeExisting: o.normalizeExisting,
+      });
+    }
     const outText = id.lines.join(o.eol) + o.eol;
     const needsTranscode = sourceEncoding !== 'utf8' && sourceEncoding !== 'utf8bom';
     const changed = outText !== original || needsTranscode;
