@@ -41,10 +41,14 @@ function requestBuffer(urlStr, { proxy, timeoutMs, signal }, redirectsLeft = 5) 
     try {
       u = new URL(urlStr);
     } catch (e) {
-      return done(reject, new Error('无效的请求地址: ' + urlStr));
+      const err = new Error('无效的请求地址: ' + urlStr);
+      err.noRetry = true;
+      return done(reject, err);
     }
     if (u.protocol !== 'https:' && u.protocol !== 'http:') {
-      return done(reject, new Error('不支持的协议: ' + u.protocol));
+      const err = new Error('不支持的协议: ' + u.protocol);
+      err.noRetry = true;
+      return done(reject, err);
     }
     let proxyInfo;
     try {
@@ -97,7 +101,9 @@ function requestBuffer(urlStr, { proxy, timeoutMs, signal }, redirectsLeft = 5) 
         catch (e) { return done(reject, new Error('无效的重定向地址')); }
         const nextHost = new URL(nextUrl).hostname;
         if (!isPrivateOrLocalHost(cleanHost) && isPrivateOrLocalHost(nextHost)) {
-          return done(reject, new Error('拒绝重定向到本机、内网或链路本地地址: ' + nextUrl));
+          const err = new Error('拒绝重定向到本机、内网或链路本地地址: ' + nextUrl);
+          err.noRetry = true;
+          return done(reject, err);
         }
         if (totalTimer) { clearTimeout(totalTimer); totalTimer = null; }
         requestBuffer(nextUrl, { proxy, timeoutMs, signal }, redirectsLeft - 1).then(
@@ -108,7 +114,9 @@ function requestBuffer(urlStr, { proxy, timeoutMs, signal }, redirectsLeft = 5) 
       }
       if (res.statusCode < 200 || res.statusCode >= 300) {
         res.resume();
-        return done(reject, new Error('HTTP ' + res.statusCode));
+        const err = new Error('HTTP ' + res.statusCode);
+        if (res.statusCode === 404) err.noRetry = true;
+        return done(reject, err);
       }
       consumeResponseBuffer(res).then(
         (buf) => done(resolve, buf),
@@ -125,7 +133,7 @@ function requestBuffer(urlStr, { proxy, timeoutMs, signal }, redirectsLeft = 5) 
           host: proxyInfo.host,
           port: proxyInfo.port,
           method: 'GET',
-          path: urlStr,
+          path: u.origin + u.pathname + u.search,
           headers: reqHeaders,
           timeout: timeoutMs,
           signal,
@@ -197,7 +205,7 @@ async function fetchPage(url, opts = {}) {
       if (signal && signal.aborted) {
         throw new Error('已取消');
       }
-      if (e && e.isConfigError) {
+      if (e && (e.isConfigError || e.noRetry)) {
         throw e;
       }
       lastErr = e;

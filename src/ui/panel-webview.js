@@ -71,9 +71,10 @@ function updateDisabled() {
   const checkDisallowed = data.canCheck === false;
   $('checkBtn').disabled = !data.hasDocument || checkDisallowed;
   const issueCounts = { Ws: Math.max(0, data.wsCount) + Math.max(0, data.midCount || 0), Short: data.shortCount, Quote: data.quoteCount };
+  const ruleEnabled = { Ws: true, Short: data.shortEnabled !== false, Quote: data.quoteEnabled !== false };
   Object.keys(issueCounts).forEach((key) => {
     $('row' + key).querySelectorAll('[data-run]').forEach((el) => {
-      el.disabled = !data.hasDocument || checkDisallowed || (!data.silenced && data.wsCount >= 0 && issueCounts[key] === 0);
+      el.disabled = !data.hasDocument || checkDisallowed || !ruleEnabled[key] || (!data.silenced && data.wsCount >= 0 && issueCounts[key] === 0);
     });
   });
   document.querySelectorAll('[data-task-start]').forEach((el) => { el.disabled = scrape.busy || (el.hasAttribute('data-doc') && !data.hasDocument); });
@@ -83,15 +84,46 @@ function updateDisabled() {
 function renderIssues() {
   const available = data.hasDocument && data.canCheck !== false && data.wsCount >= 0;
   const counts = { Ws: Math.max(0, data.wsCount) + Math.max(0, data.midCount || 0), Short: data.shortCount, Quote: data.quoteCount };
+  const ruleEnabled = { Ws: true, Short: data.shortEnabled !== false, Quote: data.quoteEnabled !== false };
   const names = { Ws: '空白', Short: '标点短行', Quote: '引号配对' };
   Object.keys(counts).forEach((key) => {
+    const enabled = ruleEnabled[key];
     const count = counts[key] || 0;
     const row = $('row' + key);
-    const state = !available ? '' : data.silenced ? 'paused' : count > 0 ? 'warn' : 'ok';
+    let state = '';
+    let summary;
+    let text;
+    if (data.canCheck === false) {
+      summary = '已排除检查';
+      text = '—';
+    } else if (!enabled) {
+      summary = '已在设置中关闭';
+      text = '关';
+    } else if (!data.hasDocument) {
+      summary = '未检查';
+      text = '—';
+    } else if (data.silenced) {
+      state = available ? 'paused' : '';
+      summary = '已暂停';
+      text = '—';
+    } else if (data.failed) {
+      state = 'warn';
+      summary = '上次检查失败（点检查全文重试）';
+      text = '!';
+    } else if (data.pending) {
+      summary = '后台扫描中…';
+      text = '…';
+    } else if (!available) {
+      summary = data.autoEnabled === false ? '自动检查已关闭（点击检查）' : '未检查';
+      text = '—';
+    } else {
+      state = count > 0 ? 'warn' : 'ok';
+      summary = count > 0 ? count + ' 处' : '已通过';
+      text = String(count);
+    }
     row.className = 'check card' + (state ? ' ' + state : '');
-    const summary = data.canCheck === false ? '已排除检查' : !available ? '未检查' : data.silenced ? '已暂停' : count > 0 ? count + ' 处' : '已通过';
     row.title = names[key] + '：' + summary;
-    $('count' + key).textContent = !available || data.silenced ? '—' : String(count);
+    $('count' + key).textContent = text;
   });
   const paused = data.hasDocument && data.canCheck !== false && data.silenced;
   $('silenceNote').hidden = !paused;
@@ -142,7 +174,7 @@ function renderList() {
   const chapterCount = data.chapters.filter((entry) => entry.kind !== 'volume').length;
   const volumeCount = data.chapters.length - chapterCount;
   $('chCount').textContent = data.chapters.length ? chapterCount + ' 章' + (volumeCount ? ' · ' + volumeCount + ' 卷' : '') : '';
-  const sig = query + '\n' + data.chapters.length + '\n' + data.chapters.map((c) => c.line + ':' + c.kind + ':' + (c.num || '') + ':' + c.title).join('\n');
+  const sig = query + '\n' + data.chapters.length + '\n' + data.chapters.map((c) => c.line + ':' + c.kind + ':' + (c.num != null ? c.num : '') + ':' + c.title).join('\n');
   if (sig === renderedChaptersSig && data.hasDocument === renderedHasDoc) {
     highlightCurrent(false);
     return;
@@ -301,7 +333,7 @@ function renderScrape(state) {
 }
 
 function renderTask() {
-  const failed = !scrape.busy && /失败|错误|失效|出错|未识别/.test(scrape.taskText);
+  const failed = !scrape.busy && /失败|错误|失效|出错|未识别|没有识别到|拒绝/.test(scrape.taskText);
   $('taskDot').className = 'dot' + (scrape.busy ? ' busy' : failed ? ' error' : '');
   $('taskText').title = scrape.taskText || '';
   $('taskText').textContent = scrape.taskText || (scrape.busy ? '任务进行中…' : '就绪');
@@ -387,7 +419,15 @@ document.body.addEventListener('click', (event) => {
     applyTheme(true);
     savePreferences();
   } else if (el.dataset.action === 'locate') {
-    const row = document.querySelector('.ch.current');
+    let row = document.querySelector('.ch.current');
+    if (!row && $('search').value.trim()) {
+      $('search').value = '';
+      preferences.search = '';
+      savePreferences();
+      renderList();
+      highlightCurrent(false);
+      row = document.querySelector('.ch.current');
+    }
     if (row) scrollRowIntoList(row, true);
   }
 });

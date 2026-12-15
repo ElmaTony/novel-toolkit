@@ -43,6 +43,7 @@ function activate(context) {
       if (!event.affectsConfiguration('novelToolkit')) return;
       checker.reset();
       for (const doc of vscode.workspace.textDocuments) checker.checkDocument(doc, true);
+      checker.refreshStatusBar();
       panel.chapterCache = new WeakMap();
       panel.scheduleUpdate();
       panel.postScrapeState();

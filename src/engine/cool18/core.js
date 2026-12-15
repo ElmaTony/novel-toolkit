@@ -37,10 +37,15 @@ function buildMergedName(items) {
   const title = String(first.title || '');
 
   let author = '';
-  const am = title.match(/作者[:：_\s]*([^\s（(【）)】]+)/);
-  if (am) {
-    author = am[1];
-  } else {
+  for (const it of items) {
+    const tStr = String((it && it.t && it.t.title) || '');
+    const am = tStr.match(/作者[:：_\s]*([^\s（(【）)】]+)/);
+    if (am) {
+      author = am[1];
+      break;
+    }
+  }
+  if (!author) {
     const tm = title.match(/(?:完[）)]|[）)]|\d完)\s*([^\s（(【）)】]{2,12})\s*$/);
     if (tm) {
       author = tm[1];
@@ -58,7 +63,11 @@ function buildMergedName(items) {
   if (complete) {
     tag = '【完】';
   } else if (starts.length && ends.length) {
-    tag = '【' + Math.min(...starts) + '-' + Math.max(...ends) + '】';
+    let minStart = starts[0];
+    for (let i = 1; i < starts.length; i++) if (starts[i] < minStart) minStart = starts[i];
+    let maxEnd = ends[0];
+    for (let i = 1; i < ends.length; i++) if (ends[i] > maxEnd) maxEnd = ends[i];
+    tag = '【' + minStart + '-' + maxEnd + '】';
   } else {
     tag = '【1-' + items.length + '】';
   }
@@ -114,6 +123,7 @@ function resolveSafeOutDir(outputRoot, title) {
 }
 
 function writeText(filePath, text) {
+  assertNoSymlinkPath(filePath, path.dirname(filePath));
   if (fs.existsSync(filePath)) {
     return false; // 绝不覆盖
   }
@@ -209,8 +219,9 @@ class Cool18Core {
           });
         } catch (e) {
           if ((signal && signal.aborted) || /已取消/.test(e.message)) { this.log('[停止] 保存已抓内容'); break; }
+          if (e && e.isConfigError) throw e;
           const retry = (item.retry || 0) + 1;
-          if (retry <= 2) {
+          if (!e.noRetry && retry <= 2) {
             // 单页 fetch 内部已重试过；失败重排队再试两轮，缓解瞬时抽风造成的缺章
             this.log('[重试排队 ' + retry + '/2] ' + url + ': ' + e.message);
             if (tm) { seen.delete(tm[1]); }
@@ -266,10 +277,10 @@ class Cool18Core {
             continue;
           }
         }
-        // 无编号帖: 继承父帖卷号与位置 + 按槽宽递减细分的分数键, 插在父帖之后且多层嵌套也不会溢出到下一章
-        let sortChap = numbered ? chapStart : 1e9;
+        // 无编号帖: 仅带卷号不带章号（如 第一卷 楔子）排在对应卷首(0)；否则继承父帖卷号与位置
+        let sortChap = numbered ? chapStart : (vol > 0 && vol < 1e8 && chapStart === 0 ? 0 : 1e9);
         let itemVol = vol;
-        if (!numbered && item.base !== null && item.base !== undefined) {
+        if (!numbered && sortChap === 1e9 && item.base !== null && item.base !== undefined) {
           sortChap = item.base + (item.offset || 0);
           itemVol = item.vol >= 0 && item.vol < 1e8 ? item.vol : 0;
         }
@@ -329,6 +340,7 @@ class Cool18Core {
           });
         } catch (e) {
           if ((signal && signal.aborted) || /已取消/.test(e.message)) { this.log('[停止] 保存已抓内容'); break; }
+          if (e && e.isConfigError) throw e;
           failed.push({ url, error: e.message });
           this.log('[' + (i + 1) + '/' + total + '] 失败跳过: tid=' + url.split('tid=').pop() + ' (' + e.message + ')');
           continue;

@@ -18,10 +18,10 @@ const NUM_CHARS = '〇零一二三四五六七八九十百千万萬两兩廿卅�
 const TITLE_TAIL = '(?:[ \\t\\u3000]+[^。；\\n]{0,40}|[^。；\\n\\s]{0,6}(?![^。；\\s\\]】）)]))?';
 const VOL_PREFIX_OPT = '(?:(?:[\\[【（(]\\s*)?(?:第\\s*[' + NUM_CHARS + ']{1,9}\\s*卷(?![章节節话話回集部])|卷[' + NUM_CHARS + ']{1,9})(?:\\s*[\\]】）)]\\s*|\\s*))?';
 const DEFAULT_CHAPTER_PATTERN = '^\\s*' + VOL_PREFIX_OPT + '(?:[\\[【（(]\\s*)?(?:'
-  + '第\\s*[' + NUM_CHARS + ']{1,9}\\s*[章节節卷回部集话話]' + TITLE_TAIL
-  + '|卷[' + NUM_CHARS + ']{1,9}' + TITLE_TAIL
-  + '|(?:序章|序言|楔子|引子|尾声|终章|后记|番外|終章|後記|尾聲)[^。；\\n]{0,20}'
-  + '|(?:Chapter|CHAPTER|chapter)\\s*\\d+\\s*[^。；\\n]{0,40}'
+  + '第\\s*[' + NUM_CHARS + ']{1,9}\\s*[章节節卷回部集话話](?:\\s*[\\]】）)])?' + TITLE_TAIL
+  + '|卷[' + NUM_CHARS + ']{1,9}(?:\\s*[\\]】）)])?' + TITLE_TAIL
+  + '|(?:序章|序言|楔子|引子|尾声|终章|后记|番外|終章|後記|尾聲)(?:\\s*[\\]】）)])?[^。；\\n]{0,20}'
+  + '|(?:Chapter|CHAPTER|chapter)\\s*\\d+(?:\\s*[\\]】）)])?\\s*[^。；\\n]{0,40}'
   + ')\\s*(?:[\\]】）)]\\s*)?$';
 
 // 中等长度章节候选: 严格正则漏掉时，用“章节标记 + 上下文”兜底。
@@ -43,7 +43,7 @@ const isBlank = (s) => String(s || '').trim() === '';
 function looseChapterTail(line) {
   const m = String(line || '').match(LOOSE_HEAD_RE);
   if (!m) { return null; }
-  let tail = m[2].trim().replace(/\s*(?:[\]】）)]\s*)?$/, '').trim();
+  let tail = m[2].trim().replace(/^\s*[\]】）)]\s*/, '').replace(/\s*(?:[\]】）)]\s*)?$/, '').trim();
   if (!tail) { return { tail: '' }; }
   if (tail.length > 36) { return null; }
   if (/[。；]/.test(tail)) { return null; }
@@ -107,7 +107,7 @@ function chapterLines(lines, pattern) {
 
 // 卷-章两级结构: 独立卷行（第一卷/卷二/【第一卷】/第 1 卷）标记 kind='volume', 同行卷+章（第一卷 第一章）标记 kind='chapter'
 const LEADING_VOLUME_RE = /^\s*(?:[\[【（(]\s*)?(?:第\s*([〇零一二三四五六七八九十百千万萬两兩廿卅卌0-9０-９]{1,9})\s*卷(?![章节節话話回集部])|卷([〇零一二三四五六七八九十百千万萬两兩廿卅卌0-9０-９]{1,9}))/;
-const AFTER_VOL_CHAP_START_RE = /^\s*(?:[\]】）)]\s*)?(?:[\[【（(]\s*)?(?:第\s*[〇零一二三四五六七八九十百千万萬两兩廿卅卌0-9０-９]{1,9}\s*[章节節回部集话話]|序章|序言|楔子|引子|尾声|终章|后记|番外|終章|後記|尾聲|(?:Chapter|CHAPTER|chapter)\s*\d+)/;
+const AFTER_VOL_CHAP_START_RE = /^\s*(?:[\]】）)]\s*)?(?:\s*[\[【（(][^\]】）)\n]{1,6}[\]】）)]\s*)?(?:[\[【（(]\s*)?(?:第\s*[〇零一二三四五六七八九十百千万萬两兩廿卅卌0-9０-９]{1,9}\s*[章节節回部集话話]|序章|序言|楔子|引子|尾声|终章|后记|番外|終章|後記|尾聲|(?:Chapter|CHAPTER|chapter)\s*\d+)/;
 
 function parseVolumeToken(raw) {
   if (!raw) return null;
@@ -280,7 +280,10 @@ const EN_ANY_NUM_RE = /\bchapter\s*([0-9０-９]+)/i;
 
 function parseChapterNumToken(token) {
   const raw = String(token || '').replace(/[０-９]/g, (c) => FW_DIG_MAP[c]);
-  if (/^\d+$/.test(raw)) { return Number(raw); }
+  if (/^\d+$/.test(raw)) {
+    const n = Number(raw);
+    return n > 0 ? n : null;
+  }
   const n = cnNumeral(raw);
   return n > 0 ? n : null;
 }
@@ -374,8 +377,12 @@ function chapterGaps(lines, pattern) {
     let min = 0;
     let max = 0;
     if (numbers.length) {
-      min = Math.min(...numbers);
-      max = Math.max(...numbers);
+      min = numbers[0];
+      max = numbers[0];
+      for (let k = 1; k < numbers.length; k++) {
+        if (numbers[k] < min) min = numbers[k];
+        if (numbers[k] > max) max = numbers[k];
+      }
       const firstList = byNumber.get(min) || [];
       const firstEntry = firstList[0];
       const lastList = byNumber.get(max) || [];

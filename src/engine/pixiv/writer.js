@@ -135,6 +135,11 @@ class Writer {
     const n = Math.max(1, Math.min(999999, Math.floor(Number(order)) || 1));
     return path.join(this.seriesDir(name, uid, title, sid), String(n).padStart(3, '0') + ' ' + sanitizeName(chapter || '第' + n + '章') + '.txt');
   }
+  chapterPathInDir(dir, order, chapter) {
+    const safeDir = this.ensureDir(this.safePath(dir));
+    const n = Math.max(1, Math.min(999999, Math.floor(Number(order)) || 1));
+    return path.join(safeDir, String(n).padStart(3, '0') + ' ' + sanitizeName(chapter || '第' + n + '章') + '.txt');
+  }
   writeUrlNote(dir, url, label) {
     if (this.saveUrlNote && url) this.saveText(path.join(dir, sanitizeName(label, 60) + '（链接）.txt'), url + '\n');
   }

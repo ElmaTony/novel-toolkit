@@ -117,7 +117,7 @@ class Checker {
       if (!this.scanJobs.has(doc)) {
         const keepPending = this.timers.has(key) && !this.disposed && !doc.isClosed && !this.silenced.has(key) && isStillEligible();
         if (!keepPending) this.pendingUris.delete(key);
-        if (!this.disposed && !doc.isClosed && this.scanEpoch === epoch && !this.silenced.has(key)) {
+        if (!this.disposed && !doc.isClosed && this.scanEpoch === epoch && !this.silenced.has(key) && doc.version === version && isStillEligible() && !keepPending) {
           this.failedUris.add(key);
         }
         this.notify();
@@ -274,8 +274,13 @@ class Checker {
     }
     this.pendingUris.delete(key);
     this.failedUris.delete(key);
-    this.silenced.add(key);
+    this.scannedUris.delete(key);
     this.diags.delete(doc.uri);
+    if (this.cfg().get('enabled', true)) {
+      this.silenced.add(key);
+    } else {
+      this.silenced.delete(key);
+    }
     this.notify();
   }
 
@@ -352,7 +357,6 @@ class Checker {
     this.diags.delete(oldUri);
     if (snapshot.silenced) this.silenced.add(newKey);
     if (snapshot.scanned) this.scannedUris.add(newKey);
-    if (snapshot.pending) this.pendingUris.add(newKey);
     if (snapshot.failed) this.failedUris.add(newKey);
     if (snapshot.diags && snapshot.diags.length) {
       this.diags.set(newUri, snapshot.diags);
@@ -371,13 +375,12 @@ class Checker {
     }
     const wasSilenced = this.silenced.delete(oldKey);
     const wasScanned = this.scannedUris.delete(oldKey);
-    const wasPending = this.pendingUris.delete(oldKey);
+    this.pendingUris.delete(oldKey);
     const wasFailed = this.failedUris.delete(oldKey);
     const list = this.diags.get(oldUri);
     this.diags.delete(oldUri);
     if (wasSilenced) this.silenced.add(newKey);
     if (wasScanned) this.scannedUris.add(newKey);
-    if (wasPending) this.pendingUris.add(newKey);
     if (wasFailed) this.failedUris.add(newKey);
     if (list && list.length) {
       this.diags.set(newUri, list);

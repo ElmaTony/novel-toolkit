@@ -360,6 +360,8 @@ class ScrapeManager {
           if (!r) continue;
           if (r.type === 'novel' && !r.skipped && r.file) {
             savedDirs.add(path.dirname(r.file));
+          } else if (r.type === 'user' && r.saved > 0 && r.dir) {
+            savedDirs.add(r.dir);
           } else if (r.type === 'series' && r.saved > 0) {
             if (r.mergedFile) {
               savedDirs.add(path.dirname(r.mergedFile));
@@ -486,11 +488,16 @@ class ScrapeManager {
           const checked = await core.checkUpdates(ctx);
           updates.push(...(Array.isArray(checked) ? checked : checked.updates));
           failures.push(...(checked.failures || []));
-          if (updates.length === 1 && core.writer && typeof core.writer.safePath === 'function') {
-            const singleEntry = core.writer.manifest.series[updates[0].id];
-            if (singleEntry && singleEntry.dir) {
-              try { updatedSeriesDir = core.writer.safePath(singleEntry.dir); } catch (_) { /* ignore */ }
+          if (updates.length) {
+            const changedDirs = new Set();
+            for (const u of updates) {
+              if (!u || !(Number(u.saved) > 0)) continue;
+              const entry = core.writer && core.writer.manifest && core.writer.manifest.series && core.writer.manifest.series[u.id];
+              if (entry && entry.dir && typeof core.writer.safePath === 'function') {
+                try { changedDirs.add(core.writer.safePath(entry.dir)); } catch (_) { /* ignore */ }
+              }
             }
+            if (changedDirs.size === 1) updatedSeriesDir = [...changedDirs][0];
           }
         } catch (e) {
           if (e instanceof PixivError && e.kind === 'auth') authError = true;
@@ -537,17 +544,24 @@ class ScrapeManager {
     let novelCount = 0;
     try {
       const file = path.join(this.pixivOutputRoot(), 'pixiv-manifest.json');
-      const stat = fs.existsSync(file) ? fs.statSync(file) : null;
+      const lst = (() => {
+        try { return fs.lstatSync(file); }
+        catch (e) { if (e && e.code === 'ENOENT') return null; throw e; }
+      })();
+      if (lst && lst.isSymbolicLink()) throw new Error('拒绝读取符号链接 manifest');
+      const stat = lst;
       const key = file + ':' + (stat ? stat.mtimeMs + ':' + stat.ctimeMs + ':' + stat.size : 'missing');
       if (!this.snapshotCache || this.snapshotCache.key !== key) {
         const manifest = stat ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
-        series = Object.entries(manifest.series || {}).map(([id, e]) => {
-          const savedLen = Array.isArray(e.files) ? e.files.length : 0;
-          const totalLen = e.count || savedLen;
-          const count = (savedLen > 0 && totalLen > savedLen) ? (savedLen + '/' + totalLen) : totalLen;
-          return { id, title: e.title || id, author: e.author || '', count };
-        });
-        novelCount = Object.keys(manifest.novels || {}).length;
+        series = Object.entries((manifest && manifest.series) || {})
+          .filter(([, e]) => e && typeof e === 'object' && !Array.isArray(e))
+          .map(([id, e]) => {
+            const savedLen = Array.isArray(e.files) ? e.files.length : 0;
+            const totalLen = e.count || savedLen;
+            const count = (savedLen > 0 && totalLen > savedLen) ? (savedLen + '/' + totalLen) : totalLen;
+            return { id, title: e.title || id, author: e.author || '', count };
+          });
+        novelCount = Object.keys((manifest && manifest.novels) || {}).length;
         this.snapshotCache = { key, series, novelCount };
       } else ({ series, novelCount } = this.snapshotCache);
     } catch (e) { this.log('读取 manifest 失败: ' + e.message); }

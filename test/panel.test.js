@@ -72,7 +72,12 @@ ok('HTML 注入脚本与 panel-script 模块一致', !!m && m[1].trim() === webv
     createElement(t) { return makeEl(t); },
     createDocumentFragment() { return makeEl('frag'); },
     querySelectorAll() { return []; },
-    querySelector() { return null; },
+    querySelector(sel) {
+      if (sel === '.ch.current') {
+        return elements.chapters && elements.chapters.children.find((ch) => String(ch.className || '').split(/\s+/).includes('current')) || null;
+      }
+      return null;
+    },
   };
   const wsArrowBtn = makeEl('wsArrow');
   elements.rowWs = makeEl('rowWs');
@@ -163,6 +168,27 @@ ok('HTML 注入脚本与 panel-script 模块一致', !!m && m[1].trim() === webv
     ok('目录: 搜索阿拉伯数字可匹配汉字章节真实章号', elements.chapters.children.length === 1 && elements.chapters.children[0].dataset.line === 5);
     listeners.message({ data: { type: 'update', canCheck: false, hasDocument: true } });
     ok('检查: 语言排除时禁用检查按钮与跳转箭头', elements.checkBtn.disabled === true && wsArrowBtn.disabled === true && elements.rowWs.title.includes('已排除检查'));
+    // v0.20.5 面板状态卡、前置校验提示点与过滤态定位当前章
+    const shortArrowBtn = makeEl('shortArrow');
+    elements.rowShort._runBtns = [shortArrowBtn];
+    listeners.message({ data: { type: 'update', canCheck: true, hasDocument: true, wsCount: -1, midCount: -1, shortCount: -1, quoteCount: -1, shortEnabled: false, quoteEnabled: true, pending: true, failed: false, autoEnabled: false } });
+    ok('检查: 分项关闭显示关且禁用跳转箭头', elements.countShort.textContent === '关' && shortArrowBtn.disabled === true);
+    ok('检查: 后台扫描中显示省略号', elements.countWs.textContent === '…' && elements.rowWs.title.includes('后台扫描中'));
+    listeners.message({ data: { type: 'update', pending: false, failed: true, shortEnabled: true } });
+    ok('检查: 检查失败显示朱色感叹号', elements.countWs.textContent === '!' && elements.rowWs.className.includes('warn'));
+    listeners.message({ data: { type: 'task', running: false, text: '没有识别到 Pixiv 小说/系列/作者链接或 ID' } });
+    ok('校验失败: 未识别提示状态点也标红', elements.taskDot.className === 'dot error');
+    listeners.message({ data: { type: 'update', fileName: 'd.txt', chapters: [
+      { line: 1, title: '第一章 开端', kind: 'chapter', num: 1 },
+      { line: 20, title: '第二章 转折', kind: 'chapter', num: 2 },
+    ], hasDocument: true, canCheck: true, failed: false, wsCount: 0, midCount: 0, shortCount: 0, quoteCount: 0 } });
+    listeners.message({ data: { type: 'cursor', line: 2 } });
+    elements.search.value = '第二章';
+    elements.search.listeners.input();
+    elements.chapters.children.forEach((ch, idx) => { ch.offsetTop = idx * 120; });
+    elements.chapters.scrollTop = 0;
+    click({ action: 'locate' });
+    ok('目录: 搜索过滤态点定位当前章自动清空搜索并保留当前高亮', elements.search.value === '' && elements.chapters.children.some((ch) => ch.dataset && ch.dataset.line === 1 && ch.className.includes('current')));
   } catch (e) {
     ok('冒烟: 脚本执行异常 ' + (e && e.message), false);
   }

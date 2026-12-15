@@ -90,7 +90,10 @@ function registerFileCommands({ reg, panel, checker }) {
     }
     const newDoc = await vscode.workspace.openTextDocument(newUri);
     const shown = await vscode.window.showTextDocument(newDoc, { viewColumn, preserveFocus: true });
-    if (oldUriStr && vscode.window && vscode.window.tabGroups && Array.isArray(vscode.window.tabGroups.all)) {
+    const newUriStr = (newDoc && newDoc.uri && typeof newDoc.uri.toString === 'function')
+      ? newDoc.uri.toString()
+      : (typeof newUri.toString === 'function' ? newUri.toString() : '');
+    if (oldUriStr && oldUriStr !== newUriStr && vscode.window && vscode.window.tabGroups && Array.isArray(vscode.window.tabGroups.all)) {
       try {
         for (const group of vscode.window.tabGroups.all) {
           for (const tab of group.tabs || []) {

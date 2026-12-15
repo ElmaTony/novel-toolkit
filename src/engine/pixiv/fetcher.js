@@ -32,7 +32,7 @@ function extractCookie(input) {
   const s = String(input || '').replace(/[\r\n\x00-\x1f]+/g, ' ').trim();
   if (!s) return '';
   if (!s.includes('=') && /^[\w%\-+.~]+$/.test(s)) return 'PHPSESSID=' + s;
-  const m = s.match(/PHPSESSID=([^;\s]+)/i);
+  const m = s.match(/(?:^|[;\s])PHPSESSID=([^;\s]+)/i);
   if (m) return 'PHPSESSID=' + m[1];
   return s;
 }
@@ -55,7 +55,7 @@ function classify(status, json) {
 class Fetcher {
   constructor(opts = {}) {
     this.cookie = extractCookie(opts.cookie);
-    this.proxy = opts.proxy || '';
+    this.proxy = String(opts.proxy || '').trim();
     const rawInterval = Number(opts.intervalMs);
     this.intervalMs = Number.isFinite(rawInterval) ? Math.max(200, rawInterval) : 1200;
     const rawRetries = opts.maxRetries === undefined ? 3 : Number(opts.maxRetries);
@@ -143,7 +143,8 @@ class Fetcher {
         this.log(`网络错误(${netErr ? netErr.message : 'HTTP ' + res.status})，${waitMs / 1000}s 后重试: ${url}`);
         // 仅连接/隧道错误才翻转通道；收到 HTTP 5xx 说明当前通道连通正常，避免误切到不通的直连白等超时
         if (netErr) this._flipChannel();
-        await sleep(waitMs, this.signal);
+        try { await sleep(waitMs, this.signal); }
+        catch (_) { throw new PixivError('network', '已取消', { url }); }
         continue;
       }
       if (res.status === 429 || res.status === 412) {
@@ -152,7 +153,8 @@ class Fetcher {
         }
         const waitMs = [15000, 60000, 300000][Math.min(attempt, 2)];
         this.log(`限速(HTTP ${res.status})，等待 ${waitMs / 1000}s 后重试`);
-        await sleep(waitMs, this.signal);
+        try { await sleep(waitMs, this.signal); }
+        catch (_) { throw new PixivError('network', '已取消', { url }); }
         continue;
       }
 
@@ -231,6 +233,9 @@ class Fetcher {
         p = parseProxy(this.proxy);
       } catch (e) {
         return done(reject, e);
+      }
+      if (!p) {
+        return this._direct(urlStr).then((v) => done(resolve, v), (e) => done(reject, e));
       }
       const cleanHost = u.hostname.replace(/^\[|\]$/g, '');
       const targetHostPort = formatHostPort(cleanHost, Number(u.port) || 443);

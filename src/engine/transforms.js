@@ -11,9 +11,9 @@ const WORDISH_RE = /[\p{L}\p{N}_]/u;
 //   汉字之间夹半角空格（"他 说"）→ 几乎必为复制/排版残留
 //   行尾空格/制表符 → 隐藏脏数据
 // 英文单词间空格、中英文之间的空格、章节标题的标记分隔空格不报（排版规范允许）
-const MID_SPACE_RE = /[\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF]([ \t]+)(?=[\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF])/g;
-const TRAIL_SPACE_RE = /[ \t]+$/;
-const CHAPTER_TOKEN_SRC = '(?:第\\s*[〇零一二三四五六七八九十百千万萬两兩廿卅卌0-9０-９]{1,9}\\s*[章节節卷回部集话話]|卷[〇零一二三四五六七八九十百千万萬两兩廿卅卌0-9０-９]{1,9}|序章|序言|楔子|引子|尾声|终章|后记|番外|終章|後記|尾聲)';
+const MID_SPACE_RE = /[\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF]([ \t\u00a0]+)(?=[\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF])/g;
+const TRAIL_SPACE_RE = /[ \t\u00a0\u3000\u2003]+$/;
+const CHAPTER_TOKEN_SRC = '(?:第\\s*[〇零一二三四五六七八九十百千万萬两兩廿卅卌0-9０-９]{1,9}\\s*[章节節卷回部集话話]|卷[〇零一二三四五六七八九十百千万萬两兩廿卅卌0-9０-９]{1,9}|(?:序章|序言|楔子|引子|尾声|终章|后记|番外|終章|後記|尾聲)(?:\\s*(?:[〇零一二三四五六七八九十百千万萬两兩廿卅卌0-9０-９]{1,4}|[上中下前后後]))?)';
 const CHAPTER_HEAD_PREFIX_RE = new RegExp('^\\s*(?:[\\[【（(]\\s*)?' + CHAPTER_TOKEN_SRC + '(?:\\s*[\\]】）)]?\\s*(?:[\\[【（(]\\s*)?' + CHAPTER_TOKEN_SRC + '(?:\\s*[\\]】）)])?)?');
 
 const isBlank = (text) => text.trim() === '';
@@ -77,6 +77,7 @@ const QUOTE_PAIRS = [
   ['‘', '’'],
 ];
 const EN_APOSTROPHE_RE = /([A-Za-z])’(?=[A-Za-z])/g;
+const POSSESSIVE_END_NEXT_RE = /^[\s,.;:!?，。！？；：、）)\]】”」』]/;
 
 function quoteIssues(line) {
   const cleaned = String(line || '').replace(EN_APOSTROPHE_RE, '$1\'');
@@ -84,12 +85,20 @@ function quoteIssues(line) {
   for (const [open, close] of QUOTE_PAIRS) {
     let unmatchedOpen = 0;
     let unmatchedClose = 0;
-    for (const ch of cleaned) {
+    for (let idx = 0; idx < cleaned.length; idx++) {
+      const ch = cleaned[idx];
       if (ch === open) {
         unmatchedOpen++;
       } else if (ch === close) {
-        if (unmatchedOpen > 0) unmatchedOpen--;
-        else unmatchedClose++;
+        if (unmatchedOpen > 0) {
+          unmatchedOpen--;
+        } else if (open === '‘' && idx >= 2 && /[A-Za-z]/.test(cleaned[idx - 2]) && (cleaned[idx - 1] === 's' || cleaned[idx - 1] === 'S')) {
+          const next = cleaned[idx + 1] || '';
+          if (!next || POSSESSIVE_END_NEXT_RE.test(next)) continue;
+          unmatchedClose++;
+        } else {
+          unmatchedClose++;
+        }
       }
     }
     if (unmatchedClose > 0) {
@@ -173,7 +182,7 @@ function scanLines(lines, opts) {
 // smartParagraphs: 当源文件几乎每行都有缩进时，缩进不再是段落信号，
 // 改用“上一行是否以句末标点/收引号结束”和“本行是否以对话引号开头”判断段落起点，
 // 避免整本书被当成一段，或每行都被当成新段落。
-const SENTENCE_END_RE = /[。！？!?…⋯”’」』】）)~～"—]\s*$/;
+const SENTENCE_END_RE = /[。！？!?…⋯”’」』】）)~～"—：:]\s*$/;
 const DIALOGUE_START_RE = /^\s*[“「『‘"]/;
 
 function mergeLines(lines, opts) {
@@ -306,6 +315,10 @@ function indentLines(lines, opts) {
       // 已有缩进但不是配置的缩进（如 4 空格 / 单全角空格）→ 统一成 indentString
       normalized++;
       return o.indentString + text.slice(m[0].length);
+    }
+    if (!o.indentString) {
+      skipped++;
+      return text;
     }
     added++;
     return o.indentString + text;

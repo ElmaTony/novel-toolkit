@@ -48,7 +48,7 @@ const SEGMENTER = typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'func
 
 // ── 简繁共用分化字集合 ──
 const AMBIGUOUS_SET = new Set(['著', '乾', '瞭', '祇', '徵', '於', '藉', '覆', '沈', '麽', '甦', '昇', '麴']);
-const RAW_AMBIGUOUS_SET = new Set([...AMBIGUOUS_SET, '\uF972', '\uFA5F', '\uFA77', '徴']);
+const RAW_AMBIGUOUS_SET = new Set([...AMBIGUOUS_SET, '\uF972', '\uFA5F', '\uFAB7', '徴']);
 const AMBIGUOUS_TRIGGER_RE = /[著乾瞭祇徵徴於藉覆沈麽甦昇麴鍊錬畫畵哩]|甚[麼麽]|彷彿|傢俱/;
 
 // ── 全文/单行繁简基调感知 ──
@@ -154,7 +154,7 @@ const GAN_FOUR_WORDS = new Set(['外强中乾', '乳臭未乾', '口乾舌燥', 
 const GAN_VERB_PREV = new Set([...'喝吃吸擦拭抹拧晒晾烤烘吹沥抽榨哭流烧煮熬风阴冻']);
 const GAN_VERB_NEXT = new Set([...'了掉净透完光干着过，。！？；：、”’」） 眼泪水汗酒茶血衣服头发身体']);
 const GAN_STATE_PREV2 = new Set(['还没', '已经', '尚未', '不曾', '快要']);
-const GAN_STATE_PREV1 = new Set([...'没未不半全变发口舌唇嗓']);
+const GAN_STATE_PREV1 = new Set([...'没未不半全变发口舌唇嗓服衣泪汗血水墨漆泥土地路鞋袜被巾布纸皮脸手喉咙井河池塘泉']);
 const GAN_STATE_NEXT = new Set([...'了透呢吗吧啊，。！？；：、”’」） ']);
 
 // ⑨ 於
@@ -246,9 +246,8 @@ function decideAmbiguous(ch, i, s1, raw, tone, tokenAt) {
     case '覆': {
       if (tone.isPureSimplified) return '覆';
       if (
-        (i + 2 <= n && i >= 2 && s1.slice(i - 2, i + 2) === '反反覆覆') ||
-        (i >= 3 && s1.slice(i - 3, i + 1) === '反反覆覆') ||
-        (i >= 1 && i + 3 <= n && s1.slice(i - 1, i + 3) === '反反覆覆')
+        (i >= 2 && i + 2 <= n && s1.slice(i - 2, i + 2) === '反反覆覆') ||
+        (i >= 3 && s1.slice(i - 3, i + 1) === '反反覆覆')
       ) {
         return '复';
       }

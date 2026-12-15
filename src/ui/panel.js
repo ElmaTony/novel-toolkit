@@ -7,7 +7,7 @@ const { parseEntries: parseCool18Entries } = require('../engine/cool18/parse');
 const { parseInput: parsePixivInput } = require('../engine/pixiv/parseInput');
 const { RUNNABLE, HOST_COMMANDS } = require('./messages');
 const { AnalysisWorker, isLargeDocument } = require('../engine/analysis-worker');
-const { isDocEditor } = require('../core/doc');
+const { isDocEditor, leadingWhitespaceLength } = require('../core/doc');
 
 // RUNNABLE / HOST_COMMANDS 集中定义在 ./messages
 
@@ -70,6 +70,14 @@ class PanelManager {
     this.panel.webview.html = buildPanelHtml();
     this.panel.onDidDispose(() => {
       this.panel = null;
+      if (this.updateTimer) {
+        clearTimeout(this.updateTimer);
+        this.updateTimer = null;
+      }
+      if (this.cursorTimer) {
+        clearTimeout(this.cursorTimer);
+        this.cursorTimer = null;
+      }
     }, null, this.context.subscriptions);
     this.panel.webview.onDidReceiveMessage((msg) => {
       Promise.resolve(this.handle(msg)).catch((error) => {
@@ -303,7 +311,7 @@ class PanelManager {
       if (!shown || !shown.document || shown.document.isClosed || line < 0 || line >= shown.document.lineCount) {
         return;
       }
-      const col = shown.document.lineAt(line).firstNonWhitespaceCharacterIndex || 0;
+      const col = leadingWhitespaceLength(shown.document.lineAt(line));
       const pos = new vscode.Position(line, col);
       shown.revealRange(new vscode.Range(pos, pos), vscode.TextEditorRevealType.InCenterIfOutsideViewport);
       shown.selection = new vscode.Selection(pos, pos);
@@ -371,6 +379,19 @@ class PanelManager {
     let shortCount = -1;
     let quoteCount = -1;
     let silencedFlag = false;
+    let pendingFlag = false;
+    let failedFlag = false;
+    let shortEnabled = true;
+    let quoteEnabled = true;
+    try {
+      if (vscode.workspace && typeof vscode.workspace.getConfiguration === 'function') {
+        const cCfg = vscode.workspace.getConfiguration('novelToolkit');
+        if (cCfg && typeof cCfg.get === 'function') {
+          shortEnabled = cCfg.get('shortLineCheck', true) !== false;
+          quoteEnabled = cCfg.get('quotePairCheck', true) !== false;
+        }
+      }
+    } catch (_) { /* ignore */ }
     const canCheck = typeof this.checker.canCheck === 'function'
       ? this.checker.canCheck(doc)
       : (typeof this.checker.appliesTo === 'function' ? this.checker.appliesTo(doc) : false);
@@ -378,6 +399,8 @@ class PanelManager {
     if (canCheck) {
       const c = this.checker.counts(doc.uri);
       silencedFlag = !!c.silenced;
+      pendingFlag = !!c.pending;
+      failedFlag = !!c.failed;
       if (c.ready !== false && (autoEnabled || c.ready === true)) {
         wsCount = c.ws;
         midCount = c.mid;
@@ -394,6 +417,11 @@ class PanelManager {
       shortCount: shortCount,
       quoteCount: quoteCount,
       silenced: silencedFlag,
+      pending: pendingFlag,
+      failed: failedFlag,
+      shortEnabled,
+      quoteEnabled,
+      autoEnabled,
       hasDocument: true,
       dirty: doc.isDirty,
       canCheck

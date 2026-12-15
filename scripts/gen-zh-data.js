@@ -98,7 +98,7 @@ for (const [t, s] of rawChars) {
   if (!isSingleBmp(t) || !isSingleBmp(s)) { skippedNonBmp++; continue; }
   if (t === s) { skippedIdentity++; continue; }
   if (EXCLUDED_SOURCES.has(t)) { skippedExcluded++; continue; }
-  if (EXCLUDED_TARGETS.has(t)) { skippedExcluded++; continue; }
+  if (EXCLUDED_TARGETS.has(t) || EXCLUDED_TARGETS.has(s)) { skippedExcluded++; continue; }
   if (!map.has(t)) map.set(t, s);
 }
 

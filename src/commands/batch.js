@@ -56,6 +56,7 @@ function registerBatchCommands({ reg, scrape, cfg }) {
       const dirtyDocs = (vscode.workspace && Array.isArray(vscode.workspace.textDocuments))
         ? vscode.workspace.textDocuments.filter((d) => {
             if (!d || !d.isDirty || !d.uri || d.uri.scheme !== 'file' || !d.uri.fsPath) return false;
+            if (!/\.txt$/i.test(d.uri.fsPath) || /\.bak$/i.test(d.uri.fsPath)) return false;
             return normFolderPath(d.uri.fsPath).startsWith(folderPrefix);
           })
         : [];

@@ -23,21 +23,23 @@ function isLargeDocument(doc) {
 if (!isMainThread) {
   parentPort.on('message', ({ id, kind, payload }) => {
     try {
-      const lines = payload.text.replace(/\r\n?/g, '\n').split('\n');
       let result;
-      if (kind === 'scan') result = require('./transforms').scanLines(lines, payload.options);
-      else if (kind === 'chapters') result = require('./chapters').chapterEntries(lines, payload.pattern);
-      else if (kind === 'chapterGaps') result = require('./chapters').chapterGaps(lines, payload.pattern);
-      else if (kind === 't2s') {
-        const { convertLines } = require('./zh-convert');
-        result = convertLines(lines, { mode: payload.mode || 'smart' });
-      } else if (kind === 'batch') {
+      if (kind === 'batch') {
         const batchLines = payload.text.replace(/\r\n?/g, '\n').replace(/\n$/, '').split('\n');
         const t = require('./transforms');
         const merged = t.mergeLines(batchLines, payload.options);
         const indented = t.indentLines(t.dedentLines(merged.lines).lines, payload.options);
         result = { merged, indented };
-      } else throw new Error('未知分析任务');
+      } else {
+        const lines = payload.text.replace(/\r\n?/g, '\n').split('\n');
+        if (kind === 'scan') result = require('./transforms').scanLines(lines, payload.options);
+        else if (kind === 'chapters') result = require('./chapters').chapterEntries(lines, payload.pattern);
+        else if (kind === 'chapterGaps') result = require('./chapters').chapterGaps(lines, payload.pattern);
+        else if (kind === 't2s') {
+          const { convertLines } = require('./zh-convert');
+          result = convertLines(lines, { mode: payload.mode || 'smart' });
+        } else throw new Error('未知分析任务');
+      }
       parentPort.postMessage({ id, result });
     } catch (e) { parentPort.postMessage({ id, error: e.message }); }
   });

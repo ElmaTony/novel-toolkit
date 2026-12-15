@@ -56,22 +56,40 @@ function walkTxt(dir, out, errors, isRoot = true) {
 }
 
 // 原子写盘：先写同目录唯一临时文件，再同盘 rename——崩溃/断电不会留下半个文件
+function assertNotSymlink(file) {
+  try {
+    if (fs.lstatSync(file).isSymbolicLink()) {
+      throw new Error('拒绝写入符号链接文件: ' + file);
+    }
+  } catch (e) {
+    if (e.code !== 'ENOENT') throw e;
+  }
+}
+
 function writeFileAtomic(file, data) {
+  assertNotSymlink(file);
   const tmp = file + '.' + crypto.randomBytes(8).toString('hex') + '.tmp';
   try {
     fs.writeFileSync(tmp, data, { flag: 'wx' });
-    fs.renameSync(tmp, file);
-  } catch (e) {
+    try {
+      fs.renameSync(tmp, file);
+    } catch (e) {
+      if (process.platform !== 'win32' || (e.code !== 'EPERM' && e.code !== 'EACCES')) throw e;
+      fs.copyFileSync(tmp, file);
+    }
+  } finally {
     try { fs.unlinkSync(tmp); } catch (e2) { /* 尽力清理 */ }
-    throw e;
   }
 }
 
 // 备份铁律：.bak 只在不存在时新建（保留最早原文）；已有备份绝不覆盖
 function writeBackupOnce(file, buf) {
   const bak = file + '.bak';
-  if (fs.existsSync(bak)) {
-    return false;
+  try {
+    fs.lstatSync(bak);
+    return false; // 包括悬空符号链接在内，只要路径存在就绝不写入
+  } catch (e) {
+    if (e.code !== 'ENOENT') throw e;
   }
   try { fs.writeFileSync(bak, buf, { flag: 'wx' }); } catch (e) { if (e.code === 'EEXIST') return false; throw e; }
   return true;
@@ -202,9 +220,9 @@ class BatchProcessor {
         }
         const r = this.processOne(file, opts, prepared);
         results.files.push(r);
-        if (r.changed) results.changed++;
-        else results.unchanged++;
         if (r.needsReview) results.needsReview.push(file);
+        else if (r.changed) results.changed++;
+        else results.unchanged++;
         if (opts.onProgress) opts.onProgress(file, r, results.files.length, runnableFiles.length);
       } catch (e) {
         results.errors.push(file + ' (' + e.message + ')');

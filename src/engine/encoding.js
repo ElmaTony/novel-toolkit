@@ -23,8 +23,9 @@ function scoreDoubleByte(buf, enc) {
   if (!dec) {
     return { enc, bad: 1, cjk: 0, marks: 0 };
   }
-  const sample = buf.length > 65536 ? buf.subarray(0, 65536) : buf;
-  const s = dec.decode(sample, { stream: true });
+  const truncated = buf.length > 65536;
+  const sample = truncated ? buf.subarray(0, 65536) : buf;
+  const s = truncated ? dec.decode(sample, { stream: true }) : dec.decode(sample);
   const n = s.length || 1;
   let bad = 0;
   let cjk = 0;

@@ -123,7 +123,7 @@ function expandIpv6Words(ip) {
 }
 
 function isPrivateOrLocalHost(hostname) {
-  const h = String(hostname || '').trim().toLowerCase().replace(/^\[|\]$/g, '');
+  const h = String(hostname || '').trim().toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '');
   if (!h) return true;
   if (h === 'localhost' || h.endsWith('.localhost') || h === 'local' || h.endsWith('.local')) return true;
   if (isPrivateIpv4(h)) return true;
@@ -134,7 +134,9 @@ function isPrivateOrLocalHost(hostname) {
     const isLoopback = words.slice(0, 7).every((w) => w === 0) && words[7] === 1;
     if (isLoopback) return true; // ::1
     if ((words[0] & 0xffc0) === 0xfe80) return true; // fe80::/10 link-local
+    if ((words[0] & 0xffc0) === 0xfec0) return true; // fec0::/10 deprecated site-local
     if ((words[0] & 0xfe00) === 0xfc00) return true; // fc00::/7 ULA
+    if ((words[0] & 0xff00) === 0xff00) return true; // ff00::/8 multicast
     if (words.slice(0, 5).every((w) => w === 0) && words[5] === 0xffff) {
       return isEmbeddedPrivateIpv4(words[6], words[7]); // ::ffff:a.b.c.d
     }

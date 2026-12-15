@@ -12,7 +12,7 @@
   <img src="https://img.shields.io/badge/Runtime-Pure%20JavaScript%20%C2%B7%20Zero%20Deps-837A6D?style=flat-square" alt="Pure JavaScript" />
   <img src="https://img.shields.io/badge/Theme-Vermilion%20%26%20Ink%20Light%2FDark-B03A28?style=flat-square" alt="Vermilion and Ink Workbench" />
   <a href="LICENSE">
-    <img src="https://img.shields.io/badge/License-MIT-6A645B?style=flat-square" alt="MIT License" />
+    <img src="https://img.shields.io/badge/License-CC%20BY--NC%204.0-6A645B?style=flat-square" alt="CC BY-NC 4.0 License" />
   </a>
 </p>
 
@@ -45,7 +45,7 @@
     </td>
     <td width="50%">
       <strong>🔍 4-Way Proofreading &amp; Exact Navigation</strong><br />
-      Pinpoints leading whitespace (ASCII space, Tab, BOM, fullwidth/NBSP), stray spaces between CJK characters (exempting valid chapter-heading separators), trailing spaces, punctuation stubs, and unbalanced inline quotes (exempting contractions like <code>don’t</code>). Tracks unchecked, scanning, failed, silenced, and clean states without false greens, jumping directly to exact character ranges alongside a volume-grouped outline.
+      Pinpoints leading whitespace (ASCII space, Tab, BOM, fullwidth/NBSP), stray spaces/NBSP between CJK characters (exempting valid chapter-heading separators including numbered extras), trailing spaces (including fullwidth/NBSP), punctuation stubs, and unbalanced inline quotes (exempting contractions and s-possessives like <code>don’t</code> and <code>James’</code>). Accurately reflects unchecked, scanning, failed, disabled-rule, silenced, and clean states without false greens, jumping directly to exact character ranges alongside a volume-grouped outline.
     </td>
   </tr>
   <tr>
@@ -125,9 +125,9 @@ Press `Alt+F10` / `Alt+F11` or click **$(book) 小说工具箱** in the status b
 | --- | --- |
 | **Header** | Organize / Scrape tabs (`←` / `→` / `Home` / `End` keyboard navigation), 3-mode theme cycler, and direct extension settings shortcut |
 | **File Bar** | Active filename and dirty indicator (amber dot when unsaved); click filename to safely rename within the same directory (supports case-only renames with rollback protection, stale-tab cleanup, extension preservation, and Windows reserved-name protection) |
-| **Proofread** | Three cards for Whitespace (leading + mid/trailing spaces), Short Punctuation Lines, and Quote Pairs: `—` when unchecked/pending, disabled for excluded languages, vermilion counts on issues, green `✓` only when verified clean; prev/next arrows jump per exact range (kept enabled when silenced or auto-check is off so you can jump/check immediately); Resume banner appears when paused |
+| **Proofread** | Three cards for Whitespace (leading + mid/trailing spaces), Short Punctuation Lines, and Quote Pairs: `—` when unchecked, `…` while scanning, `!` on failure, `关` when a rule is disabled, disabled for excluded languages, vermilion counts on issues, green `✓` only when verified clean; prev/next arrows jump per exact range (kept enabled when silenced or auto-check is off so you can jump/check immediately); Resume banner appears when paused |
 | **Organize** | Collapsible section (state persisted) grouping 11 active-file tools plus **Batch Process Folder** into **Paragraphs / Text / Chapters & Batch** |
-| **Outline** | Sticky standalone volume headers (combined volume+chapter lines stay classified as chapters), search filter supporting title text and numeric chapter IDs for Chinese headings (`Enter` jumps to first match, `Esc` or clearing filter restores scroll position to active chapter), vermilion active-chapter highlight, Locate Current, prev/next chapter, and click-to-jump; cursor moves scroll only the outline container |
+| **Outline** | Sticky standalone volume headers (combined volume+chapter lines including volume part brackets stay classified as chapters), search filter supporting title text and numeric chapter IDs for Chinese headings (`Enter` jumps to first match, `Esc` or clearing filter restores scroll position to active chapter), vermilion active-chapter highlight, Locate Current (automatically clears filter if needed to center active chapter), prev/next chapter, and click-to-jump; cursor moves scroll only the outline container |
 | **Scrape & Footer** | Tracked series cards offer quick resume/update and open-folder buttons; footer displays live status dot, determinate/indeterminate progress bar, last run outcome (vermilion on errors), Cancel button, Scrape Log, and 50-entry local-time Scrape History (with clear-history action) |
 
 ---
@@ -190,7 +190,7 @@ Supports novel, series, author (including `member.php?id=...`), and legacy `nove
         └── Series Title（链接）.txt    # Optional URL note (plus optional .meta.json sidecar)
 ```
 
-- **Self-Healing Resume &amp; Incremental Updates**: Re-running a series skips valid chapters, retries failures, re-fetches missing files or title-only shells while keeping legitimate short texts, and two-phase reorders existing chapter files (updating `.meta.json`, auto-numbered headings, and `_合并.txt`) when authors insert or reorder chapters. **Check Updates** detects new chapter counts, missing local files/merged files, and resumes incomplete or previously aborted series, rebuilding `_合并.txt` and recording history once new chapters are saved (single-novel/series history points directly to the target folder, and history can be cleared via QuickPick). Tracked series cards in the panel offer one-click update/resume and folder-open buttons. Single novels belonging to an ungrabbed series prompt asynchronously *after* the task lock is released, reporting completion and syncing panel state cleanly.
+- **Self-Healing Resume &amp; Incremental Updates**: Re-running a series skips valid chapters, retries failures, re-fetches missing files or title-only shells while keeping legitimate short texts, preserves the existing series folder if an author or series is renamed, and performs conflict-checked two-phase reorders with full rollback (updating `.meta.json` order metadata, auto-numbered headings, and `_合并.txt`) when authors insert or reorder chapters. **Check Updates** detects new chapter counts, missing local files/merged files, and resumes incomplete or previously aborted series, rebuilding `_合并.txt` and recording history once new chapters are saved (single-novel/series/author history points directly to the target folder, and history can be cleared via QuickPick). Tracked series cards in the panel offer one-click update/resume and folder-open buttons. Single novels belonging to an ungrabbed series prompt asynchronously *after* the task lock is released, reporting completion and syncing panel state cleanly.
 - **Safe Force Re-Download**: Applies to **Start Scraping**, **Current File Links**, and **Author All…**. Downloads fresh text first, backs up existing files as timestamped `.bak` only after success, keeps originals on error/cancel, never deletes whole series folders, and rejects out-of-root or symlink/junction paths (including dangling symlinks).
 - **Cookies &amp; Restricted Works**: Save `PHPSESSID` or a full Cookie header in VS Code `SecretStorage` via **Manage Cookie** (enter `CLEAR` to wipe; rejects tracking cookies like `uids=`). Empty bodies count as failures, and 3 consecutive empty chapters abort the remaining series cleanly.
 
@@ -353,5 +353,5 @@ novel-toolkit/
 ---
 
 <div align="center">
-  Released under the <a href="LICENSE">MIT License</a> · Deterministic character table built from OpenCC (Apache-2.0) data with built-in syntactic disambiguation
+  Licensed under <a href="LICENSE">CC BY-NC 4.0</a> (Creative Commons Attribution-NonCommercial 4.0 International) · Deterministic character table built from OpenCC (Apache-2.0) data with built-in syntactic disambiguation
 </div>

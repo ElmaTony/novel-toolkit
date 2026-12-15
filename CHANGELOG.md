@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.20.5
+
+- **开源协议变更**：项目开源协议由 MIT 变更为 **CC BY-NC 4.0**（署名-非商业性使用 4.0 国际），更新 `LICENSE`（官方完整法律文本）、`package.json`（`CC-BY-NC-4.0`）及中英文自述文档说明。
+- **校对、导航与面板体验修复**：
+  - 修复 `Checker.silence()` 在 `novelToolkit.enabled: false` 下仍将文件记入静音集合导致误显「自动检查已暂停」横幅的问题；修复大文件旧版本后台扫描失败污染新版本 `failedUris` 的竞态，并避免 `restoreState`/`moveState` 将瞬时 `pending` 状态迁移到新 URI。
+  - 修复面板与 `navigation.js` 跳转光标定位：`leadingWhitespaceLength` 统一识别全角空格、`NBSP`、BOM 与 Tab，`nextChapter` / `prevChapter` 跳转精准停在章节行首个非空白字符；`applyLines` 对无改动大文档跳过空编辑以保持文档未修改状态与干净撤销栈。
+  - 修复 `shortLineCheck` / `quotePairCheck` 关闭时按跳转快捷键或点击面板误报 `✓` 的问题，面板卡片现准确区分 `关`（已关闭）、`…`（后台扫描中）与 `!`（检查失败）；面板在目录搜索过滤时点击「定位当前章」可自动清空筛选并居中滚动，前置校验失败信息也能以朱色状态点提示；`onDidChangeConfiguration` 刷新后保底同步状态栏，`panel.onDidDispose` 及时清理未触发定时器；修复大小写重命名复用同一规范化 URI 时误关新开标签的问题。
+- **文本引擎、章节与繁简转换修复**：
+  - 文本扫描与排版：`quoteIssues` 豁免 `James’` / `teachers’` 等 s 结尾英文所有格撇号；`scanLines` 检出汉字间不间断空格 `&nbsp;` 与行尾全角/不间断空格，同时豁免带编号的 `番外一` / `序章2` 分隔空格；`mergeLines` 将冒号视为句末换段信号；`indentLines` 对空缩进前缀准确计入 `skipped`。
+  - 章节识别：`DEFAULT_CHAPTER_PATTERN` 直接支持 `【第一章】 风起`、`（第一卷） 序幕` 等括号前缀后接空格标题；`looseChapterTail` 过滤括号包裹的正文长句误判；`第一卷（上） 第一章` 正确归类为章节而非独立卷；`第0章` 与 `第零章` 返回一致；`chapterGaps` 采用线性最值避免大章节数堆栈溢出。
+  - 繁简转换：修复 `RAW_AMBIGUOUS_SET` 中 CJK 兼容区码点笔误（`\uFA77` → `\uFAB7`，解决 `反覆` 漏转 `反复`）；扩充 `衣服乾了嗎`/`頭髮乾了`/`眼淚乾了` 等干燥状态语境词槽；清理冗余条件并补齐 `gen-zh-data.js` 目标字排除校验。
+- **编码、批处理、网络与抓取引擎加固**：
+  - 编码与批处理：修复短文件双字节编码评分错误开启流式解码导致末尾半个损坏字节漏计 `U+FFFD` 的问题；`BatchProcessor` 不再把 `needsReview` 文件同时统计为 `unchanged`，增加原子写盘 Windows 兜底与符号链接拦截；`batchProcess` 未保存检测仅扫描 `.txt`（排除 `.bak`）。
+  - 网络与抓取：`proxy.js` 剥除尾随点（拦截 `localhost.` / `.local.`）并补全 IPv6 组播 `ff00::/8` 与站点本地 `fec0::/10` 拦截；`cool18` 对 HTTP 404/配置错误/SSRF 直接快速失败不浪费重试，修复仅含卷号楔子帖排序与多帖显式作者提取，并拦截悬空符号链接写入。
+  - Pixiv：系列在作者或系列改名时沿用已有安全目录避免同一本书分裂；两阶段章节重排新增前置无写入冲突检验、同步更新 `.meta.json` 的 `series.order` 及全量异常回滚；作者全量抓取结果纳入历史直达目录；修复全空格代理字符串崩溃、`extractCookie` 键名边界、`parseInput` 大小写与词界、异常时 `force` 标记清理及 `snapshot()` 符号链接与坏条目容错。
+
 ## 0.20.4
 
 - 修复 `novelToolkit.enabled: false`（关闭自动检查）下手动执行「检查全文」、上下空白/短行/引号跳转及面板校对失效的问题：将语言排除资格 `canCheck` 与自动检查开关 `enabled` 分离，`excludedLanguages` 仍严格拦截，关闭自动检查时状态栏默认显示 `贴左:关` 并在手动检查后实时展示问题统计；同时拦截 `vscode-userdata` 等虚拟设置文档触发 `silence` 静音状态泄漏，并修正关闭文档与保存事件的先后时序。

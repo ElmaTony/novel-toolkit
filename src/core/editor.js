@@ -4,7 +4,7 @@
 // 命令模块只依赖这里，不直接重复实现这些底层操作。
 
 const vscode = require('vscode');
-const { isDocEditor } = require('./doc');
+const { isDocEditor, leadingWhitespaceLength } = require('./doc');
 const { firstSpaceIssueRange } = require('../engine/transforms');
 const chapters = require('../engine/chapters');
 
@@ -27,6 +27,7 @@ async function applyLines(editor, newLines, successMsg, actions = []) {
   const safeLines = Array.isArray(newLines) && newLines.length ? newLines : [''];
   const edit = new vscode.WorkspaceEdit();
   let usedSparse = false;
+  let noChanges = false;
   if (doc.lineCount === safeLines.length && safeLines.length >= 200) {
     const changed = [];
     const limit = Math.min(200, Math.floor(safeLines.length * 0.2));
@@ -36,7 +37,10 @@ async function applyLines(editor, newLines, successMsg, actions = []) {
         if (changed.length > limit) break;
       }
     }
-    if (changed.length > 0 && changed.length <= limit) {
+    if (changed.length === 0) {
+      usedSparse = true;
+      noChanges = true;
+    } else if (changed.length <= limit) {
       for (const idx of changed) {
         edit.replace(doc.uri, new vscode.Range(idx, 0, idx, doc.lineAt(idx).text.length), safeLines[idx]);
       }
@@ -52,7 +56,7 @@ async function applyLines(editor, newLines, successMsg, actions = []) {
       safeLines.join(eolOf(doc))
     );
   }
-  const ok = await vscode.workspace.applyEdit(edit);
+  const ok = noChanges ? true : await vscode.workspace.applyEdit(edit);
   if (Array.isArray(actions) && actions.length > 0) {
     if (!ok) {
       vscode.window.showErrorMessage('修改失败，请重试');
@@ -97,7 +101,7 @@ function jumpToRange(editor, range, index, total, label) {
 
 function jumpToLine(editor, lines, target, label) {
   const lineObj = editor.document.lineAt(target);
-  const firstNonWs = lineObj.firstNonWhitespaceCharacterIndex || 0;
+  const firstNonWs = leadingWhitespaceLength(lineObj);
   let startCol = 0;
   let endCol = firstNonWs;
   if (typeof lineObj.text === 'string') {
@@ -125,4 +129,4 @@ function jumpToLine(editor, lines, target, label) {
 
 const noDoc = () => vscode.window.showInformationMessage('当前没有打开的文件');
 
-module.exports = { isDocEditor, docLines, docText, eolOf, applyLines, jumpToLine, jumpToRange, noDoc };
+module.exports = { isDocEditor, docLines, docText, eolOf, leadingWhitespaceLength, applyLines, jumpToLine, jumpToRange, noDoc };

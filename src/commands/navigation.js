@@ -2,8 +2,23 @@
 
 // 检查与跳转命令：全文检查、空白/短行/引号/章节跳转、章节列表
 const vscode = require('vscode');
-const { jumpToLine, jumpToRange, noDoc } = require('../core/editor');
+const { jumpToLine, jumpToRange, leadingWhitespaceLength, noDoc } = require('../core/editor');
 const chapters = require('../engine/chapters');
+
+function getCheckSwitches() {
+  let shortLineCheck = true;
+  let quotePairCheck = true;
+  try {
+    if (vscode.workspace && typeof vscode.workspace.getConfiguration === 'function') {
+      const c = vscode.workspace.getConfiguration('novelToolkit');
+      if (c && typeof c.get === 'function') {
+        shortLineCheck = c.get('shortLineCheck', true) !== false;
+        quotePairCheck = c.get('quotePairCheck', true) !== false;
+      }
+    }
+  } catch (_) { /* ignore */ }
+  return { shortLineCheck, quotePairCheck };
+}
 
 function registerNavigationCommands({ reg, panel, checker }) {
   reg('check', async () => {
@@ -30,8 +45,16 @@ function registerNavigationCommands({ reg, panel, checker }) {
       return;
     }
     const midTotal = typeof r.midCount === 'number' ? r.midCount : r.mid.length;
+    const { shortLineCheck, quotePairCheck } = getCheckSwitches();
     if (r.ws.length === 0 && midTotal === 0 && r.short.length === 0 && r.quote.length === 0) {
-      return vscode.window.showInformationMessage('已扫描全文：没有空白、标点短行与引号配对问题 ✓');
+      const scope = ['空白'];
+      if (shortLineCheck) scope.push('标点短行');
+      if (quotePairCheck) scope.push('引号配对');
+      const disabledNotes = [];
+      if (!shortLineCheck) disabledNotes.push('标点短行已关闭');
+      if (!quotePairCheck) disabledNotes.push('引号配对已关闭');
+      const suffix = disabledNotes.length ? '（' + disabledNotes.join('、') + '）' : '';
+      return vscode.window.showInformationMessage('已扫描全文：没有' + scope.join('、') + '问题 ✓' + suffix);
     }
     if (r.ws.length > 0 || midTotal > 0) {
       if (r.ranges && Array.isArray(r.ranges.blank) && r.ranges.blank.length > 0) {
@@ -69,6 +92,16 @@ function registerNavigationCommands({ reg, panel, checker }) {
       vscode.window.setStatusBarMessage('当前文件类型已排除检查', 4000);
       return;
     }
+    const keyList = Array.isArray(keys) ? keys : [keys];
+    const { shortLineCheck, quotePairCheck } = getCheckSwitches();
+    if (keyList.includes('short') && !shortLineCheck) {
+      vscode.window.setStatusBarMessage('标点短行检查已在设置中关闭（novelToolkit.shortLineCheck）', 4000);
+      return;
+    }
+    if (keyList.includes('quote') && !quotePairCheck) {
+      vscode.window.setStatusBarMessage('引号配对检查已在设置中关闭（novelToolkit.quotePairCheck）', 4000);
+      return;
+    }
     let r;
     try {
       r = typeof checker.manualScan === 'function'
@@ -81,7 +114,6 @@ function registerNavigationCommands({ reg, panel, checker }) {
     if (!r || editor.document.isClosed) {
       return;
     }
-    const keyList = Array.isArray(keys) ? keys : [keys];
     const rangeKey = keyList.includes('ws') || keyList.includes('mid') ? 'blank' : keyList[0];
     const rangeList = r.ranges && Array.isArray(r.ranges[rangeKey]) ? r.ranges[rangeKey] : null;
     if (rangeList && rangeList.length === 0) {
@@ -190,7 +222,8 @@ function registerNavigationCommands({ reg, panel, checker }) {
     if (editor.document.isClosed || target === undefined || target < 0 || target >= editor.document.lineCount) {
       return;
     }
-    const start = new vscode.Position(target, 0);
+    const col = leadingWhitespaceLength(editor.document.lineAt(target));
+    const start = new vscode.Position(target, col);
     editor.revealRange(new vscode.Range(start, start), vscode.TextEditorRevealType.InCenterIfOutsideViewport);
     editor.selection = new vscode.Selection(start, start);
     const title = editor.document.lineAt(target).text.trim().slice(0, 30);

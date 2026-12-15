@@ -9,4 +9,11 @@ function isDocEditor(editor) {
   return !scheme || scheme === 'file' || scheme === 'untitled';
 }
 
-module.exports = { isDocEditor };
+function leadingWhitespaceLength(lineObj) {
+  if (lineObj && typeof lineObj.text === 'string') {
+    return (lineObj.text.match(/^\s*/) || [''])[0].length;
+  }
+  return (lineObj && lineObj.firstNonWhitespaceCharacterIndex) || 0;
+}
+
+module.exports = { isDocEditor, leadingWhitespaceLength };
