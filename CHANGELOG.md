@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.20.6
+
+- **繁简转换、章节检查与正文排版修复**：
+  - 修复 `zh-convert.js` 语境判定中的空串 `.includes('')` 陷阱：行首无缩进的 `沈默。`、`沈默`、`沈黙` 现可正确转为 `沉默`，且行首无前缀的 `著《书名》` 不再受前字为空串误判；修复 `朝乾夕惕` 与 `乾乾翼翼` 索引偏移，使位于句中的此类成语不再受误改。
+  - 增强 `chapters.js` 与 `transforms.js`：`chapterGaps` 新增同卷章节编号逆序/乱序检查（`totalOutOfOrder`、`outOfOrderSamples`、`issues` 含 `kind: 'order'` 可跳转项），`checkChapters` 命令同步汇总并支持列表跳转；`unifyChapterNumbers` 与 `scanLines` 支持带分部括号的同行卷+章前缀（如 `第一卷(上) 第3章` 一次转为汉字，`第一卷（上） 第一章` 免报分隔空格）；`organize.js` 修复 `merge` 仅行内拆段无换行合并时提示“已合并 0 处”的文案。
+- **编码检测、网络安全与数据流加固**：
+  - 修复 `encoding.js` 中含少量 `NUL`（`0x00`）的非 UTF-16 合法 UTF-8 文件在排除 UTF-16 后跳过 `utf-8` 严格校验导致错判为 `gb18030` 乱码的问题。
+  - 加固 `proxy.js`：`isPrivateOrLocalHost` 补全 IPv4-compatible IPv6（`::a.b.c.d`）拦截；`consumeResponseBuffer` 在未压缩和压缩分支补齐 `close` 且 `res.complete === false` 的断连截断检测，防止异常半断开流永久挂起，并修复自定义 `maxBytes` 超限时的错误提示上限。
+- **cool18 / Pixiv 抓取引擎完善**：
+  - cool18：`extractThread` 在提取正文链接前先剥除 HTML 注释、`<script>` 与 `<style>` 假链接，对同帖重复 `tid` 去重并保留首个有效标题；`parseEntries` 支持单行多链接与大写 `TID=`，`parseSearchResults` / `isCool18ish` / `Cool18Core` 统一不区分大小写匹配 `tid=`；`chapterKey` 支持半单位范围格式（如 `第10章-15`）；`buildMergedName` 对无 `【】` 标题自动剥除重复完结标、`裸尾作者名` 与多帖末尾单章编号。
+  - Pixiv：`api.seriesAll` 翻页遇到 `order=0` 条目或跨页重叠 ID 时不再提前中止漏章；`extractCookie` 拦截空值 `PHPSESSID=`（返回空串），`pixivSetCookie` 命令改为优先检查整段中的有效 `PHPSESSID=`，放行带 `uids=` 前缀的浏览器完整 Cookie 并拦截空值；`renderContent` 支持带页码后缀的 `[uploadedimage:id-page]`；`downloadSeries` 两阶段重排在更新 `.meta.json` 异常时连同当前章正文与文件名完整回滚，跳过已有磁盘章节且 `.meta.json` 已存在时不重复覆写；`downloadUser` 异常路径在 `finally` 清理 `forceUsers` 标记；`openSeriesOutput` 复用 `Writer` 校验与 manifest 读取。
+- **校对、批处理、命令与工作台面板体验修复**：
+  - 检查与编辑：`Checker` 命中 `scanCache` 时如 `pendingUris` 仍存在（防抖等待中被手动检查）会立即清理 `pendingUris` 与挂起定时器并发布结果，避免卡在“扫描中”；大文件后台任务回调严格校验当前 `job` 实例，防止过期任务失败或完成干扰新版状态；`applyLines` 对 `< 200` 行的无改动文档同样跳过空 `WorkspaceEdit`；`navigation.js` 在关闭短行/引号分项检查时在汇总消息中明确标出 `已关闭`。
+  - 文件、批处理与面板：`renameFile` 拦截纯点主干（如 `..txt`）与主干尾随点/空格；`jumpToEllipsisSingle` 增加行号边界检查并使用 `showTextDocument` 返回的活跃编辑器实例聚焦；`t2sFile` 在应用阶段并发重入时先关闭预览标签并给出明确提示；`BatchProcessor` 大文件后台处理取消时正确计入 `cancelled` 而非 `errors`；`PanelManager.update()` 在大文件后台章节分析失败时降级空目录并记日志，仍推送文件名与校对计数；前端切回「整理」页时自动滚动目录至当前章，前置拦截提示状态点统一标红。
+
 ## 0.20.5
 
 - **开源协议变更**：项目开源协议由 MIT 变更为 **CC BY-NC 4.0**（署名-非商业性使用 4.0 国际），更新 `LICENSE`（官方完整法律文本）、`package.json`（`CC-BY-NC-4.0`）及中英文自述文档说明。

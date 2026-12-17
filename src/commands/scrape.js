@@ -254,14 +254,17 @@ function registerScrapeCommands({ reg, panel, scrape }) {
       panel.postScrapeState();
       return;
     }
-    if (/^uids=/i.test(trimmed) || /^eyJ/.test(trimmed)) {
-      return vscode.window.showErrorMessage(
-        '你粘贴的是广告追踪 Cookie（uids=...），不是 PHPSESSID。'
-        + '请重新操作：F12 → Application → Cookies → pixiv.net → 找到名字为 PHPSESSID 的行 → 复制其 Value 值');
-    }
-    if (!/PHPSESSID=/i.test(trimmed) && !/^[0-9A-Za-z_%.\-+~]{16,}$/.test(trimmed)) {
-      return vscode.window.showErrorMessage(
-        '粘贴的内容不像 PHPSESSID（应为字母数字及 _%.-+~ 组合，长度不少于 16 位）。请确认你复制的是 PHPSESSID 的值');
+    const hasValidSession = /(?:^|[;\s])PHPSESSID=([^;\s]+)/i.test(trimmed);
+    if (!hasValidSession) {
+      if (/^uids=/i.test(trimmed) || /^eyJ/.test(trimmed)) {
+        return vscode.window.showErrorMessage(
+          '你粘贴的是广告追踪 Cookie（uids=...），不是 PHPSESSID。'
+          + '请重新操作：F12 → Application → Cookies → pixiv.net → 找到名字为 PHPSESSID 的行 → 复制其 Value 值');
+      }
+      if (/PHPSESSID=/i.test(trimmed) || !/^[0-9A-Za-z_%.\-+~]{16,}$/.test(trimmed)) {
+        return vscode.window.showErrorMessage(
+          '粘贴的内容不像 PHPSESSID（应为字母数字及 _%.-+~ 组合，长度不少于 16 位）。请确认你复制的是 PHPSESSID 的值');
+      }
     }
     await scrape.setCookie(trimmed);
     vscode.window.showInformationMessage('Cookie 已保存（VSCode 私密存储，不写入明文配置）。提示：与旧版独立插件的 Cookie 存储不互通，首次使用需重新粘贴一次');

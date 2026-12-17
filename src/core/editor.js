@@ -28,9 +28,9 @@ async function applyLines(editor, newLines, successMsg, actions = []) {
   const edit = new vscode.WorkspaceEdit();
   let usedSparse = false;
   let noChanges = false;
-  if (doc.lineCount === safeLines.length && safeLines.length >= 200) {
+  if (doc.lineCount === safeLines.length) {
     const changed = [];
-    const limit = Math.min(200, Math.floor(safeLines.length * 0.2));
+    const limit = safeLines.length >= 200 ? Math.min(200, Math.floor(safeLines.length * 0.2)) : 0;
     for (let i = 0; i < safeLines.length; i++) {
       if (doc.lineAt(i).text !== safeLines[i]) {
         changed.push(i);
@@ -40,7 +40,7 @@ async function applyLines(editor, newLines, successMsg, actions = []) {
     if (changed.length === 0) {
       usedSparse = true;
       noChanges = true;
-    } else if (changed.length <= limit) {
+    } else if (safeLines.length >= 200 && changed.length <= limit) {
       for (const idx of changed) {
         edit.replace(doc.uri, new vscode.Range(idx, 0, idx, doc.lineAt(idx).text.length), safeLines[idx]);
       }

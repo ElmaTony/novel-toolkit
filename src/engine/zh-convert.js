@@ -296,8 +296,9 @@ function decideAmbiguous(ch, i, s1, raw, tone, tokenAt) {
       if (
         (i >= 2 && s1.slice(i - 2, i + 2) === '终日乾乾') ||
         (i >= 3 && s1.slice(i - 3, i + 1) === '终日乾乾') ||
-        s1.startsWith('朝乾夕惕', Math.max(0, i - 1)) ||
-        s1.startsWith('乾乾翼翼', Math.max(0, i - 1))
+        (i >= 1 && s1.startsWith('朝乾夕惕', i - 1)) ||
+        s1.startsWith('乾乾翼翼', i) ||
+        (i >= 1 && s1.startsWith('乾乾翼翼', i - 1))
       ) {
         return '乾';
       }
@@ -353,13 +354,13 @@ function decideAmbiguous(ch, i, s1, raw, tone, tokenAt) {
         if (s1[i + 1] === '长' && ZHE_ZHI_NEXT.has(s1[i + 2])) return '着';
         return '著';
       }
-      if ((next === '《' || next === '〈') && !'看读翻写抄念捧拿抱指盯见听'.includes(prev)) return '著';
+      if ((next === '《' || next === '〈') && (!prev || !'看读翻写抄念捧拿抱指盯见听'.includes(prev))) return '著';
       if (ZHU_AFTER_NEXT.has(next) && !ACTION_VERBS_BEFORE_ZHU.has(prev)) {
         const isActionZuo =
           next === '作' &&
           s1[i + 2] &&
           '战答画诗证弊乱怪祟废罢死恶孽秀揖陪梗用为'.includes(s1[i + 2]) &&
-          !'本一部篇卷其所之的各'.includes(prev);
+          (!prev || !'本一部篇卷其所之的各'.includes(prev));
         if (!isActionZuo) return '著';
       }
       if (ZHE_RIGHT_CLOSER.has(next) && !ACTION_VERBS_BEFORE_ZHU.has(prev)) return '著';
@@ -423,7 +424,7 @@ function decideAmbiguous(ch, i, s1, raw, tone, tokenAt) {
           SHEN_STATE_AFTER_RE.test(s1.slice(i + 2)) ||
           SHEN_STATE_BEFORE_RE.test(s1.slice(Math.max(0, i - 6), i)) ||
           (next === '思' && isMultiCharNextWord && !SHEN_PERSON_ACTION_AFTER.has(afterWord)) ||
-          (next === '默' && (i + 2 === n || '，。！？；：、”’」） '.includes(afterWord)) && !'叫喊找问和与同对给是'.includes(prev))
+          (next === '默' && (i + 2 === n || '，。！？；：、”’」） '.includes(afterWord)) && (!prev || !'叫喊找问和与同对给是'.includes(prev)))
         ) {
           return '沉';
         }

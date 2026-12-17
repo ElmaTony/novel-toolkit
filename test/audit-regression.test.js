@@ -1163,8 +1163,8 @@ async function main() {
     const previewDoc = {
       fileName: 'C:\\novels\\p.txt',
       uri: { scheme: 'file', toString: () => 'file:///C:/novels/p.txt' },
-      eol: 1, version: 1, isClosed: false, lineCount: 1,
-      lineAt: () => ({ text: '繁體書' }),
+      eol: 1, version: 1, isClosed: false, lineCount: 4,
+      lineAt: (i) => ({ text: ['繁體書', '第一章 始', '第三章 跳', '・'][i] || '' }),
     };
     const prevVs = {
       EndOfLine: { CRLF: 2, LF: 1 },
@@ -1955,6 +1955,460 @@ async function main() {
     pxStable.api.novel = async (id) => ({ id, title: '标题', userId: '1', userName: '作者', content: '正文', tags: [] });
     await assert.rejects(pxStable.downloadNovel('999'), /写盘失败/); pass++;
     eq(pxStable.forceNovels.has('999'), false, '进入写盘阶段后清理 forceNovels 标记避免泄漏');
+  }
+
+  // 12) v0.20.6 全代码审查缺陷修复回归
+  {
+    const zlib = require('zlib');
+    const { EventEmitter } = require('events');
+    const proxyMod = require('../src/engine/proxy');
+    const cool18Parse = require('../src/engine/cool18/parse');
+    const { buildMergedName } = require('../src/engine/cool18/core');
+    const { Api: PixivApi } = require('../src/engine/pixiv/api');
+    const { extractCookie } = require('../src/engine/pixiv/fetcher');
+    const { renderContent } = require('../src/engine/pixiv/render');
+    const { detectEncoding } = require('../src/engine/encoding');
+    const { BatchProcessor } = require('../src/service/batch');
+
+    // 12.1 zh-convert: 行首分化字不受 .includes('') 污染，朝乾夕惕/乾乾翼翼支持行中位置
+    eq(t2s('沈默。\n沈默\n沈黙'), '沉默。\n沉默\n沉默', 'zh-convert 行首 沈默/沈黙 正常转换为 沉默');
+    eq(t2s('沈思遠來了。'), '沈思远来了。', 'zh-convert 继续保护 沈思遠 三字姓名');
+    eq(t2s('著《史記》\n這本書很好'), '著《史记》\n这本书很好', 'zh-convert 行首 著《书名》 保持作者署名 著');
+    eq(t2s('他乾乾翼翼，朝乾夕惕'), '他乾乾翼翼，朝乾夕惕', 'zh-convert 行中 乾乾翼翼 与 朝乾夕惕 完整保留');
+    eq(t2s('吃乾乾翼翼'), '吃乾乾翼翼', 'zh-convert 非行首 吃乾乾翼翼 保留 乾');
+
+    // 12.2 chapters & transforms: 乱序检测、带分部括号 卷+章 转汉字与分隔空格豁免
+    const orderRes = chapters.chapterGaps(['第一章 开始', '第三章 跳了', '第二章 倒了']);
+    eq(orderRes.totalOutOfOrder, 1, 'chapterGaps 检出章节编号乱序');
+    eq(orderRes.outOfOrderSamples, ['第3章→第2章'], 'chapterGaps 输出乱序示例');
+    eq(orderRes.groups[0].outOfOrder.length, 1, 'chapterGaps 分卷组内记录乱序明细');
+    eq(orderRes.issues.some((it) => it.kind === 'order' && it.line === 2), true, 'chapterGaps issues 输出可跳转乱序条目');
+
+    const partUnify = chapters.unifyChapterNumbers(['第一卷(上) 第3章 标题', '【第一卷】（下） 第12章 终']);
+    eq(partUnify.lines, ['第一卷(上) 第三章 标题', '【第一卷】（下） 第十二章 终'], 'unifyChapterNumbers 支持卷后带分部括号的同行卷+章');
+
+    const spaceScan = transforms.scanLines(['第一卷（上） 第一章 初入江湖', '第一章 标题 内有空格']);
+    eq(spaceScan.mid.map((m) => [m.line, m.col]), [[1, 6]], 'scanLines 豁免带分部括号卷+章分隔空格且仍检出标题内部空格');
+
+    // 12.3 encoding & proxy: 含 NUL 合法 UTF-8 不错判 GB18030、IPv4-compatible IPv6 拦截、断连与 maxBytes
+    const utf8WithNul = Buffer.from('第一章 开始\n这是一段比较长的中文小说正文内容测试。\0结尾', 'utf8');
+    eq(detectEncoding(utf8WithNul), 'utf8', 'detectEncoding 含少量 NUL 的合法 UTF-8 仍识别为 utf8');
+    eq(proxyMod.isPrivateOrLocalHost('::127.0.0.1'), true, 'isPrivateOrLocalHost 拦截 ::127.0.0.1');
+    eq(proxyMod.isPrivateOrLocalHost('::10.0.0.1'), true, 'isPrivateOrLocalHost 拦截 ::10.0.0.1');
+    eq(proxyMod.isPrivateOrLocalHost('::192.168.1.1'), true, 'isPrivateOrLocalHost 拦截 ::192.168.1.1');
+    eq(proxyMod.isPrivateOrLocalHost('::8.8.8.8'), false, 'isPrivateOrLocalHost 放行公网 ::8.8.8.8');
+
+    const rawCloseRes = new EventEmitter();
+    rawCloseRes.headers = {};
+    rawCloseRes.complete = false;
+    rawCloseRes.destroy = () => {};
+    const rawClosePromise = proxyMod.consumeResponseBuffer(rawCloseRes);
+    rawCloseRes.emit('data', Buffer.from('partial'));
+    rawCloseRes.emit('close');
+    await assert.rejects(rawClosePromise, /响应连接中断/); pass++;
+
+    const gzCloseRes = new EventEmitter();
+    gzCloseRes.headers = { 'content-encoding': 'gzip' };
+    gzCloseRes.complete = false;
+    gzCloseRes.destroy = () => {};
+    const gzClosePromise = proxyMod.consumeResponseBuffer(gzCloseRes);
+    gzCloseRes.emit('data', zlib.gzipSync(Buffer.from('ok')).subarray(0, 6));
+    gzCloseRes.emit('close');
+    await assert.rejects(gzClosePromise, /响应连接中断/); pass++;
+
+    const gzOkRes = new EventEmitter();
+    gzOkRes.headers = { 'content-encoding': 'gzip' };
+    gzOkRes.destroy = () => {};
+    const gzOkPromise = proxyMod.consumeResponseBuffer(gzOkRes);
+    gzOkRes.emit('data', zlib.gzipSync(Buffer.from('normal-gz')));
+    gzOkRes.complete = true;
+    gzOkRes.emit('end');
+    gzOkRes.emit('close');
+    eq((await gzOkPromise).toString('utf8'), 'normal-gz', 'consumeResponseBuffer 压缩流正常结束不被 close 误中断');
+
+    const smallLimitRes = new EventEmitter();
+    smallLimitRes.headers = {};
+    smallLimitRes.destroy = () => {};
+    const smallLimitPromise = proxyMod.consumeResponseBuffer(smallLimitRes, 100);
+    smallLimitRes.emit('data', Buffer.alloc(101, 65));
+    await assert.rejects(smallLimitPromise, /100 字节/); pass++;
+
+    // 12.4 cool18: 过滤注释与 script 假链接、同帖去重、一行多链接、大写 TID、半单位区间、无【】合并命名
+    const noisyHtml = '<h1 class="main-title">测试</h1><pre><!-- <a href="index.php?tid=999999">注释</a> --><script>var s="<a href=index.php?tid=888888>脚本</a>";</script><a href="index.php?TID=123456"></a><a href="index.php?tid=123456">第一章</a><p>　　正文。</p></pre>';
+    const parsedThread = cool18Parse.extractThread(noisyHtml);
+    eq(parsedThread.links, [{ tid: 123456, text: '第一章' }], 'cool18 extractThread 过滤注释/script 假链并合并去重同帖 tid');
+    eq(cool18Parse.parseEntries('https://www.cool18.com/bbs4/index.php?tid=111111 https://www.cool18.com/bbs4/index.php?TID=222222').length, 2, 'cool18 parseEntries 支持同行多链接与大写 TID');
+    eq(cool18Parse.isCool18ish('https://www.cool18.com/bbs4/index.php?TID=222222'), true, 'isCool18ish 支持大写 TID=');
+    eq(cool18Parse.chapterKey('【书名】第10章-15', 1), [0, 10, 0, 1, 15], 'cool18 chapterKey 支持半单位区间 第10章-15');
+    eq(buildMergedName([{ key: [0, 1, 0, 1, 1], t: { title: '风起云涌（完）作者：张三', author: 'up' }, url: '' }]), '风起云涌【完】作者：张三.txt', 'buildMergedName 无【】标题剥除重复（完）');
+    eq(buildMergedName([{ key: [0, 1, 0, 1, 70], t: { title: '风起云涌(1-70完)兴趣使然', author: 'up' }, url: '' }]), '风起云涌【完】作者：兴趣使然.txt', 'buildMergedName 无【】标题剥除裸尾作者');
+    eq(buildMergedName([
+      { key: [0, 1, 0, 1, 1], t: { title: '风起云涌 第1章 作者：张三', author: 'up' }, url: '' },
+      { key: [0, 2, 0, 2, 2], t: { title: '风起云涌 第2章 作者：张三', author: 'up' }, url: '' },
+    ]), '风起云涌【1-2】作者：张三.txt', 'buildMergedName 无【】多帖合集剥除末尾单章标记');
+
+    // 12.5 Pixiv: seriesAll 遇 order=0 与跨页重叠不提前截断、extractCookie 空值、uploadedimage-page、重排回滚、writeMeta、forceUsers 清理、pixivSetCookie
+    const pxApi = new PixivApi({
+      async getJson(u) {
+        if (u.includes('/ajax/novel/series/700')) return { id: '700', title: '测试系列', userId: '1', userName: '作者', publishedContentCount: 31 };
+        if (!u.includes('last_order=')) {
+          const arr = Array.from({ length: 29 }, (_, idx) => ({ id: String(100 + idx), series: { contentOrder: 31 - idx } }));
+          arr.push({ id: '999', series: { contentOrder: 0 } });
+          return { page: { seriesContents: arr } };
+        }
+        return {
+          page: {
+            seriesContents: [
+              { id: '128', series: { contentOrder: 3 } },
+              { id: '129', series: { contentOrder: 2 } },
+              { id: '130', series: { contentOrder: 1 } },
+            ],
+          },
+        };
+      },
+    });
+    const seriesAllRes = await pxApi.seriesAll('700');
+    eq(seriesAllRes.chapters.length, 32, 'Pixiv seriesAll 遇 order=0 与跨页重叠不提前中止翻页');
+
+    eq(extractCookie('PHPSESSID='), '', 'extractCookie 空值 PHPSESSID= 返回空串');
+    eq(extractCookie('a=1; PHPSESSID=; b=2'), '', 'extractCookie 整段内空 PHPSESSID= 返回空串');
+    eq(renderContent('前[uploadedimage:12345-1]后'), { text: '前［内嵌插图］后', unknown: [] }, 'renderContent 还原带页码后缀的 uploadedimage');
+
+    const rollbackRoot = folder('px-rollback');
+    const rbCore = new PixivCore({ outputRoot: rollbackRoot, saveUrlNote: false, saveMeta: true });
+    let rbStep = 0;
+    rbCore.api = {
+      async seriesAll() {
+        return {
+          meta: { id: '800', title: '回滚系列', userId: '2', userName: '作者', publishedContentCount: rbStep ? 2 : 1 },
+          chapters: rbStep ? [{ id: '1', order: 2 }, { id: '2', order: 1 }] : [{ id: '1', order: 1 }],
+        };
+      },
+      async novel(id) {
+        return { id, title: '章' + id, userId: '2', userName: '作者', content: '正文' + id, tags: [], createDate: '', uploadDate: '', wordCount: 3, xRestrict: 0, seriesNav: null };
+      },
+    };
+    await rbCore.downloadSeries('800');
+    const rbDir = rbCore.writer.safePath(rbCore.writer.manifest.series['800'].dir);
+    const oldTxtPath = rbCore.writer.chapterPathInDir(rbDir, 1, '章1');
+    const oldMetaPath = oldTxtPath.replace(/\.txt$/i, '') + '.meta.json';
+    const origSaveText = rbCore.writer.saveText.bind(rbCore.writer);
+    rbCore.writer.saveText = (file, text, opts) => {
+      if (String(file).endsWith('.meta.json') && opts && opts.overwrite) throw new Error('模拟元数据写盘异常');
+      return origSaveText(file, text, opts);
+    };
+    rbStep = 1;
+    await rbCore.downloadSeries('800');
+    rbCore.writer.saveText = origSaveText;
+    eq(fs.existsSync(oldTxtPath), true, 'Pixiv 重排异常时回滚恢复当前章原文件名');
+    eq(fs.existsSync(oldMetaPath), true, 'Pixiv 重排异常时回滚恢复当前章原 .meta.json');
+    eq(fs.readFileSync(oldTxtPath, 'utf8').split(/\r?\n/)[0], '第1话 章1', 'Pixiv 重排异常时恢复原首行话数');
+    eq(fs.readdirSync(rbDir).some((n) => n.includes('.reorder-')), false, 'Pixiv 重排回滚后不留 .reorder-*.tmp 临时文件');
+    eq(rbCore.writer.manifest.series['800'].files.find((f) => f.id === '1').order, 1, 'Pixiv 重排回滚恢复 manifest 原 order');
+
+    // downloadSeries 跳过已有章节且 .meta.json 存在时不覆写；.meta.json 缺失时补写
+    const skipMetaRoot = folder('px-skip-meta');
+    const smCore = new PixivCore({ outputRoot: skipMetaRoot, saveUrlNote: false, saveMeta: true });
+    let writeMetaCount = 0;
+    const origWriteMeta = smCore.writer.writeMeta.bind(smCore.writer);
+    smCore.writer.writeMeta = (...args) => { writeMetaCount++; return origWriteMeta(...args); };
+    smCore.api = {
+      async seriesAll() { return { meta: { id: '801', title: 'S', userId: '3', userName: 'A', publishedContentCount: 1 }, chapters: [{ id: '51', order: 1 }] }; },
+      async novel() { return { id: '51', title: 'T', userId: '3', userName: 'A', content: '正文', tags: [] }; },
+    };
+    await smCore.downloadSeries('801');
+    eq(writeMetaCount, 1, '首次下载写入 .meta.json');
+    smCore.writer.manifest.series['801'].files = [];
+    await smCore.downloadSeries('801');
+    eq(writeMetaCount, 1, '磁盘文件跳过且 .meta.json 存在时不重复覆写');
+    const chap51Path = smCore.writer.safePath(smCore.writer.manifest.series['801'].files[0].file);
+    const chap51Meta = chap51Path.replace(/\.txt$/i, '') + '.meta.json';
+    fs.unlinkSync(chap51Meta);
+    smCore.writer.manifest.series['801'].files = [];
+    await smCore.downloadSeries('801');
+    eq([writeMetaCount, fs.existsSync(chap51Meta)], [2, true], '仅 .meta.json 缺失时补写元数据');
+
+    // ScrapeManager.openSeriesOutput 复用 Writer 校验与读取
+    const osRoot = folder('scrape-open-series');
+    const osSeriesDir = path.join(osRoot, '作者 [1]', '系列 [77]');
+    fs.mkdirSync(osSeriesDir, { recursive: true });
+    fs.writeFileSync(path.join(osRoot, 'pixiv-manifest.json'), JSON.stringify({
+      version: 2,
+      novels: {},
+      series: { 77: { title: '系列', author: '作者', dir: '作者 [1]/系列 [77]', files: [] } },
+    }));
+    const { ScrapeManager: Sm12 } = load('src/service/scrape.js', {
+      vscode: {
+        window: { createOutputChannel: () => ({ appendLine() {}, show() {}, dispose() {} }), showWarningMessage() {}, setStatusBarMessage() {} },
+        workspace: { getConfiguration: () => ({ get: (_k, d) => d }) },
+        env: { openExternal: async () => {} },
+        Uri: { file: (p) => ({ fsPath: p }) },
+      },
+    });
+    const sm12 = new Sm12({ subscriptions: [] });
+    sm12.pixivOutputRoot = () => osRoot;
+    sm12.openOutputDir = () => {};
+    eq(sm12.openSeriesOutput('77'), osSeriesDir, 'openSeriesOutput 正确定位有效系列目录');
+    fs.writeFileSync(path.join(osRoot, 'pixiv-manifest.json'), '{坏json');
+    eq(sm12.openSeriesOutput('77'), null, 'openSeriesOutput 对损坏 manifest 拦截返回 null');
+
+    const fuCore = new PixivCore({ outputRoot: folder('px-force-user') });
+    fuCore.clearUser('42');
+    fuCore.api.userBrief = async () => { throw new Error('用户查询失败'); };
+    await assert.rejects(fuCore.downloadUser('42'), /用户查询失败/); pass++;
+    eq(fuCore.forceUsers.has('42'), false, 'downloadUser 异常后清理 forceUsers 避免泄漏');
+
+    // pixivSetCookie 放行含追踪前缀但有 PHPSESSID 的整段 Cookie，拒绝空 PHPSESSID=
+    const cookieSecrets = [];
+    const cookieCmds = {};
+    const cookieErrors = [];
+    load('src/commands/scrape.js', {
+      vscode: {
+        window: {
+          showInputBox: async () => nextCookieInput,
+          showInformationMessage() {},
+          showWarningMessage() {},
+          showErrorMessage(m) { cookieErrors.push(m); },
+        },
+      },
+      '../service/scrape': { parseCool18Entries: () => [], isCool18ish: () => false, parsePixivInput: () => [] },
+    }).registerScrapeCommands({
+      reg: (n, f) => { cookieCmds[n] = f; },
+      panel: { postScrapeState() {} },
+      scrape: { setCookie: async (v) => { cookieSecrets.push(v); }, log() {} },
+    });
+    let nextCookieInput = 'uids=track_abc; PHPSESSID=12345678_validSessionToken; other=1';
+    await cookieCmds.pixivSetCookie();
+    eq(cookieSecrets.length, 1, 'pixivSetCookie 放行带 uids 前缀但包含有效 PHPSESSID 的整段 Cookie');
+    nextCookieInput = 'PHPSESSID=';
+    await cookieCmds.pixivSetCookie();
+    eq(cookieSecrets.length, 1, 'pixivSetCookie 拦截空值 PHPSESSID=');
+    eq(cookieErrors.length, 1, 'pixivSetCookie 对空值 PHPSESSID= 给出明确错误提示');
+
+    // 12.6 Checker / editor / organize / navigation / files / batch / panel
+    const ck12Diags = new Map();
+    const { Checker: Ck12 } = load('src/service/checker.js', {
+      vscode: {
+        Diagnostic: class { constructor(r, m, s) { this.range = r; this.message = m; this.severity = s; } },
+        DiagnosticSeverity: { Warning: 1 },
+        Range: class { constructor(a, b, c, d) { this.start = { line: a, character: b }; this.end = { line: c, character: d }; } },
+        StatusBarAlignment: { Right: 1 },
+        window: { activeTextEditor: null, createStatusBarItem: () => ({ show() {}, hide() {} }), setStatusBarMessage() {} },
+        languages: {
+          createDiagnosticCollection: () => ({
+            get: (u) => ck12Diags.get(u.toString()),
+            set: (u, v) => ck12Diags.set(u.toString(), v),
+            delete: (u) => ck12Diags.delete(u.toString()),
+            clear: () => ck12Diags.clear(),
+            dispose() {},
+          }),
+        },
+        workspace: { getConfiguration: () => ({ get: (_k, d) => d }) },
+      },
+    });
+    const ck12 = new Ck12({ subscriptions: [] });
+    const cacheDoc = { uri: { scheme: 'file', toString: () => 'file:///cache12.txt' }, version: 1, lineCount: 1, languageId: 'plaintext', isClosed: false, lineAt: () => ({ text: '正文' }) };
+    ck12.fullScan(cacheDoc);
+    ck12.schedule(cacheDoc, 5000);
+    eq(ck12.counts(cacheDoc.uri).pending, true, 'schedule 进入防抖等待置为 pending');
+    ck12.manualScan(cacheDoc);
+    eq(ck12.counts(cacheDoc.uri).pending, false, '缓存命中时仍清除 pendingUris 不永久卡在扫描中');
+    eq(ck12.timers.has(cacheDoc.uri.toString()), false, '缓存命中发布结果时清理挂起定时器');
+
+    let rejJob1;
+    let resJob2;
+    let jobSeq = 0;
+    ck12.analysis = {
+      run: () => (++jobSeq === 1 ? new Promise((_r, rej) => { rejJob1 = rej; }) : new Promise((res) => { resJob2 = res; })),
+      dispose() {},
+    };
+    const raceDoc = { uri: { scheme: 'file', toString: () => 'file:///race12.txt' }, version: 1, lineCount: 9000, languageId: 'plaintext', isClosed: false, lineAt: () => ({ text: '正文' }) };
+    const raceP1 = ck12.fullScan(raceDoc);
+    ck12.scanJobs.delete(raceDoc);
+    const raceP2 = ck12.fullScan(raceDoc);
+    rejJob1(new Error('旧任务失败'));
+    await assert.rejects(raceP1, /旧任务失败/); pass++;
+    eq(ck12.counts(raceDoc.uri).pending, true, '过期扫描任务失败不清除新任务 pending 状态');
+    eq(ck12.counts(raceDoc.uri).failed, false, '过期扫描任务失败不污染 failed 状态');
+    resJob2({ ws: [], mid: [], short: [], quote: [] });
+    await raceP2;
+    eq(ck12.counts(raceDoc.uri).ready, true, '新扫描任务正常完成并进入 ready');
+    ck12.reset();
+
+    // applyLines 小文件零改动跳过 applyEdit
+    let smallEditCalls = 0;
+    const smallEditorMod = load('src/core/editor.js', {
+      vscode: {
+        EndOfLine: { CRLF: 2, LF: 1 },
+        WorkspaceEdit: class { replace() {} },
+        workspace: { applyEdit: async () => { smallEditCalls++; return true; } },
+        window: { showInformationMessage() {}, showErrorMessage() {} },
+      },
+    });
+    const smallNoopOk = await smallEditorMod.applyLines({
+      document: { uri: { toString: () => 'file:///s.txt' }, eol: 1, lineCount: 2, lineAt: (i) => ({ text: ['a', 'b'][i] }) },
+    }, ['a', 'b'], '无改动');
+    eq([smallNoopOk, smallEditCalls], [true, 0], 'applyLines 小文件零改动也不触发多余 WorkspaceEdit');
+
+    // organize: merge 纯拆行文案、checkChapters 乱序报告、jumpToEllipsisSingle 使用 activeEd
+    const org12Msgs = [];
+    const org12Cmds = {};
+    const focusedEd = {
+      document: { uri: { scheme: 'file' }, isClosed: false, lineCount: 2, lineAt: () => ({ text: 'x' }) },
+      revealRangeCalls: 0,
+      revealRange() { this.revealRangeCalls++; },
+      selection: null,
+    };
+    const origEd12 = {
+      document: { fileName: 'm.txt', uri: { scheme: 'file' }, eol: 1, version: 1, isClosed: false, lineCount: 3, lineAt: (i) => ({ text: ['　　甲。　　乙。', '第一章', '第三章\n第二章'][i] || '' }) },
+      viewColumn: 1,
+      selection: null,
+    };
+    let docLinesMode = 'split';
+    load('src/commands/organize.js', {
+      vscode: {
+        EndOfLine: { CRLF: 2, LF: 1 },
+        Position: class { constructor(l, c) { this.line = l; this.character = c; } },
+        Range: class { constructor(a, b) { this.start = a; this.end = b; } },
+        Selection: class { constructor(a, b) { this.anchor = a; this.active = b; } },
+        TextEditorRevealType: { InCenterIfOutsideViewport: 2 },
+        window: {
+          showInformationMessage: async (m, ...btns) => { org12Msgs.push(m); return btns[0]; },
+          showErrorMessage: async (m) => { org12Msgs.push(m); },
+          showTextDocument: async () => focusedEd,
+        },
+      },
+      '../core/editor': {
+        docLines: () => docLinesMode === 'split'
+          ? ['　　甲。　　乙。']
+          : docLinesMode === 'order'
+            ? ['第一章 起', '第三章 跳', '第二章 倒']
+            : ['前缀・'],
+        docText: () => '',
+        eolOf: () => '\n',
+        applyLines: async (_ed, _lines, msg, actions) => {
+          org12Msgs.push(msg);
+          return Array.isArray(actions) && actions.length ? { ok: true, picked: actions[0] } : true;
+        },
+        noDoc() {},
+      },
+    }).registerOrganizeCommands({
+      reg: (n, f) => { org12Cmds[n] = f; },
+      panel: { editor: () => origEd12, jump() {} },
+      checker: {},
+      cfg: () => ({ get: (_k, d) => d }),
+    });
+    await org12Cmds.merge();
+    eq(org12Msgs[org12Msgs.length - 1].includes('无段内换行需合并'), true, 'merge 仅行内拆段无换行合并时不显示已合并 0 处');
+    docLinesMode = 'order';
+    await org12Cmds.checkChapters();
+    eq(org12Msgs.some((m) => m.includes('乱序 1 处')), true, 'checkChapters 汇报章节乱序');
+    docLinesMode = 'ellipsis';
+    await org12Cmds.normalizeEllipsis();
+    eq([focusedEd.revealRangeCalls > 0, !!(focusedEd.selection && focusedEd.selection.anchor.character === 2)], [true, true], 'jumpToEllipsisSingle 对 showTextDocument 返回的活跃编辑器聚焦选区');
+
+    // navigation: 关闭分项检查时汇总信息注明已关闭
+    const nav12Msgs = [];
+    const nav12Cmds = {};
+    const nav12Vs = {
+      Position: class { constructor(l, c) { this.line = l; this.character = c; } },
+      Range: class { constructor(a, b) { this.start = a; this.end = b; } },
+      Selection: class { constructor(a, b) { this.anchor = a; this.active = b; } },
+      TextEditorRevealType: { InCenterIfOutsideViewport: 2 },
+      workspace: { getConfiguration: () => ({ get: (k, d) => (k === 'shortLineCheck' || k === 'quotePairCheck') ? false : d }) },
+      window: {
+        setStatusBarMessage() {},
+        showInformationMessage(m) { nav12Msgs.push(m); },
+      },
+    };
+    const nav12EditorMod = load('src/core/editor.js', { vscode: nav12Vs });
+    load('src/commands/navigation.js', {
+      vscode: nav12Vs,
+      '../core/editor': nav12EditorMod,
+    }).registerNavigationCommands({
+      reg: (n, f) => { nav12Cmds[n] = f; },
+      panel: { editor: () => ({ document: { uri: { scheme: 'file' }, isClosed: false, lineCount: 1, lineAt: () => ({ text: '  a' }) }, revealRange() {}, selection: null }) },
+      checker: { canCheck: () => true, manualScan: async () => ({ ws: [0], mid: [], midCount: 0, short: [], quote: [], ranges: { blank: [{ line: 0, startCol: 0, endCol: 2 }], short: [], quote: [] } }) },
+    });
+    await nav12Cmds.check();
+    eq(nav12Msgs.pop().includes('标点短行（已关闭）、引号配对（已关闭）'), true, 'navigation check 汇总信息注明已关闭的检查项');
+
+    // files: 拦截 ..txt 与 CON .txt
+    const file12Errors = [];
+    const file12Cmds = {};
+    let nextRenameInput = '..txt';
+    const rnDir = folder('rn12');
+    const rnSrc = path.join(rnDir, 'src.txt');
+    fs.writeFileSync(rnSrc, 'a');
+    load('src/commands/files.js', {
+      vscode: {
+        window: {
+          showInputBox: async () => nextRenameInput,
+          showErrorMessage(m) { file12Errors.push(m); },
+          showInformationMessage() {},
+        },
+      },
+      '../core/editor': { noDoc() {} },
+    }).registerFileCommands({
+      reg: (n, f) => { file12Cmds[n] = f; },
+      panel: { editor: () => ({ document: { uri: { scheme: 'file', fsPath: rnSrc }, isDirty: false } }) },
+      checker: {},
+    });
+    await file12Cmds.renameFile();
+    nextRenameInput = 'CON .txt';
+    await file12Cmds.renameFile();
+    eq(file12Errors.length, 2, 'renameFile 拦截纯点主干 ..txt 与尾随空格保留名 CON .txt');
+
+    // BatchProcessor: 大文件后台分析取消时不误记入 errors
+    const cancelBigDir = folder('batch-big-cancel');
+    fs.writeFileSync(path.join(cancelBigDir, 'big.txt'), '正文'.repeat(200000), 'utf8');
+    const ac12 = new AbortController();
+    const bp12 = new BatchProcessor();
+    const bp12Res = await bp12.processFolder(cancelBigDir, {
+      signal: ac12.signal,
+      backup: false,
+      onProgress: undefined,
+    });
+    eq(bp12Res.errors.length, 0, 'BatchProcessor 大文件常规执行无报错');
+    // 模拟 worker 期间信号触发取消
+    const { BatchProcessor: MockBatch } = load('src/service/batch.js', {
+      '../engine/analysis-worker': {
+        AnalysisWorker: class {
+          run() { ac12.abort(); return Promise.reject(new Error('已取消')); }
+          dispose() {}
+        },
+      },
+    });
+    const bp12Cancel = await new MockBatch().processFolder(cancelBigDir, { signal: ac12.signal, backup: false });
+    eq([bp12Cancel.cancelled, bp12Cancel.errors.length], [true, 0], 'BatchProcessor 大文件后台取消置为 cancelled 不误记 error');
+
+    // PanelManager.update(): 大文件章节分析失败仍推送文件状态与校对计数
+    const pm12Msgs = [];
+    const pm12Logs = [];
+    const { PanelManager: Pm12 } = load('src/ui/panel.js', {
+      vscode: {
+        window: {
+          activeTextEditor: {
+            selection: { active: { line: 0 } },
+            document: { uri: { scheme: 'file', toString: () => 'file:///bigfail12.txt' }, version: 1, lineCount: 9000, lineAt: () => ({ text: '正文' }), fileName: 'bigfail12.txt', isDirty: false, isClosed: false },
+          },
+          createStatusBarItem: () => ({ show() {}, hide() {} }),
+        },
+        workspace: { getConfiguration: () => ({ get: (_k, d) => d }) },
+        StatusBarAlignment: { Right: 1 },
+      },
+    });
+    const pm12 = new Pm12({ subscriptions: [] }, {
+      canCheck: () => true,
+      appliesTo: () => true,
+      counts: () => ({ ws: 2, mid: 1, short: 0, quote: 0, silenced: false, pending: false, failed: false }),
+    }, { log: (m) => pm12Logs.push(m) });
+    pm12.panel = { webview: { postMessage: (m) => pm12Msgs.push(m) } };
+    pm12.analysis = { run: () => Promise.reject(new Error('Worker 崩溃')), dispose() {} };
+    await pm12.update();
+    const upd12 = pm12Msgs.find((m) => m.type === 'update');
+    eq([upd12.hasDocument, upd12.fileName, upd12.wsCount, upd12.chapters.length], [true, 'bigfail12.txt', 2, 0], 'PanelManager 章节后台失败降级空目录并仍刷新文档状态');
+    eq(pm12Logs.some((m) => m.includes('Worker 崩溃')), true, 'PanelManager 章节后台失败写入抓取日志');
   }
 
   console.log('===== 审查回归：通过 ' + pass + '，失败 0 =====');

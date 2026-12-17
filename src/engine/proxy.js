@@ -137,6 +137,9 @@ function isPrivateOrLocalHost(hostname) {
     if ((words[0] & 0xffc0) === 0xfec0) return true; // fec0::/10 deprecated site-local
     if ((words[0] & 0xfe00) === 0xfc00) return true; // fc00::/7 ULA
     if ((words[0] & 0xff00) === 0xff00) return true; // ff00::/8 multicast
+    if (words.slice(0, 6).every((w) => w === 0)) {
+      return isEmbeddedPrivateIpv4(words[6], words[7]); // ::a.b.c.d (IPv4-compatible)
+    }
     if (words.slice(0, 5).every((w) => w === 0) && words[5] === 0xffff) {
       return isEmbeddedPrivateIpv4(words[6], words[7]); // ::ffff:a.b.c.d
     }
@@ -176,6 +179,14 @@ function consumeResponseBuffer(res, maxBytes = 30 * 1024 * 1024) {
       reject(err);
     };
 
+    const DEFAULT_LIMIT = 30 * 1024 * 1024;
+    const limitLabel = maxBytes === DEFAULT_LIMIT
+      ? '30MB'
+      : (maxBytes >= 1024 * 1024 && maxBytes % (1024 * 1024) === 0
+        ? (maxBytes / (1024 * 1024)) + 'MB'
+        : maxBytes + ' 字节');
+    const sizeLimitError = () => new Error('响应超过 ' + limitLabel + '，疑似异常');
+
     if (!isCompressed) {
       const chunks = [];
       let size = 0;
@@ -183,11 +194,16 @@ function consumeResponseBuffer(res, maxBytes = 30 * 1024 * 1024) {
         if (settled) return;
         size += c.length;
         if (size > maxBytes) {
-          return failAndClose(new Error('响应超过 30MB，疑似异常'));
+          return failAndClose(sizeLimitError());
         }
         chunks.push(c);
       });
       res.on('aborted', () => failAndClose(new Error('响应连接中断')));
+      res.on('close', () => {
+        if (!settled && res.complete === false) {
+          failAndClose(new Error('响应连接中断'));
+        }
+      });
       res.on('end', () => {
         if (settled) return;
         if (res.complete === false) return failAndClose(new Error('响应未完整传输'));
@@ -208,7 +224,7 @@ function consumeResponseBuffer(res, maxBytes = 30 * 1024 * 1024) {
         if (settled) return;
         outSize += chunk.length;
         if (outSize > maxBytes) {
-          return failAndClose(new Error('响应超过 30MB，疑似异常'));
+          return failAndClose(sizeLimitError());
         }
         outChunks.push(chunk);
       });
@@ -250,11 +266,16 @@ function consumeResponseBuffer(res, maxBytes = 30 * 1024 * 1024) {
       if (settled) return;
       rawSize += c.length;
       if (rawSize > maxBytes) {
-        return failAndClose(new Error('响应超过 30MB，疑似异常'));
+        return failAndClose(sizeLimitError());
       }
       feedChunk(c);
     });
     res.on('aborted', () => failAndClose(new Error('响应连接中断')));
+    res.on('close', () => {
+      if (!settled && res.complete === false) {
+        failAndClose(new Error('响应连接中断'));
+      }
+    });
     res.on('end', () => {
       if (settled) return;
       if (res.complete === false) return failAndClose(new Error('响应未完整传输'));

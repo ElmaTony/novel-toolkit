@@ -41,11 +41,12 @@ function registerFileCommands({ reg, panel, checker }) {
       return;
     }
     const stem = clean.slice(0, clean.length - ext.length);
-    if (!stem || !stem.trim()) {
-      return vscode.window.showErrorMessage('请输入有效的文件名（不能只包含扩展名）');
+    const trimmedStem = stem.trim();
+    if (!trimmedStem || /^\.+$/.test(trimmedStem)) {
+      return vscode.window.showErrorMessage('请输入有效的文件名（不能只包含扩展名或纯点号）');
     }
-    if (/[\x00-\x1f]/.test(clean) || /[. ]$/.test(clean) ||
-        /^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(\..*)?$/i.test(stem)) {
+    if (/[\x00-\x1f]/.test(clean) || /[. ]$/.test(clean) || /[. ]$/.test(stem) ||
+        /^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(\..*)?$/i.test(trimmedStem)) {
       return vscode.window.showErrorMessage('文件名含非法字符/Windows 保留名（CON、NUL 等），或以点/空格结尾');
     }
     if (/[\\/:*?"<>|]/.test(clean) || path.basename(clean) !== clean || path.dirname(path.resolve(dir, clean)) !== path.resolve(dir)) {

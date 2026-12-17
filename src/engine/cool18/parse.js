@@ -109,11 +109,20 @@ function extractThread(page, opts = {}) {
   const bodyHtml = m[1];
 
   const links = [];
-  for (const am of bodyHtml.matchAll(ANCHOR_RE)) {
+  const linkIndexByTid = new Map();
+  for (const am of stripHtmlNoise(bodyHtml).matchAll(ANCHOR_RE)) {
     const href = unescapeEntities(am[1] || am[2] || am[3] || '');
-    const tm = href.match(/tid=(\d+)/);
+    const tm = href.match(/tid=(\d+)/i);
     if (tm) {
-      links.push({ tid: Number(tm[1]), text: cleanText(am[4]) });
+      const tid = Number(tm[1]);
+      const text = cleanText(am[4]);
+      if (linkIndexByTid.has(tid)) {
+        const existing = links[linkIndexByTid.get(tid)];
+        if (!existing.text && text) existing.text = text;
+        continue;
+      }
+      linkIndexByTid.set(tid, links.length);
+      links.push({ tid, text });
     }
   }
 
@@ -364,7 +373,7 @@ function cnNumeral(str) {
 const PART_MAP = { 前: 1, 上: 1, 中: 2, 下: 3, 后: 3, 後: 3 };
 const C18_NUM_CHARS = '〇零一二三四五六七八九十百千万萬两兩廿卅卌0-9０-９';
 const VOL_TOKEN_RE = new RegExp('第\\s*([' + C18_NUM_CHARS + ']{1,8})\\s*卷(?![章节節话話回集部])|(?:^|[(\\[【\\s])卷([' + C18_NUM_CHARS + ']{1,8})', 'g');
-const CHAP_RANGE_RE = new RegExp('第\\s*([' + C18_NUM_CHARS + ']{1,8})\\s*[章节節回部集话話]?\\s*[-~～至到]\\s*第?\\s*([' + C18_NUM_CHARS + ']{1,8})\\s*[章节節回部集话話]');
+const CHAP_RANGE_RE = new RegExp('第\\s*([' + C18_NUM_CHARS + ']{1,8})\\s*(?:[章节節回部集话話]\\s*[-~～至到]\\s*第?\\s*([' + C18_NUM_CHARS + ']{1,8})(?:\\s*[章节節回部集话話])?(?![0-9０-９])|[-~～至到]\\s*第?\\s*([' + C18_NUM_CHARS + ']{1,8})\\s*[章节節回部集话話])');
 const CHAP_SINGLE_RE = new RegExp('第\\s*([' + C18_NUM_CHARS + ']{1,8})\\s*[章节節回部集话話]', 'g');
 
 function partIndex(s) {
@@ -395,7 +404,7 @@ function chapterKey(text, tid) {
   const rm = sRest.match(CHAP_RANGE_RE);
   if (rm) {
     const a = parseBoundNumber(rm[1]);
-    const b = parseBoundNumber(rm[2]);
+    const b = parseBoundNumber(rm[2] || rm[3]);
     if (a !== null && b !== null) {
       chap = Math.min(a, b);
       chapEnd = Math.max(a, b);
@@ -448,7 +457,7 @@ function parseSearchResults(page) {
   for (const m of String(page || '').matchAll(ANCHOR_RE)) {
     const text = cleanText(m[4]);
     const href = unescapeEntities(m[1] || m[2] || m[3] || '');
-    const tidM = href.match(/tid=(\d+)/);
+    const tidM = href.match(/tid=(\d+)/i);
     if (!tidM || !text) {
       continue;
     }
@@ -483,12 +492,21 @@ function parseEntries(text, logFn = () => {}) {
     if (!s || s.startsWith('#')) {
       continue;
     }
-    let m = s.match(/tid=(\d+)/);
-    if (!m) {
-      m = s.match(/^(\d{6,})$/);
+    const tidMatches = [...s.matchAll(/tid=(\d+)/gi)];
+    if (tidMatches.length) {
+      for (const tm of tidMatches) {
+        if (seen.has(tm[1])) {
+          logFn('[跳过] 重复 tid=' + tm[1]);
+          continue;
+        }
+        seen.add(tm[1]);
+        entries.push(BBS4 + tm[1]);
+      }
+      continue;
     }
+    const m = s.match(/^(\d{6,})$/);
     if (!m) {
-      if (/https?:\/\//.test(s)) {
+      if (/https?:\/\//i.test(s)) {
         logFn('[忽略] 链接里没有 tid: ' + raw.trim().slice(0, 70));
       }
       continue;
@@ -504,7 +522,7 @@ function parseEntries(text, logFn = () => {}) {
 }
 
 function isCool18ish(text) {
-  return /cool18\.com|tid=\d+|(?:^|\s)\d{6,}(?:\s|$)/m.test(String(text || ''));
+  return /cool18\.com|tid=\d+|(?:^|\s)\d{6,}(?:\s|$)/im.test(String(text || ''));
 }
 
 module.exports = {

@@ -189,6 +189,18 @@ ok('HTML 注入脚本与 panel-script 模块一致', !!m && m[1].trim() === webv
     elements.chapters.scrollTop = 0;
     click({ action: 'locate' });
     ok('目录: 搜索过滤态点定位当前章自动清空搜索并保留当前高亮', elements.search.value === '' && elements.chapters.children.some((ch) => ch.dataset && ch.dataset.line === 1 && ch.className.includes('current')));
+
+    // v0.20.6 切回整理页自动滚动至当前章、前置提示点标红
+    click({ tab: 'scrape' });
+    elements.chapters.children.forEach((ch, idx) => { ch.offsetTop = (idx + 1) * 180; });
+    elements.chapters.scrollTop = 0;
+    listeners.message({ data: { type: 'cursor', line: 20 } });
+    click({ tab: 'organize' });
+    ok('目录: 从抓取页切回整理页时自动滚动到当前章节', elements.chapters.scrollTop > 0);
+    listeners.message({ data: { type: 'task', running: false, text: '先打开一个含 cool18 链接的文件再点（每行一个链接或帖子 ID）' } });
+    ok('校验失败: 先打开提示状态点标红', elements.taskDot.className === 'dot error');
+    listeners.message({ data: { type: 'task', running: false, text: '已有抓取任务进行中，请等它完成或先取消' } });
+    ok('校验失败: 任务冲突提示状态点标红', elements.taskDot.className === 'dot error');
   } catch (e) {
     ok('冒烟: 脚本执行异常 ' + (e && e.message), false);
   }

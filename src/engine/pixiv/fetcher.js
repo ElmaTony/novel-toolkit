@@ -32,6 +32,7 @@ function extractCookie(input) {
   const s = String(input || '').replace(/[\r\n\x00-\x1f]+/g, ' ').trim();
   if (!s) return '';
   if (!s.includes('=') && /^[\w%\-+.~]+$/.test(s)) return 'PHPSESSID=' + s;
+  if (/(?:^|[;\s])PHPSESSID=(?:$|[\s;])/i.test(s)) return '';
   const m = s.match(/(?:^|[;\s])PHPSESSID=([^;\s]+)/i);
   if (m) return 'PHPSESSID=' + m[1];
   return s;

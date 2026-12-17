@@ -225,6 +225,10 @@ class BatchProcessor {
         else results.unchanged++;
         if (opts.onProgress) opts.onProgress(file, r, results.files.length, runnableFiles.length);
       } catch (e) {
+        if (this.cancelled || isCancelled(opts.signal)) {
+          results.cancelled = true;
+          break;
+        }
         results.errors.push(file + ' (' + e.message + ')');
       }
     }

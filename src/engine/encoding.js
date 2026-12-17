@@ -100,13 +100,18 @@ function detectEncoding(buf) {
     return 'utf8bom';
   }
 
-  // BOM 之外的歧义字节优先按合法 UTF-8 保留；含 NUL 时再识别 UTF-16。
-  if (!buf.includes(0)) {
+  // BOM 之外的歧义字节优先按合法 UTF-8 保留；若含 NUL，先排查 UTF-16，再兜底严格 UTF-8 校验。
+  const hasNul = buf.includes(0);
+  if (!hasNul) {
     try { new TextDecoder('utf-8', { fatal: true }).decode(buf); return 'utf8'; }
     catch (e) { /* 不是 UTF-8 */ }
   }
   const u16 = looksLikeUtf16(buf);
   if (u16) return u16;
+  if (hasNul) {
+    try { new TextDecoder('utf-8', { fatal: true }).decode(buf); return 'utf8'; }
+    catch (e) { /* 不是 UTF-8 */ }
+  }
   const gb = scoreDoubleByte(buf, 'gb18030');
   const big5 = scoreDoubleByte(buf, 'big5');
   // 高频特征字是"可读性"的直接证据：GB 解 Big5 文本会得到一堆罕用字，特征字命中≈0。

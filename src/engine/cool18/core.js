@@ -37,6 +37,7 @@ function buildMergedName(items) {
   const title = String(first.title || '');
 
   let author = '';
+  let bareTailAuthor = '';
   for (const it of items) {
     const tStr = String((it && it.t && it.t.title) || '');
     const am = tStr.match(/作者[:：_\s]*([^\s（(【）)】]+)/);
@@ -49,6 +50,7 @@ function buildMergedName(items) {
     const tm = title.match(/(?:完[）)]|[）)]|\d完)\s*([^\s（(【）)】]{2,12})\s*$/);
     if (tm) {
       author = tm[1];
+      bareTailAuthor = tm[1];
     }
   }
   if (!author) {
@@ -83,11 +85,21 @@ function buildMergedName(items) {
     }
   }
   if (!book) {
-    book = title
+    const baseBook = title
       .replace(/[（(]\s*第?\s*[0-9０-９]+\s*[-－—–~～]\s*[0-9０-９]+\s*[章节節回部集话話]?\s*完?\s*[）)]/g, '')
       .replace(/[（(]\s*\d+\s*-\s*\d+\s*完?\s*[）)]/g, '')
       .replace(/作者[:：_][^）)】]*/g, '')
       .replace(/\s+$/, '');
+    let cleaned = baseBook;
+    if (bareTailAuthor) {
+      const escapedAuthor = bareTailAuthor.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      cleaned = cleaned.replace(new RegExp('\\s*' + escapedAuthor + '\\s*$'), '');
+    }
+    cleaned = cleaned.replace(/\s*(?:[（(]\s*完\s*[）)]|【\s*完\s*】)\s*/g, ' ').replace(/\s+$/, '');
+    if (items.length > 1) {
+      cleaned = cleaned.replace(/\s*(?:[（(]\s*)?第\s*[0-9０-９〇零一二三四五六七八九十百千万萬两兩廿卅卌]{1,9}\s*[章节節回部集话話](?:\s*[）)])?\s*$/, '');
+    }
+    book = cleaned.trim() || baseBook.trim() || title.trim();
   }
   return sanitizeName(book + tag + '作者：' + author) + '.txt';
 }
@@ -203,7 +215,7 @@ class Cool18Core {
         const item = queue.shift();
         const url = item.url;
         const via = item.via || '';
-        const tm = url.match(/tid=(\d+)/);
+        const tm = url.match(/tid=(\d+)/i);
         if (tm && seen.has(tm[1])) {
           continue;
         }

@@ -81,7 +81,7 @@ class Checker {
       return this.publish(doc, r);
     };
     if (cached && version !== undefined && cached.version === version && cached.signature === signature) {
-      if (!force && !wasSilenced && this.scannedUris.has(key)) {
+      if (!force && !wasSilenced && !this.pendingUris.has(key) && this.scannedUris.has(key)) {
         return this._summarizeResult(doc, cached.result);
       }
       return publish(cached.result);
@@ -104,7 +104,9 @@ class Checker {
     this.pendingUris.add(key);
     this.notify();
     job.promise = this.analysis.run('scan', { text, options }).then(result => {
-      if (this.scanJobs.get(doc) === job) this.scanJobs.delete(doc);
+      const isCurrent = this.scanJobs.get(doc) === job;
+      if (isCurrent) this.scanJobs.delete(doc);
+      if (!isCurrent) return;
       if (this.scanEpoch !== epoch || this.silenced.has(key) || this.disposed || doc.isClosed || doc.version !== version || !isStillEligible()) {
         if (!this.scanJobs.has(doc) && (!this.timers.has(key) || doc.isClosed || this.silenced.has(key) || !isStillEligible()) && this.pendingUris.delete(key)) {
           this.notify();
@@ -113,15 +115,15 @@ class Checker {
       }
       return publish(result);
     }, err => {
-      if (this.scanJobs.get(doc) === job) this.scanJobs.delete(doc);
-      if (!this.scanJobs.has(doc)) {
-        const keepPending = this.timers.has(key) && !this.disposed && !doc.isClosed && !this.silenced.has(key) && isStillEligible();
-        if (!keepPending) this.pendingUris.delete(key);
-        if (!this.disposed && !doc.isClosed && this.scanEpoch === epoch && !this.silenced.has(key) && doc.version === version && isStillEligible() && !keepPending) {
-          this.failedUris.add(key);
-        }
-        this.notify();
+      const isCurrent = this.scanJobs.get(doc) === job;
+      if (!isCurrent) throw err;
+      this.scanJobs.delete(doc);
+      const keepPending = this.timers.has(key) && !this.disposed && !doc.isClosed && !this.silenced.has(key) && isStillEligible();
+      if (!keepPending) this.pendingUris.delete(key);
+      if (!this.disposed && !doc.isClosed && this.scanEpoch === epoch && !this.silenced.has(key) && doc.version === version && isStillEligible() && !keepPending) {
+        this.failedUris.add(key);
       }
+      this.notify();
       throw err;
     });
     return job.promise;
@@ -160,6 +162,11 @@ class Checker {
 
   publish(doc, r) {
     const key = doc.uri.toString();
+    const pendingTimer = this.timers.get(key);
+    if (pendingTimer) {
+      clearTimeout(pendingTimer);
+      this.timers.delete(key);
+    }
     this.pendingUris.delete(key);
     this.failedUris.delete(key);
     this.scannedUris.add(key);

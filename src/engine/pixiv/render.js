@@ -15,7 +15,7 @@ function renderContent(raw, opts = {}) {
   text = text.replace(/\[jumpuri:([^\[\]>]+?)\s*>\s*([^\[\]\s]+)\]/g, (m, label, url) => `${label.trim()}（${url.trim()}）`);
   text = text.replace(/\[jumpuri:([^\[\]:]+):([^\[\]]+)\]/g, (m, label, url) => `${label.trim()}（${url.trim()}）`);
   text = text.replace(/\[pixivimage:(\d+)(?:-\d+)?\]/g, (m, id) => `［插图］https://www.pixiv.net/artworks/${id}`);
-  text = text.replace(/\[uploadedimage:\d+\]/g, () => '［内嵌插图］');
+  text = text.replace(/\[uploadedimage:\d+(?:-\d+)?\]/g, () => '［内嵌插图］');
   text = text.replace(/\[\[rb:([^>\[\]]+)>([^\[\]]+)\]\]/g, (m, base, ruby) => (rubyKeep ? `${base.trim()}（${ruby.trim()}）` : base.trim()));
   text = text.replace(/\[rb:([^>\[\]]+)>([^\[\]]+)\]/g, (m, base, ruby) => (rubyKeep ? `${base.trim()}（${ruby.trim()}）` : base.trim()));
   text = text.replace(/\[chapter:((?:[^\[\]\n]|\[[^\[\]\n]*\])*)\]/g, (m, t) => t);

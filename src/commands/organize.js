@@ -116,19 +116,26 @@ async function jumpToEllipsisSingle(editor, singles) {
     if (!chosen || editor.document.isClosed) return;
     target = chosen.single;
   }
+  if (target.line < 0 || target.line >= editor.document.lineCount) {
+    return;
+  }
   if (typeof vscode.Position === 'function' && typeof vscode.Range === 'function' && typeof vscode.Selection === 'function') {
     const col = Math.max(0, target.col || 0);
     const start = new vscode.Position(target.line, col);
     const end = new vscode.Position(target.line, col + 1);
+    let activeEd = editor;
     if (vscode.window && typeof vscode.window.showTextDocument === 'function' && editor.document.uri) {
       try {
-        await vscode.window.showTextDocument(editor.document, { viewColumn: editor.viewColumn, preserveFocus: false });
+        activeEd = (await vscode.window.showTextDocument(editor.document, { viewColumn: editor.viewColumn, preserveFocus: false })) || editor;
       } catch (_) { /* ignore */ }
     }
-    if (typeof editor.revealRange === 'function') {
-      editor.revealRange(new vscode.Range(start, end), vscode.TextEditorRevealType && vscode.TextEditorRevealType.InCenterIfOutsideViewport);
+    if (!activeEd || !activeEd.document || activeEd.document.isClosed || target.line >= activeEd.document.lineCount) {
+      return;
     }
-    editor.selection = new vscode.Selection(start, end);
+    if (typeof activeEd.revealRange === 'function') {
+      activeEd.revealRange(new vscode.Range(start, end), vscode.TextEditorRevealType && vscode.TextEditorRevealType.InCenterIfOutsideViewport);
+    }
+    activeEd.selection = new vscode.Selection(start, end);
   }
 }
 
@@ -153,11 +160,10 @@ function registerOrganizeCommands({ reg, panel, checker, cfg }) {
       return vscode.window.showInformationMessage('没有需要合并的段内换行 ' + hint);
     }
     const info = r.indentParagraphs > 0 ? '，识别到 ' + r.indentParagraphs + ' 个缩进段落' : '';
-    await applyLines(
-      editor,
-      nextLines,
-      '已合并 ' + r.merged + ' 处段内换行（共 ' + r.paragraphs + ' 段' + info + '）；不满意可 Ctrl+Z 撤销'
-    );
+    const msg = r.merged > 0
+      ? '已合并 ' + r.merged + ' 处段内换行（共 ' + r.paragraphs + ' 段' + info + '）；不满意可 Ctrl+Z 撤销'
+      : '已整理段落排版（共 ' + r.paragraphs + ' 段' + info + '，无段内换行需合并）；不满意可 Ctrl+Z 撤销';
+    await applyLines(editor, nextLines, msg);
   });
 
   reg('dedent', async () => {
@@ -371,7 +377,7 @@ function registerOrganizeCommands({ reg, panel, checker, cfg }) {
       msg += '（' + r.totalUnparsed + ' 章无编号，如序章/番外，不参与检查）';
     }
     if (!r.totalMissing) {
-      msg += '：编号连续，无缺失';
+      msg += r.totalOutOfOrder > 0 ? '：无缺章，但存在章节乱序' : '：编号连续，无缺失';
     } else {
       const parts = r.groups
         .filter((g) => g.missing.length)
@@ -380,6 +386,9 @@ function registerOrganizeCommands({ reg, panel, checker, cfg }) {
     }
     if (r.totalDuplicates) {
       msg += '；重复编号 ' + r.totalDuplicates + ' 个（' + r.duplicateSamples.slice(0, 3).join('、') + '）';
+    }
+    if (r.totalOutOfOrder) {
+      msg += '；乱序 ' + r.totalOutOfOrder + ' 处（' + (r.outOfOrderSamples || []).slice(0, 3).join('、') + '）';
     }
     if (Array.isArray(r.warnings) && r.warnings.length) {
       msg += '（提示：' + r.warnings.join('；') + '，若为截取片段或跨卷续号属正常）';
@@ -616,6 +625,7 @@ function registerOrganizeCommands({ reg, panel, checker, cfg }) {
     // 阶段 3: 写回文档与输出正式清单（先写回使文档进入 dirty 再关预览标签，避免 Preview Tab 被回收关闭）
     if (_t2sRunning) {
       if (previewKey) await closePreviewTab(previewKey);
+      vscode.window.showInformationMessage('已有另一项繁简转换正在运行中，请稍候重试');
       return;
     }
     _t2sRunning = true;

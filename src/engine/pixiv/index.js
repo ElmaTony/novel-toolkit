@@ -236,6 +236,8 @@ class PixivCore {
               }
               const oldHead = chapterTitleLine(st.oldOrder, st.known.title);
               const newHead = chapterTitleLine(st.newOrder, st.known.title);
+              const rec = { st, newMeta: null, oldHead, headChanged: false, textCommitted: false, metaCommitted: false };
+              committed.push(rec);
               let headChanged = false;
               if (oldHead !== newHead) {
                 const rawTxt = fs.readFileSync(st.tmpPath, 'utf8');
@@ -251,23 +253,33 @@ class PixivCore {
               } else {
                 fs.renameSync(st.tmpPath, st.newPath);
               }
+              rec.textCommitted = true;
+              rec.headChanged = headChanged;
               let newMeta = null;
               if (st.tmpMeta) {
                 newMeta = st.newPath.replace(/\.txt$/i, '') + '.meta.json';
+                rec.newMeta = newMeta;
                 if (st.oldMetaContent) {
+                  let parsed = null;
+                  let jsonOk = false;
                   try {
-                    const parsed = JSON.parse(st.oldMetaContent);
+                    parsed = JSON.parse(st.oldMetaContent);
+                    jsonOk = true;
+                  } catch (_) {
+                    jsonOk = false;
+                  }
+                  if (jsonOk) {
                     if (parsed && parsed.series) parsed.series.order = st.newOrder;
                     this.writer.saveText(newMeta, JSON.stringify(parsed, null, 2), { overwrite: true });
                     fs.unlinkSync(st.tmpMeta);
-                  } catch (_) {
+                  } else {
                     fs.renameSync(st.tmpMeta, newMeta);
                   }
                 } else {
                   fs.renameSync(st.tmpMeta, newMeta);
                 }
+                rec.metaCommitted = true;
               }
-              committed.push({ st, newMeta, oldHead, headChanged });
               st.known.order = st.newOrder;
               st.known.file = this.writer.relative(st.newPath);
             }
@@ -280,7 +292,7 @@ class PixivCore {
               st.known.order = st.oldOrder;
               st.known.file = st.oldFile;
               try {
-                if (fs.existsSync(st.newPath)) {
+                if (cm.textCommitted && fs.existsSync(st.newPath)) {
                   if (cm.headChanged) {
                     const rawBack = fs.readFileSync(st.newPath, 'utf8');
                     const linesBack = rawBack.replace(/\r\n?/g, '\n').split('\n');
@@ -293,7 +305,7 @@ class PixivCore {
                 }
               } catch (_) { /* ignore */ }
               try {
-                if (cm.newMeta && fs.existsSync(cm.newMeta) && st.tmpMeta) {
+                if (cm.metaCommitted && cm.newMeta && fs.existsSync(cm.newMeta) && st.tmpMeta) {
                   if (st.oldMetaContent) {
                     this.writer.saveText(st.tmpMeta, st.oldMetaContent, { overwrite: true });
                     fs.unlinkSync(cm.newMeta);
@@ -392,7 +404,10 @@ class PixivCore {
         Object.assign(record, { id: String(ch.id), order, title: novel.title, file: this.writer.relative(file) });
         if (!known) entry.files.push(record);
         knownIds.set(String(ch.id), record);
-        this.writer.writeMeta(file, metaOf(novel, order, meta));
+        const metaFilePath = file.replace(/\.txt$/i, '') + '.meta.json';
+        if (!r.skipped || !fs.existsSync(metaFilePath)) {
+          this.writer.writeMeta(file, metaOf(novel, order, meta));
+        }
         if (rendered.unknown.length) this.log(`未识别标记(${ch.id}): ${rendered.unknown.join(' ')}`);
         this.writer.saveManifest({ checkpoint: true });
       } catch (e) {
@@ -466,54 +481,57 @@ class PixivCore {
   // 作者全量 → 全部系列 + 剩余散篇（系列已覆盖的 ID 不重复抓）
   async downloadUser(userId, ctx = {}) {
     this._bindSignal(ctx);
-    const brief = await this.api.userBrief(userId);
-    const works = await this.api.userWorks(userId);
-    if (!works.novelIds.length && !works.seriesIds.length && !this.fetcher.cookie) {
-      // 实测：未登录时 profile/all 对 R-18 作者返回全空，作品 ID 列表需要登录 Cookie
-      throw new PixivError('auth', `作者 ${brief.name || userId} 的作品列表为空且未配置 Cookie：R-18 作者的作品 ID 列表登录后才可见（也可能是该作者确实没有作品）`);
-    }
-    this.log(`作者 ${brief.name || userId}：${works.seriesIds.length} 个系列 / ${works.novelIds.length} 个作品 ID`);
     const force = this.forceUsers.has(String(userId));
-    this.forceUsers.delete(String(userId));
-    const covered = new Set();
-    const seriesResults = [];
-    const failures = [];
-    for (const sid of works.seriesIds) {
-      if (ctx.signal && ctx.signal.aborted) break;
-      try {
-        if (force) this.clearSeries(sid);
-        const r = await this.downloadSeries(sid, ctx);
-        seriesResults.push(r);
-        failures.push(...r.failures.map(f => '系列 ' + sid + ' / ' + f.id + ': ' + f.message));
-        (r.allChapterIds || r.savedChapterIds || []).forEach((id) => covered.add(String(id)));
-      } catch (e) {
-        const knownSeries = this.writer.manifest.series[sid];
-        if (knownSeries && Array.isArray(knownSeries.files)) {
-          knownSeries.files.forEach((f) => f && f.id && covered.add(String(f.id)));
+    try {
+      const brief = await this.api.userBrief(userId);
+      const works = await this.api.userWorks(userId);
+      if (!works.novelIds.length && !works.seriesIds.length && !this.fetcher.cookie) {
+        // 实测：未登录时 profile/all 对 R-18 作者返回全空，作品 ID 列表需要登录 Cookie
+        throw new PixivError('auth', `作者 ${brief.name || userId} 的作品列表为空且未配置 Cookie：R-18 作者的作品 ID 列表登录后才可见（也可能是该作者确实没有作品）`);
+      }
+      this.log(`作者 ${brief.name || userId}：${works.seriesIds.length} 个系列 / ${works.novelIds.length} 个作品 ID`);
+      const covered = new Set();
+      const seriesResults = [];
+      const failures = [];
+      for (const sid of works.seriesIds) {
+        if (ctx.signal && ctx.signal.aborted) break;
+        try {
+          if (force) this.clearSeries(sid);
+          const r = await this.downloadSeries(sid, ctx);
+          seriesResults.push(r);
+          failures.push(...r.failures.map(f => '系列 ' + sid + ' / ' + f.id + ': ' + f.message));
+          (r.allChapterIds || r.savedChapterIds || []).forEach((id) => covered.add(String(id)));
+        } catch (e) {
+          const knownSeries = this.writer.manifest.series[sid];
+          if (knownSeries && Array.isArray(knownSeries.files)) {
+            knownSeries.files.forEach((f) => f && f.id && covered.add(String(f.id)));
+          }
+          if (e.kind === 'auth') throw e;
+          if (ctx.signal && ctx.signal.aborted) break;
+          failures.push(`系列 ${sid}: ${e.message}`);
         }
-        if (e.kind === 'auth') throw e;
-        if (ctx.signal && ctx.signal.aborted) break;
-        failures.push(`系列 ${sid}: ${e.message}`);
       }
-    }
-    const rest = works.novelIds.filter((id) => !covered.has(String(id)));
-    const novelResults = [];
-    for (const nid of rest) {
-      if (ctx.signal && ctx.signal.aborted) break;
-      try {
-        if (force) this.clearNovel(nid);
-        novelResults.push(await this.downloadNovel(nid, ctx));
-      } catch (e) {
-        if (e.kind === 'auth') throw e;
+      const rest = works.novelIds.filter((id) => !covered.has(String(id)));
+      const novelResults = [];
+      for (const nid of rest) {
         if (ctx.signal && ctx.signal.aborted) break;
-        failures.push(`单篇 ${nid}: ${e.message}`);
+        try {
+          if (force) this.clearNovel(nid);
+          novelResults.push(await this.downloadNovel(nid, ctx));
+        } catch (e) {
+          if (e.kind === 'auth') throw e;
+          if (ctx.signal && ctx.signal.aborted) break;
+          failures.push(`单篇 ${nid}: ${e.message}`);
+        }
       }
+      const saved = seriesResults.reduce((n, r) => n + r.saved, 0) + novelResults.filter((r) => !r.skipped).length;
+      const skipped = seriesResults.reduce((n, r) => n + r.skipped, 0) + novelResults.filter((r) => r.skipped).length;
+      const userDir = saved > 0 ? this.writer.authorDir(brief.name, userId) : '';
+      ctx.onProgress && ctx.onProgress(1, 1, `作者 ${brief.name || userId} 完成 新${saved}/跳${skipped}/败${failures.length}`);
+      return { type: 'user', id: String(userId), name: brief.name, dir: userDir, series: seriesResults.length, novels: novelResults.length, saved, skipped, failures };
+    } finally {
+      this.forceUsers.delete(String(userId));
     }
-    const saved = seriesResults.reduce((n, r) => n + r.saved, 0) + novelResults.filter((r) => !r.skipped).length;
-    const skipped = seriesResults.reduce((n, r) => n + r.skipped, 0) + novelResults.filter((r) => r.skipped).length;
-    const userDir = saved > 0 ? this.writer.authorDir(brief.name, userId) : '';
-    ctx.onProgress && ctx.onProgress(1, 1, `作者 ${brief.name || userId} 完成 新${saved}/跳${skipped}/败${failures.length}`);
-    return { type: 'user', id: String(userId), name: brief.name, dir: userDir, series: seriesResults.length, novels: novelResults.length, saved, skipped, failures };
   }
 
   // 增量更新：只拉每系列元数据对比总章数，有新增才进入下载流程

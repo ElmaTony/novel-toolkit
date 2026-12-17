@@ -594,7 +594,8 @@ class ScrapeManager {
       if (fs.existsSync(manifestFile)) {
         const writer = new Writer({ outputRoot: root });
         writer.safePath(manifestFile);
-        const manifest = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
+        if (writer.corruptManifest) throw new Error('manifest 损坏或结构无效');
+        const manifest = writer.manifest;
         const entry = manifest && manifest.series && manifest.series[id];
         if (entry) {
           let targetDir = '';

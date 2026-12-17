@@ -78,19 +78,23 @@ class Api {
   async seriesAll(id, onPage) {
     const meta = await this.seriesMeta(id);
     const collected = [];
+    const seenIds = new Set();
     let lastOrder = 0;
     let pages = 0;
     const maxPages = meta.publishedContentCount ? Math.ceil(meta.publishedContentCount / 30) + 5 : 200;
     for (;;) {
       const page = await this.seriesContentPage(id, lastOrder, 30);
       pages++;
+      for (const c of page) seenIds.add(c.id);
       collected.push(...page);
-      if (onPage) onPage(collected.length, meta.publishedContentCount);
+      if (onPage) onPage(seenIds.size, meta.publishedContentCount);
       if (page.length < 30 || pages >= maxPages) break;
-      const minOrder = Math.min(...page.map((c) => c.order));
-      if (!minOrder || (lastOrder && minOrder >= lastOrder)) break;
+      const positiveOrders = page.filter((c) => c.order > 0).map((c) => c.order);
+      if (!positiveOrders.length) break;
+      const minOrder = Math.min(...positiveOrders);
+      if (lastOrder && minOrder >= lastOrder) break;
       lastOrder = minOrder;
-      if (meta.publishedContentCount && collected.length >= meta.publishedContentCount) break;
+      if (meta.publishedContentCount && seenIds.size >= meta.publishedContentCount) break;
     }
     collected.sort((a, b) => a.order - b.order);
     // 去重（万一跨页重叠）

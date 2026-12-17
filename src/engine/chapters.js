@@ -201,7 +201,7 @@ function numToCn(num) {
 const CH_ARABIC_AT_HEAD_RE = /^(\s*(?:[\[【（(]\s*)?)(第\s*)([0-9０-９]+)\s*(?=[章节節卷回部集话話])/;
 const VOL_ARABIC_RE = /^(\s*(?:[\[【（(]\s*)?卷)([0-9０-９]+)/;
 const CN_VOL_AT_HEAD_RE = /^(\s*(?:[\[【（(]\s*)?(?:第\s*[〇零一二三四五六七八九十百千万萬两兩廿卅卌]{1,9}\s*卷(?![章节節话話回集部])|卷[〇零一二三四五六七八九十百千万萬两兩廿卅卌]{1,9}))/;
-const AFTER_VOL_CH_RE = /^(\s*[\]】）)]?\s*(?:[\[【（(]\s*)?)(第\s*)([0-9０-９]+)\s*(?=[章节節回部集话話])/;
+const AFTER_VOL_CH_RE = /^(\s*[\]】）)]?(?:\s*[\[【（(][^\]】）)\n]{1,6}[\]】）)])?\s*(?:[\[【（(]\s*)?)(第\s*)([0-9０-９]+)\s*(?=[章节節回部集话話])/;
 
 function fwToInt(s) {
   let v = 0;
@@ -333,7 +333,9 @@ function chapterGaps(lines, pattern) {
   let totalMissing = 0;
   let totalUnparsed = 0;
   let totalDuplicates = 0;
+  let totalOutOfOrder = 0;
   const duplicateSamples = [];
+  const outOfOrderSamples = [];
   const groups = [];
   const issues = [];
   const warnings = [];
@@ -345,12 +347,26 @@ function chapterGaps(lines, pattern) {
     if (!g.length) { continue; }
     const numbers = [];
     const byNumber = new Map();
+    const outOfOrder = [];
     let unparsed = 0;
+    let prevNumInOrder = null;
     for (const e of g) {
       const n = chapterNumber(e.title);
       if (n === null || n <= 0) {
         unparsed++;
       } else {
+        if (prevNumInOrder !== null && n < prevNumInOrder) {
+          totalOutOfOrder++;
+          outOfOrder.push({ prev: prevNumInOrder, current: n, line: e.line });
+          outOfOrderSamples.push('第' + prevNumInOrder + '章→第' + n + '章');
+          issues.push({
+            kind: 'order',
+            label: '乱序第' + n + '章（前章为第' + prevNumInOrder + '章）',
+            detail: e.title.slice(0, 40) + '（第 ' + (e.line + 1) + ' 行）',
+            line: e.line,
+          });
+        }
+        prevNumInOrder = n;
         numbers.push(n);
         if (!byNumber.has(n)) byNumber.set(n, []);
         byNumber.get(n).push(e);
@@ -438,9 +454,9 @@ function chapterGaps(lines, pattern) {
     totalChapters += g.length;
 
     totalUnparsed += unparsed;
-    groups.push({ count: g.length, numbered: numbers.length, unparsed, min, max, missing, duplicates: [...new Set(dup)] });
+    groups.push({ count: g.length, numbered: numbers.length, unparsed, min, max, missing, duplicates: [...new Set(dup)], outOfOrder });
   }
-  return { totalChapters, totalMissing, totalUnparsed, totalDuplicates, duplicateSamples, groups, issues, warnings, warningIssues };
+  return { totalChapters, totalMissing, totalUnparsed, totalDuplicates, totalOutOfOrder, duplicateSamples, outOfOrderSamples, groups, issues, warnings, warningIssues };
 }
 
 module.exports = {

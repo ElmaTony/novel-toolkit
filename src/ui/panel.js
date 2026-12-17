@@ -358,8 +358,16 @@ class PanelManager {
     const doc = ed.document;
     this.cursorLine = ed.selection.active.line;
     const version = doc.version;
-    let entries = this.chapterEntries(doc);
-    if (entries && entries.then) entries = await entries;
+    let entries;
+    try {
+      entries = this.chapterEntries(doc);
+      if (entries && entries.then) entries = await entries;
+    } catch (err) {
+      if (this.scrape && this.scrape.log) {
+        this.scrape.log('章节目录分析失败: ' + ((err && err.message) || err));
+      }
+      entries = [];
+    }
     if (doc.isClosed || doc.version !== version || this.editor() !== ed) return;
     this.cursorLine = ed.selection.active.line;
     const chs = entries.map(e => ({

@@ -76,10 +76,11 @@ function registerNavigationCommands({ reg, panel, checker }) {
         jumpToLine(editor, r.short, r.short[0], '残留短行');
       }
     }
+    const shortPart = shortLineCheck ? (r.short.length + ' 处疑似标点短行') : '标点短行（已关闭）';
+    const quotePart = quotePairCheck ? (r.quote.length + ' 处引号疑似不配对') : '引号配对（已关闭）';
     vscode.window.showInformationMessage(
       '已扫描全文：' + r.ws.length + ' 处行首空白、' + midTotal + ' 处正文空格、' +
-      r.short.length + ' 处疑似标点短行、' +
-      r.quote.length + ' 处引号疑似不配对；Alt+F8 / Alt+F7 逐个跳转'
+      shortPart + '、' + quotePart + '；Alt+F8 / Alt+F7 逐个跳转'
     );
   });
 

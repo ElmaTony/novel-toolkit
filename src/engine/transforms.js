@@ -14,7 +14,7 @@ const WORDISH_RE = /[\p{L}\p{N}_]/u;
 const MID_SPACE_RE = /[\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF]([ \t\u00a0]+)(?=[\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF])/g;
 const TRAIL_SPACE_RE = /[ \t\u00a0\u3000\u2003]+$/;
 const CHAPTER_TOKEN_SRC = '(?:第\\s*[〇零一二三四五六七八九十百千万萬两兩廿卅卌0-9０-９]{1,9}\\s*[章节節卷回部集话話]|卷[〇零一二三四五六七八九十百千万萬两兩廿卅卌0-9０-９]{1,9}|(?:序章|序言|楔子|引子|尾声|终章|后记|番外|終章|後記|尾聲)(?:\\s*(?:[〇零一二三四五六七八九十百千万萬两兩廿卅卌0-9０-９]{1,4}|[上中下前后後]))?)';
-const CHAPTER_HEAD_PREFIX_RE = new RegExp('^\\s*(?:[\\[【（(]\\s*)?' + CHAPTER_TOKEN_SRC + '(?:\\s*[\\]】）)]?\\s*(?:[\\[【（(]\\s*)?' + CHAPTER_TOKEN_SRC + '(?:\\s*[\\]】）)])?)?');
+const CHAPTER_HEAD_PREFIX_RE = new RegExp('^\\s*(?:[\\[【（(]\\s*)?' + CHAPTER_TOKEN_SRC + '(?:\\s*[\\]】）)]?(?:\\s*[\\[【（(][^\\]】）)\\n]{1,6}[\\]】）)])?\\s*(?:[\\[【（(]\\s*)?' + CHAPTER_TOKEN_SRC + '(?:\\s*[\\]】）)])?)?');
 
 const isBlank = (text) => text.trim() === '';
 

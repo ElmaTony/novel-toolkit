@@ -51,6 +51,7 @@ function showTab(name) {
   });
   $('tab-organize').hidden = preferences.tab !== 'organize';
   $('tab-scrape').hidden = preferences.tab !== 'scrape';
+  if (preferences.tab === 'organize') highlightCurrent(true);
   savePreferences();
 }
 
@@ -333,7 +334,7 @@ function renderScrape(state) {
 }
 
 function renderTask() {
-  const failed = !scrape.busy && /失败|错误|失效|出错|未识别|没有识别到|拒绝/.test(scrape.taskText);
+  const failed = !scrape.busy && /失败|错误|失效|出错|未识别|没有识别到|拒绝|先打开|已有抓取任务|没有正在运行|还没有已抓系列/.test(scrape.taskText);
   $('taskDot').className = 'dot' + (scrape.busy ? ' busy' : failed ? ' error' : '');
   $('taskText').title = scrape.taskText || '';
   $('taskText').textContent = scrape.taskText || (scrape.busy ? '任务进行中…' : '就绪');
