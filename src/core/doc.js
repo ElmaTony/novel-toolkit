@@ -16,4 +16,42 @@ function leadingWhitespaceLength(lineObj) {
   return (lineObj && lineObj.firstNonWhitespaceCharacterIndex) || 0;
 }
 
-module.exports = { isDocEditor, leadingWhitespaceLength };
+function uriKey(uri) {
+  if (!uri) return '';
+  if (typeof uri === 'string') return uri;
+  if (typeof uri.toString === 'function') {
+    const str = uri.toString();
+    if (str && str !== '[object Object]') return str;
+  }
+  return typeof uri.fsPath === 'string' ? uri.fsPath : '';
+}
+
+function isUriOpenInTabs(uri, tabGroups, visibleEditors) {
+  if (!uri) return false;
+  if (!tabGroups || !Array.isArray(tabGroups.all)) return true;
+  const target = uriKey(uri);
+  if (!target) return true;
+  if (Array.isArray(visibleEditors)) {
+    for (const ed of visibleEditors) {
+      if (ed && ed.document && !ed.document.isClosed && uriKey(ed.document.uri) === target) {
+        return true;
+      }
+    }
+  }
+  for (const group of tabGroups.all) {
+    for (const tab of (group && group.tabs) || []) {
+      const inp = tab && tab.input;
+      if (!inp) continue;
+      if (
+        uriKey(inp.uri) === target ||
+        uriKey(inp.original) === target ||
+        uriKey(inp.modified) === target
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+module.exports = { isDocEditor, leadingWhitespaceLength, isUriOpenInTabs };

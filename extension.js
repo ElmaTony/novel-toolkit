@@ -84,8 +84,21 @@ function activate(context) {
       checker.refreshStatusBar();
       panel.scheduleUpdate();
     }),
+    ...(vscode.window && vscode.window.tabGroups && typeof vscode.window.tabGroups.onDidChangeTabs === 'function'
+      ? [vscode.window.tabGroups.onDidChangeTabs(() => {
+          const prev = panel.lastEditor;
+          const cur = panel.editor();
+          if (prev && cur !== prev) {
+            checker.refreshStatusBar();
+            panel.scheduleUpdate();
+          }
+        })]
+      : []),
     vscode.window.onDidChangeTextEditorSelection((e) => {
-      if (e.textEditor === panel.editor() && e.selections && e.selections.length) {
+      if (!e || !e.selections || !e.selections.length) return;
+      const cur = panel.editor();
+      if (e.textEditor === cur || (cur && e.textEditor && e.textEditor.document === cur.document && isDocEditor(e.textEditor))) {
+        if (isDocEditor(e.textEditor)) panel.lastEditor = e.textEditor;
         panel.onCursor(e.selections[0].active.line);
       }
     })

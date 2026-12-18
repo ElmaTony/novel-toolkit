@@ -33,6 +33,12 @@ function registerFileCommands({ reg, panel, checker }) {
     if (newName === undefined || !newName.trim() || newName.trim() === oldName) {
       return;
     }
+    if (doc.isClosed) {
+      return noDoc();
+    }
+    if (doc.isDirty) {
+      return vscode.window.showWarningMessage('文件有未保存的修改，请先 Ctrl+S 保存，再重命名');
+    }
     let clean = newName.trim();
     if (!clean.toLowerCase().endsWith(ext.toLowerCase())) {
       clean += ext;

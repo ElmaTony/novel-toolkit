@@ -2411,6 +2411,265 @@ async function main() {
     eq(pm12Logs.some((m) => m.includes('Worker 崩溃')), true, 'PanelManager 章节后台失败写入抓取日志');
   }
 
+  // 13) v0.20.7 全页面交互链路与边界缺陷修复回归
+  {
+    const { EventEmitter } = require('events');
+    const { Cool18Core } = require('../src/engine/cool18/core');
+    const { PixivCore } = require('../src/engine/pixiv/index');
+
+    // 13.1 Checker: enabled=false 下切标签不清空手动检查结果，编辑后 schedule 清理过时诊断；silence 拦截 excludedLanguages
+    let ck13Enabled = false;
+    let ck13Excluded = [];
+    const ck13Diags = new Map();
+    const ck13Bar = { text: '', tooltip: '', show() {}, hide() {} };
+    const ck13Vs = {
+      Diagnostic: class { constructor(r, m, s) { this.range = r; this.message = m; this.severity = s; } },
+      DiagnosticSeverity: { Warning: 1 },
+      Range: class { constructor(a, b, c, d) { this.start = { line: a, character: b }; this.end = { line: c, character: d }; } },
+      StatusBarAlignment: { Right: 1 },
+      window: { activeTextEditor: null, createStatusBarItem: () => ck13Bar, setStatusBarMessage() {} },
+      languages: {
+        createDiagnosticCollection: () => ({
+          get: (u) => ck13Diags.get(u.toString()),
+          set: (u, v) => ck13Diags.set(u.toString(), v),
+          delete: (u) => ck13Diags.delete(u.toString()),
+          clear: () => ck13Diags.clear(),
+          dispose() {},
+        }),
+      },
+      workspace: { getConfiguration: () => ({ get: (k, d) => k === 'enabled' ? ck13Enabled : k === 'excludedLanguages' ? ck13Excluded : d }) },
+    };
+    const { Checker: Ck13 } = load('src/service/checker.js', { vscode: ck13Vs });
+    const ck13 = new Ck13({ subscriptions: [] });
+    const ck13Doc = {
+      uri: { scheme: 'file', toString: () => 'file:///manual13.txt' },
+      version: 1, lineCount: 1, languageId: 'plaintext', isClosed: false,
+      lineAt: () => ({ text: '  缩进行' }),
+    };
+    ck13Vs.window.activeTextEditor = { document: ck13Doc };
+    ck13.manualScan(ck13Doc);
+    eq([ck13.counts(ck13Doc.uri).ws, ck13Bar.text], [1, '贴左:1'], 'enabled=false 手动检查后展示诊断与计数');
+    ck13.checkDocument(ck13Doc);
+    eq([ck13.counts(ck13Doc.uri).ws, ck13Bar.text], [1, '贴左:1'], '切回标签触发自动 checkDocument 不清空已有手动结果');
+    ck13.schedule(ck13Doc, 5);
+    await new Promise((r) => setTimeout(r, 30));
+    eq([ck13.counts(ck13Doc.uri).ready, ck13Bar.text], [false, '贴左:关'], 'enabled=false 下文档编辑防抖后自动清理过时手动诊断');
+    ck13Enabled = true;
+    ck13Excluded = ['plaintext'];
+    ck13.silence(ck13Doc);
+    eq(ck13.silenced.has(ck13Doc.uri.toString()), false, 'silence 拦截 excludedLanguages 排除语言');
+    ck13.reset();
+
+    // 13.2 navigation.js 被遮挡编辑器经 ensureVisibleEditor 唤出并同步目录游标
+    const nav13Doc = {
+      uri: { scheme: 'file', toString: () => 'file:///hidden13.txt' },
+      isClosed: false, languageId: 'plaintext', lineCount: 2,
+      lineAt: (i) => ({ text: i === 0 ? '第一章 始' : '  问题行', firstNonWhitespaceCharacterIndex: 0 }),
+    };
+    const hiddenEd = { document: nav13Doc, viewColumn: 2, selection: { active: { line: 0, character: 0 } }, revealRange() {} };
+    const shownEd = { document: nav13Doc, viewColumn: 2, selection: { active: { line: 0, character: 0 } }, revealRange() {} };
+    let shownCalls = 0;
+    const nav13Cursors = [];
+    const nav13Vs = {
+      Position: class { constructor(l, c) { this.line = l; this.character = c; } },
+      Range: class { constructor(a, b) { this.start = a; this.end = b; } },
+      Selection: class { constructor(a, b) { this.anchor = a; this.active = b; this.start = a; this.end = b; } },
+      TextEditorRevealType: { InCenterIfOutsideViewport: 2 },
+      workspace: { getConfiguration: () => ({ get: (_k, d) => d }) },
+      window: {
+        visibleTextEditors: [],
+        showTextDocument: async () => { shownCalls++; return shownEd; },
+        setStatusBarMessage() {},
+        showInformationMessage() {},
+      },
+    };
+    const nav13EditorMod = load('src/core/editor.js', { vscode: nav13Vs });
+    const nav13Cmds = {};
+    const nav13Panel = {
+      lastEditor: hiddenEd,
+      editor: () => hiddenEd,
+      chapterEntries: async () => [{ line: 0, title: '第一章 始', kind: 'chapter' }],
+      onCursor: (ln) => nav13Cursors.push(ln),
+    };
+    load('src/commands/navigation.js', {
+      vscode: nav13Vs,
+      '../core/editor': nav13EditorMod,
+    }).registerNavigationCommands({
+      reg: (n, f) => { nav13Cmds[n] = f; },
+      panel: nav13Panel,
+      checker: {
+        canCheck: () => true,
+        manualScan: async () => ({ ws: [1], mid: [], midCount: 0, short: [], quote: [], ranges: { blank: [{ line: 1, startCol: 0, endCol: 2 }], short: [], quote: [] } }),
+      },
+    });
+    await nav13Cmds.nextProblem();
+    eq([shownCalls, nav13Panel.lastEditor === shownEd, shownEd.selection.active.line, nav13Cursors[0]], [1, true, 1, 1], '被遮挡编辑器跳转前自动唤出并同步面板光标与 lastEditor');
+
+    // 13.3 files.js renameFile 在输入框等待期间变脏或关闭时拒绝重命名
+    const rn13Dir = folder('rn13');
+    const rn13Path = path.join(rn13Dir, 'a.txt');
+    fs.writeFileSync(rn13Path, 'a');
+    const rn13Doc = { uri: { scheme: 'file', fsPath: rn13Path }, isDirty: false, isClosed: false };
+    let rn13Step = 0;
+    let rn13Renames = 0;
+    const rn13Warns = [];
+    let rn13NoDoc = 0;
+    const rn13Cmds = {};
+    load('src/commands/files.js', {
+      vscode: {
+        Uri: { file: (p) => ({ fsPath: p }) },
+        window: {
+          showInputBox: async () => {
+            rn13Step++;
+            if (rn13Step === 1) rn13Doc.isDirty = true;
+            else { rn13Doc.isDirty = false; rn13Doc.isClosed = true; }
+            return 'b.txt';
+          },
+          showWarningMessage: (m) => rn13Warns.push(m),
+          showErrorMessage() {},
+          showInformationMessage() {},
+        },
+        workspace: { fs: { rename: async () => { rn13Renames++; } } },
+      },
+      '../core/editor': { noDoc: () => { rn13NoDoc++; } },
+    }).registerFileCommands({
+      reg: (n, f) => { rn13Cmds[n] = f; },
+      panel: { editor: () => ({ document: rn13Doc }) },
+      checker: {},
+    });
+    await rn13Cmds.renameFile();
+    rn13Doc.isDirty = false;
+    await rn13Cmds.renameFile();
+    eq([rn13Renames, rn13Warns.length, rn13NoDoc], [0, 1, 1], 'renameFile 在输入框等待期间文档变脏或关闭时拒绝改名');
+
+    // 13.4 organize.js: t2sFile 预览透传原栏位 viewColumn；enabled=false 时 indent 不误报暂停贴左
+    const org13DiffOpts = [];
+    const org13Writes = [];
+    const org13Msgs = [];
+    const org13Doc = {
+      fileName: 'c.txt',
+      uri: { scheme: 'file', toString: () => 'file:///c.txt' },
+      eol: 1, version: 1, isClosed: false, lineCount: 1, lineAt: () => ({ text: '繁體' }),
+    };
+    const org13Cmds = {};
+    load('src/commands/organize.js', {
+      vscode: {
+        EndOfLine: { CRLF: 2, LF: 1 },
+        Uri: { parse: (s) => ({ toString: () => s }) },
+        workspace: { registerTextDocumentContentProvider: () => ({ dispose() {} }) },
+        commands: { executeCommand: async (_c, _a, _b, _t, opts) => { org13DiffOpts.push(opts); } },
+        window: {
+          showInformationMessage: async () => '放弃',
+          createOutputChannel: () => ({ clear() {}, appendLine() {}, show() {}, dispose() {} }),
+          tabGroups: { all: [], close: async () => {} },
+        },
+      },
+      '../core/editor': {
+        docLines: () => ['繁體'],
+        docText: () => '繁體',
+        eolOf: () => '\n',
+        applyLines: async (_e, _l, msg) => { org13Writes.push(msg); return true; },
+        noDoc() {},
+      },
+    }).registerOrganizeCommands({
+      reg: (n, f) => { org13Cmds[n] = f; },
+      panel: { editor: () => ({ document: org13Doc, viewColumn: 2 }) },
+      checker: { canCheck: () => true, silence() {} },
+      cfg: () => ({ get: (k, d) => k === 'enabled' ? false : d }),
+    });
+    await org13Cmds.t2sFile({ mode: 'smart', preview: true });
+    eq(org13DiffOpts[0], { preview: true, viewColumn: 2 }, 't2sFile Diff 预览保持打开在原文档栏位不覆盖工作台面板');
+    await org13Cmds.indent();
+    eq(org13Msgs.length + (org13Writes[0].includes('贴左检查已暂停') ? 1 : 0), 0, 'enabled=false 时 indent 不提示贴左检查已暂停');
+
+    // 13.5 Pixiv checkUpdates 进度汇报与 ScrapeManager 旧版无 dir 系列兜底定位
+    const updProgress = [];
+    const px13 = new PixivCore({ outputRoot: folder('px13'), saveUrlNote: false });
+    px13.writer.manifest.series = {
+      '1': { title: '甲系列', count: 1, files: [{ id: '11', file: '' }] },
+      '2': { title: '乙系列', count: 1, files: [{ id: '21', file: '' }] },
+    };
+    const px13File1 = px13.writer.chapterPath('作者', '9', '甲系列', 1, '第1话', '1');
+    const px13File2 = px13.writer.chapterPath('作者', '9', '乙系列', 1, '第1话', '2');
+    fs.writeFileSync(px13File1, 'x');
+    fs.writeFileSync(px13File2, 'x');
+    px13.writer.manifest.series['1'].files[0].file = px13.writer.relative(px13File1);
+    px13.writer.manifest.series['2'].files[0].file = px13.writer.relative(px13File2);
+    px13.api.seriesMeta = async (id) => ({ id, title: id === '1' ? '甲系列' : '乙系列', publishedContentCount: 1 });
+    await px13.checkUpdates({ onProgress: (d, t, l) => updProgress.push([d, t, l]) });
+    eq(updProgress.slice(0, 2).map((x) => [x[0], x[1]]), [[0, 2], [1, 2]], 'checkUpdates 遍历系列时实时汇报检查进度');
+
+    const legDirRoot = folder('leg-open-dir');
+    const legOpenDir = path.join(legDirRoot, '旧作者', '旧系列名');
+    fs.mkdirSync(legOpenDir, { recursive: true });
+    fs.writeFileSync(path.join(legDirRoot, 'pixiv-manifest.json'), JSON.stringify({
+      version: 2, novels: {},
+      series: { '66': { title: '旧系列名', author: '旧作者', userId: '6', files: [] } },
+    }));
+    const openedLegDirs = [];
+    const { ScrapeManager: Sm13 } = load('src/service/scrape.js', {
+      vscode: {
+        window: { createOutputChannel: () => ({ appendLine() {}, dispose() {} }), setStatusBarMessage() {}, showWarningMessage() {} },
+        workspace: { getConfiguration: () => ({ get: (_k, d) => d }) },
+      },
+    });
+    const sm13 = new Sm13({ subscriptions: [] });
+    sm13.pixivOutputRoot = () => legDirRoot;
+    sm13.openOutputDir = (d) => openedLegDirs.push(d);
+    eq(sm13.openSeriesOutput('66'), legOpenDir, 'openSeriesOutput 旧版无 dir 与文件列表时兜底打开旧系列目录');
+
+    // 13.6 cool18 多输入 deep=true 提示日志 & 合集符号链接拦截；BatchProcessor lstat 符号链接与错误后进度推进
+    const c18Logs = [];
+    const c18Core13 = new Cool18Core({
+      outputRoot: folder('c13-deep'),
+      delayMs: 0,
+      log: (m) => c18Logs.push(m),
+      fetchPage: async () => '<h1 class="main-title">书名</h1><pre>　　正文。</pre>',
+    });
+    await c18Core13.scrape([pageUrl(1), pageUrl(2)], { deep: true });
+    eq(c18Logs.some((m) => m.includes('仅从第 1 个链接出发')), true, 'cool18 多链接选择爬全本时日志明确提示仅从第 1 条出发');
+
+    const c18SymRoot = folder('c13-merged-sym');
+    const c18SymMock = load('src/engine/cool18/core.js', {
+      fs: {
+        ...fs,
+        lstatSync: (p) => String(p).endsWith('【1-2】作者：未知.txt') ? { isSymbolicLink: () => true } : fs.lstatSync(p),
+      },
+    });
+    const c18SymCore = new c18SymMock.Cool18Core({
+      outputRoot: c18SymRoot,
+      delayMs: 0,
+      log: () => {},
+      fetchPage: async (u) => u.includes('tid=1')
+        ? '<h1 class="main-title">【测试】第一章</h1><pre>　　一。<a href="index.php?tid=2">二</a></pre>'
+        : '<h1 class="main-title">【测试】第二章</h1><pre>　　二。</pre>',
+    });
+    await assert.rejects(c18SymCore.scrape([pageUrl(1)], { deep: true }), /符号链接|目录联接/); pass++;
+
+    const batch13Dir = folder('batch13');
+    const b13Sym = path.join(batch13Dir, '1.txt');
+    const b13Ok = path.join(batch13Dir, '2.txt');
+    fs.writeFileSync(b13Sym, '　　一。\r\n');
+    fs.writeFileSync(b13Ok, '　　二。\r\n');
+    const { BatchProcessor: Bp13 } = load('src/service/batch.js', {
+      fs: {
+        ...fs,
+        promises: {
+          ...fs.promises,
+          lstat: async (p) => path.resolve(p) === path.resolve(b13Sym)
+            ? { isSymbolicLink: () => true, size: 10, mtimeMs: 0 }
+            : fs.promises.lstat(p),
+        },
+      },
+    });
+    const b13Prog = [];
+    const b13Res = await new Bp13().processFolder(batch13Dir, {
+      backup: false,
+      onProgress: (_f, r, done, total) => b13Prog.push({ err: !!r.error, done, total }),
+    });
+    eq([b13Res.errors.length, b13Prog.length, b13Prog[1]], [1, 2, { err: false, done: 2, total: 2 }], 'BatchProcessor 拦截符号链接且在出错后仍推进完成总数进度');
+  }
+
   console.log('===== 审查回归：通过 ' + pass + '，失败 0 =====');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

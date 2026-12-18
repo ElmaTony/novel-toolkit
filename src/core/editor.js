@@ -23,7 +23,10 @@ function docText(doc) {
 const eolOf = (doc) => (doc.eol === vscode.EndOfLine.CRLF ? '\r\n' : '\n');
 
 async function applyLines(editor, newLines, successMsg, actions = []) {
-  const doc = editor.document;
+  const doc = editor && editor.document;
+  if (!doc || doc.isClosed) {
+    return Array.isArray(actions) && actions.length > 0 ? { ok: false, picked: undefined } : false;
+  }
   const safeLines = Array.isArray(newLines) && newLines.length ? newLines : [''];
   const edit = new vscode.WorkspaceEdit();
   let usedSparse = false;
@@ -74,11 +77,16 @@ async function applyLines(editor, newLines, successMsg, actions = []) {
 }
 
 function isTargetChapterLine(doc, target) {
-  const prev = target > 0 ? doc.lineAt(target - 1).text : '';
-  const cur = doc.lineAt(target).text;
-  const next = target + 1 < doc.lineCount ? doc.lineAt(target + 1).text : '';
-  const slice = target > 0 ? [prev, cur, next] : [cur, next];
-  const localIndex = target > 0 ? 1 : 0;
+  const slice = [];
+  let localIndex = 0;
+  if (target > 0) {
+    slice.push(doc.lineAt(target - 1).text);
+    localIndex = 1;
+  }
+  slice.push(doc.lineAt(target).text);
+  if (target + 1 < doc.lineCount) {
+    slice.push(doc.lineAt(target + 1).text);
+  }
   let pattern;
   try {
     if (vscode.workspace && typeof vscode.workspace.getConfiguration === 'function') {
@@ -86,6 +94,30 @@ function isTargetChapterLine(doc, target) {
     }
   } catch (_) { /* ignore */ }
   return chapters.chapterLines(slice, pattern).includes(localIndex);
+}
+
+async function ensureVisibleEditor(editor, panel, preserveFocus = true) {
+  if (!editor || !editor.document || editor.document.isClosed) {
+    return null;
+  }
+  if (!vscode.window || !Array.isArray(vscode.window.visibleTextEditors) || vscode.window.visibleTextEditors.includes(editor)) {
+    return editor;
+  }
+  if (typeof vscode.window.showTextDocument === 'function') {
+    try {
+      const shown = await vscode.window.showTextDocument(editor.document, {
+        viewColumn: editor.viewColumn,
+        preserveFocus,
+      });
+      if (shown && shown.document && !shown.document.isClosed) {
+        if (panel && isDocEditor(shown)) {
+          panel.lastEditor = shown;
+        }
+        return shown;
+      }
+    } catch (_) { /* 回退原编辑器引用 */ }
+  }
+  return editor;
 }
 
 function jumpToRange(editor, range, index, total, label) {
@@ -129,4 +161,4 @@ function jumpToLine(editor, lines, target, label) {
 
 const noDoc = () => vscode.window.showInformationMessage('当前没有打开的文件');
 
-module.exports = { isDocEditor, docLines, docText, eolOf, leadingWhitespaceLength, applyLines, jumpToLine, jumpToRange, noDoc };
+module.exports = { isDocEditor, docLines, docText, eolOf, leadingWhitespaceLength, applyLines, jumpToLine, jumpToRange, ensureVisibleEditor, noDoc };

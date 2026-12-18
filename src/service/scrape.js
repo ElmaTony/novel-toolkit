@@ -603,6 +603,11 @@ class ScrapeManager {
             targetDir = writer.safePath(entry.dir);
           } else if (Array.isArray(entry.files) && entry.files[0] && entry.files[0].file) {
             targetDir = path.dirname(writer.safePath(entry.files[0].file));
+          } else {
+            const legacyAuthor = entry.author || (entry.userId ? '用户' + entry.userId : '');
+            if (legacyAuthor && entry.title) {
+              targetDir = path.dirname(writer.legacyChapterPath(legacyAuthor, entry.userId, entry.title, 1, 'x'));
+            }
           }
           if (targetDir && fs.existsSync(targetDir)) {
             this.openOutputDir(targetDir);

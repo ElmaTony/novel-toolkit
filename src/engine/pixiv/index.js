@@ -540,8 +540,11 @@ class PixivCore {
     this._bindSignal(ctx);
     const updates = [];
     const failures = [];
-    for (const [sid, entry] of Object.entries(this.writer.manifest.series)) {
+    const entries = Object.entries(this.writer.manifest.series);
+    for (let idx = 0; idx < entries.length; idx++) {
+      const [sid, entry] = entries[idx];
       if (ctx.signal && ctx.signal.aborted) break;
+      ctx.onProgress && ctx.onProgress(idx, entries.length, `检查《${entry.title || sid}》`);
       try {
         const meta = await this.api.seriesMeta(sid);
         const savedCount = (entry.files || []).length;

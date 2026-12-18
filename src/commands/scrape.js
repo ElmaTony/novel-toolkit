@@ -51,7 +51,7 @@ async function runCool18(scrape, entries, deep, title, panel) {
 
 async function offerSetCookie() {
   const pick = await vscode.window.showWarningMessage(
-    'Cookie 缺失或已失效：作者全量模式需要登录 Cookie（账号还需开启“浏览R-18作品”显示设置）。',
+    'Cookie 缺失或已失效：抓取需登录或 R-18 作品需要有效登录 Cookie（账号还需开启“浏览R-18作品”显示设置）。',
     '设置 Cookie', '取消'
   );
   if (pick === '设置 Cookie') vscode.commands.executeCommand('novelToolkit.pixivSetCookie');

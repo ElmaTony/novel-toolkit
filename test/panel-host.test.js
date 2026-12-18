@@ -161,6 +161,85 @@ async function main() {
   await histManager.clearHistory();
   eq(historyState.length, 0, 'clearHistory 正确清空历史记录');
 
+  // v0.20.7 幽灵标签清理、jump 指定文档同步光标、无文档状态重置、cool18 预览文案与章节失败下发
+  {
+    const ghostMsgs = [];
+    const ghostDoc1 = {
+      uri: { scheme: 'file', toString: () => 'file:///ghost1.txt' },
+      version: 1, lineCount: 2, isClosed: false, isDirty: false, fileName: 'ghost1.txt',
+      lineAt: (i) => ({ text: i === 0 ? '第一章 始' : '　　正文', firstNonWhitespaceCharacterIndex: 0 }),
+    };
+    const ghostDoc2 = {
+      uri: { scheme: 'file', toString: () => 'file:///ghost2.txt' },
+      version: 1, lineCount: 2, isClosed: false, isDirty: false, fileName: 'ghost2.txt',
+      lineAt: (i) => ({ text: i === 0 ? '第二章 续' : '　　内容', firstNonWhitespaceCharacterIndex: 0 }),
+    };
+    const ghostEd1 = { document: ghostDoc1, viewColumn: 1, selection: { active: { line: 0 } }, revealRange() {} };
+    const ghostEd2 = { document: ghostDoc2, viewColumn: 1, selection: { active: { line: 0 } }, revealRange() {} };
+    const ghostTabs = [{ input: { uri: ghostDoc1.uri } }];
+    const ghostVisible = [];
+    const ghostVs = {
+      window: {
+        activeTextEditor: undefined,
+        tabGroups: { all: [{ tabs: ghostTabs }] },
+        visibleTextEditors: ghostVisible,
+        createStatusBarItem: () => ({ show() {}, hide() {} }),
+        showTextDocument: async (d) => (d === ghostDoc2 ? ghostEd2 : ghostEd1),
+      },
+      workspace: { getConfiguration: () => ({ get: (_k, d) => d }) },
+      Position: function (l, c) { this.line = l; this.character = c; },
+      Range: function (a, b) { this.start = a; this.end = b; },
+      Selection: function (a, b) { this.anchor = a; this.active = b; },
+      TextEditorRevealType: { InCenterIfOutsideViewport: 2 },
+      StatusBarAlignment: { Right: 1 },
+    };
+    const { PanelManager: GhostPanel } = load('src/ui/panel.js', {
+      vscode: ghostVs,
+      '../service/scrape': { parseCool18Entries, parsePixivInput },
+    });
+    const gp = new GhostPanel({ subscriptions: [] }, {
+      canCheck: () => true,
+      appliesTo: () => true,
+      counts: () => ({ ws: 0, mid: 0, short: 0, quote: 0, silenced: false, pending: true, failed: true }),
+    }, { log() {}, snapshot: () => ({}), pixivCookie: async () => '' });
+    gp.panel = { webview: { postMessage: (m) => ghostMsgs.push(m) } };
+    gp.lastEditor = ghostEd1;
+    eq(gp.editor(), ghostEd1, '标签仍在 tabGroups 中时保留后台 lastEditor');
+    ghostTabs.length = 0;
+    eq(gp.editor(), null, '标签关闭后释放幽灵 lastEditor 返回 null');
+    await gp.update();
+    const noDocUpd = ghostMsgs.find((m) => m.type === 'update' && !m.hasDocument);
+    eq([noDocUpd.pending, noDocUpd.failed, noDocUpd.chaptersFailed], [false, false, false], '无文档 update 彻底重置 pending/failed/chaptersFailed');
+    ghostVisible.push(ghostEd2);
+    eq(gp.editor(), ghostEd2, '关闭原标签后自动回退到剩余可见文稿编辑器');
+
+    ghostMsgs.length = 0;
+    gp.jump(1, { preserveFocus: true, doc: ghostDoc2 });
+    await Promise.resolve();
+    eq(ghostMsgs.some((m) => m.type === 'cursor' && m.line === 1), true, 'panel.jump 支持指定 doc 并立即推送 cursor 行');
+
+    ghostMsgs.length = 0;
+    await gp.handle({ command: 'scrapePreview', kind: 'cool18', text: '123456' });
+    const prev1 = ghostMsgs.pop();
+    eq(prev1.text.includes('爬全本') && prev1.text.includes('按列表批量'), true, 'cool18 单条预览准确提示两个按钮区别');
+    await gp.handle({ command: 'scrapePreview', kind: 'cool18', text: '123456\n234567' });
+    const prev2 = ghostMsgs.pop();
+    eq(prev2.text.includes('仅从第 1 条出发'), true, 'cool18 多条预览准确提示爬全本仅从第 1 条出发');
+
+    ghostTabs.push({ input: { uri: ghostDoc2.uri } });
+    gp.analysis = { run: () => Promise.reject(new Error('章节崩溃')), dispose() {} };
+    const bigFail2 = {
+      uri: ghostDoc2.uri, version: 1, lineCount: 9000, isClosed: false, isDirty: false, fileName: 'ghost2.txt',
+      lineAt: () => ({ text: '正文' }),
+    };
+    const bigEd2 = { document: bigFail2, viewColumn: 1, selection: { active: { line: 0 } } };
+    gp.lastEditor = bigEd2;
+    ghostVisible[0] = bigEd2;
+    ghostMsgs.length = 0;
+    await gp.update();
+    eq(ghostMsgs.find((m) => m.type === 'update').chaptersFailed, true, '章节后台分析失败下发 chaptersFailed 标识');
+  }
+
   const pkg = require('../package.json');
   const removed = ['setupEncoding', 'detectEncoding', 'convertToUtf8', 'batchConvert'];
   eq(pkg.contributes.commands.filter((entry) => removed.includes(entry.command.split('.').pop())).length, 0, '命令面板不再声明编码工具');

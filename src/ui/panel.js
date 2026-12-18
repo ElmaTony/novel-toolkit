@@ -7,7 +7,7 @@ const { parseEntries: parseCool18Entries } = require('../engine/cool18/parse');
 const { parseInput: parsePixivInput } = require('../engine/pixiv/parseInput');
 const { RUNNABLE, HOST_COMMANDS } = require('./messages');
 const { AnalysisWorker, isLargeDocument } = require('../engine/analysis-worker');
-const { isDocEditor, leadingWhitespaceLength } = require('../core/doc');
+const { isDocEditor, leadingWhitespaceLength, isUriOpenInTabs } = require('../core/doc');
 
 // RUNNABLE / HOST_COMMANDS 集中定义在 ./messages
 
@@ -51,7 +51,21 @@ class PanelManager {
   editor() {
     const active = vscode.window.activeTextEditor;
     if (isDocEditor(active)) return active;
-    return isDocEditor(this.lastEditor) ? this.lastEditor : null;
+    if (isDocEditor(this.lastEditor)) {
+      const uri = this.lastEditor.document.uri;
+      if (!uri || isUriOpenInTabs(uri, vscode.window.tabGroups, vscode.window.visibleTextEditors)) {
+        return this.lastEditor;
+      }
+      this.lastEditor = null;
+    }
+    const visible = Array.isArray(vscode.window.visibleTextEditors) ? vscode.window.visibleTextEditors : [];
+    for (const ed of visible) {
+      if (isDocEditor(ed)) {
+        this.lastEditor = ed;
+        return ed;
+      }
+    }
+    return null;
   }
 
   reveal() {
@@ -183,9 +197,11 @@ class PanelManager {
         : parsePixivInput(String(msg.text || ''));
       let detail;
       if (kind === 'cool18') {
-        detail = items.length
-          ? '识别到 ' + items.length + ' 个帖子' + (items.length === 1 ? '（将自动跟随章节链接爬全本）' : '（按列表顺序抓取）')
-          : '（粘贴 cool18 链接或帖子 ID，每行一个）';
+        detail = items.length === 1
+          ? '识别到 1 个帖子（点「爬全本」自动跟随章节链，或「按列表批量」仅抓本帖）'
+          : items.length > 1
+            ? '识别到 ' + items.length + ' 个帖子（点「按列表批量」按顺序抓取；「爬全本」仅从第 1 条出发）'
+            : '（粘贴 cool18 链接或帖子 ID，每行一个）';
       } else {
         const c = { novel: 0, series: 0, user: 0 };
         items.forEach((t) => { c[t.type]++; });
@@ -199,7 +215,8 @@ class PanelManager {
       return;
     }
     if (msg.command === 'cool18Grab') {
-      const entries = parseCool18Entries(String(msg.text || ''));
+      const logFn = (m) => this.scrape && this.scrape.log && this.scrape.log(m);
+      const entries = parseCool18Entries(String(msg.text || ''), logFn);
       if (this.scrape.busy) {
         this.postNotice('已有抓取任务进行中，请等它完成或先取消');
         return;
@@ -222,7 +239,8 @@ class PanelManager {
         return;
       }
       const text = !ed.selection.isEmpty ? ed.document.getText(ed.selection) : ed.document.getText();
-      const entries = parseCool18Entries(text);
+      const logFn = (m) => this.scrape && this.scrape.log && this.scrape.log(m);
+      const entries = parseCool18Entries(text, logFn);
       if (this.scrape.busy) {
         this.postNotice('已有抓取任务进行中，请等它完成或先取消');
         return;
@@ -298,23 +316,39 @@ class PanelManager {
     }
   }
 
-  jump(line, opts = {}) {
+  jump(line, opts = {}, fallbackDoc = null) {
+    const requestedDoc = (opts && opts.doc) || fallbackDoc;
     const ed = this.editor();
-    if (!ed || line < 0 || line >= ed.document.lineCount) {
+    const doc = requestedDoc || (ed && ed.document);
+    if (!doc || doc.isClosed || line < 0 || line >= doc.lineCount) {
       return;
     }
+    let viewColumn = opts && opts.viewColumn !== undefined ? opts.viewColumn : undefined;
+    if (viewColumn === undefined) {
+      if (ed && ed.document === doc) {
+        viewColumn = ed.viewColumn;
+      } else if (Array.isArray(vscode.window.visibleTextEditors)) {
+        const match = vscode.window.visibleTextEditors.find((ve) => ve && ve.document === doc);
+        if (match) viewColumn = match.viewColumn;
+      }
+    }
     const preserveFocus = opts && opts.preserveFocus !== undefined ? !!opts.preserveFocus : true;
-    vscode.window.showTextDocument(ed.document, {
-      viewColumn: ed.viewColumn,
+    vscode.window.showTextDocument(doc, {
+      viewColumn,
       preserveFocus,
     }).then((shown) => {
       if (!shown || !shown.document || shown.document.isClosed || line < 0 || line >= shown.document.lineCount) {
         return;
       }
+      if (isDocEditor(shown)) {
+        this.lastEditor = shown;
+      }
       const col = leadingWhitespaceLength(shown.document.lineAt(line));
       const pos = new vscode.Position(line, col);
       shown.revealRange(new vscode.Range(pos, pos), vscode.TextEditorRevealType.InCenterIfOutsideViewport);
       shown.selection = new vscode.Selection(pos, pos);
+      this.cursorLine = line;
+      this.postCursor();
     }, () => {});
   }
 
@@ -342,16 +376,36 @@ class PanelManager {
     return entries;
   }
 
+  _readCheckPrefs() {
+    let shortEnabled = true;
+    let quoteEnabled = true;
+    let autoEnabled = true;
+    try {
+      if (vscode.workspace && typeof vscode.workspace.getConfiguration === 'function') {
+        const cCfg = vscode.workspace.getConfiguration('novelToolkit');
+        if (cCfg && typeof cCfg.get === 'function') {
+          shortEnabled = cCfg.get('shortLineCheck', true) !== false;
+          quoteEnabled = cCfg.get('quotePairCheck', true) !== false;
+          autoEnabled = cCfg.get('enabled', true) !== false;
+        }
+      }
+    } catch (_) { /* ignore */ }
+    return { shortEnabled, quoteEnabled, autoEnabled };
+  }
+
   async update() {
     if (!this.panel) {
       return;
     }
     const ed = this.editor();
     if (!ed) {
+      const { shortEnabled, quoteEnabled, autoEnabled } = this._readCheckPrefs();
       this.post({
         type: 'update', fileName: '（没有打开的文件）', chapters: [],
         wsCount: -1, midCount: -1, shortCount: -1, quoteCount: -1,
-        silenced: false, hasDocument: false, dirty: false, canCheck: false
+        silenced: false, pending: false, failed: false, chaptersFailed: false,
+        shortEnabled, quoteEnabled, autoEnabled,
+        hasDocument: false, dirty: false, canCheck: false
       });
       return;
     }
@@ -359,10 +413,12 @@ class PanelManager {
     this.cursorLine = ed.selection.active.line;
     const version = doc.version;
     let entries;
+    let chaptersFailed = false;
     try {
       entries = this.chapterEntries(doc);
       if (entries && entries.then) entries = await entries;
     } catch (err) {
+      chaptersFailed = true;
       if (this.scrape && this.scrape.log) {
         this.scrape.log('章节目录分析失败: ' + ((err && err.message) || err));
       }
@@ -389,17 +445,7 @@ class PanelManager {
     let silencedFlag = false;
     let pendingFlag = false;
     let failedFlag = false;
-    let shortEnabled = true;
-    let quoteEnabled = true;
-    try {
-      if (vscode.workspace && typeof vscode.workspace.getConfiguration === 'function') {
-        const cCfg = vscode.workspace.getConfiguration('novelToolkit');
-        if (cCfg && typeof cCfg.get === 'function') {
-          shortEnabled = cCfg.get('shortLineCheck', true) !== false;
-          quoteEnabled = cCfg.get('quotePairCheck', true) !== false;
-        }
-      }
-    } catch (_) { /* ignore */ }
+    const { shortEnabled, quoteEnabled } = this._readCheckPrefs();
     const canCheck = typeof this.checker.canCheck === 'function'
       ? this.checker.canCheck(doc)
       : (typeof this.checker.appliesTo === 'function' ? this.checker.appliesTo(doc) : false);
@@ -427,6 +473,7 @@ class PanelManager {
       silenced: silencedFlag,
       pending: pendingFlag,
       failed: failedFlag,
+      chaptersFailed,
       shortEnabled,
       quoteEnabled,
       autoEnabled,

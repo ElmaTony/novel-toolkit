@@ -94,15 +94,15 @@ function renderIssues() {
     let state = '';
     let summary;
     let text;
-    if (data.canCheck === false) {
+    if (!data.hasDocument) {
+      summary = '未检查';
+      text = '—';
+    } else if (data.canCheck === false) {
       summary = '已排除检查';
       text = '—';
     } else if (!enabled) {
       summary = '已在设置中关闭';
       text = '关';
-    } else if (!data.hasDocument) {
-      summary = '未检查';
-      text = '—';
     } else if (data.silenced) {
       state = available ? 'paused' : '';
       summary = '已暂停';
@@ -175,7 +175,7 @@ function renderList() {
   const chapterCount = data.chapters.filter((entry) => entry.kind !== 'volume').length;
   const volumeCount = data.chapters.length - chapterCount;
   $('chCount').textContent = data.chapters.length ? chapterCount + ' 章' + (volumeCount ? ' · ' + volumeCount + ' 卷' : '') : '';
-  const sig = query + '\n' + data.chapters.length + '\n' + data.chapters.map((c) => c.line + ':' + c.kind + ':' + (c.num != null ? c.num : '') + ':' + c.title).join('\n');
+  const sig = query + '\n' + (data.chaptersFailed ? '1' : '0') + '\n' + data.chapters.length + '\n' + data.chapters.map((c) => c.line + ':' + c.kind + ':' + (c.num != null ? c.num : '') + ':' + c.title).join('\n');
   if (sig === renderedChaptersSig && data.hasDocument === renderedHasDoc) {
     highlightCurrent(false);
     return;
@@ -186,7 +186,19 @@ function renderList() {
   lastScrollChapterLine = -1;
   box.innerHTML = '';
   if (!data.chapters.length) {
-    box.appendChild(emptyRow(data.hasDocument ? '未识别到章节名，可在设置中调整识别规则' : '打开文稿后显示章节目录'));
+    if (data.hasDocument && data.chaptersFailed) {
+      const empty = emptyRow('目录分析失败，请重试');
+      const retryBtn = document.createElement('button');
+      retryBtn.type = 'button';
+      retryBtn.className = 'ghost empty-action';
+      retryBtn.dataset.host = 'refresh';
+      retryBtn.textContent = '重试';
+      empty.appendChild(document.createElement('br'));
+      empty.appendChild(retryBtn);
+      box.appendChild(empty);
+    } else {
+      box.appendChild(emptyRow(data.hasDocument ? '未识别到章节名，可在设置中调整识别规则' : '打开文稿后显示章节目录'));
+    }
     return;
   }
   const groups = [{ volume: null, items: [] }];
@@ -228,8 +240,19 @@ function renderList() {
       shown++;
     });
   });
-  if (shown) box.appendChild(fragment);
-  else box.appendChild(emptyRow('没有匹配的章节'));
+  if (shown) {
+    box.appendChild(fragment);
+  } else {
+    const empty = emptyRow('没有匹配的章节');
+    const clearBtn = document.createElement('button');
+    clearBtn.type = 'button';
+    clearBtn.className = 'ghost empty-action';
+    clearBtn.dataset.action = 'clearSearch';
+    clearBtn.textContent = '清空筛选';
+    empty.appendChild(document.createElement('br'));
+    empty.appendChild(clearBtn);
+    box.appendChild(empty);
+  }
 }
 
 // 只滚动目录列表本身，避免 scrollIntoView 连带滚动整个面板
@@ -237,7 +260,14 @@ function scrollRowIntoList(row, center) {
   const box = $('chapters');
   if (!row || !box || typeof row.offsetTop !== 'number') return;
   const pad = 36; // 给吸顶的卷标题留出位置
-  const top = row.offsetTop;
+  const isVol = String(row.className || '').split(/\s+/).includes('vol');
+  let top = row.offsetTop;
+  if (isVol && row.style) {
+    const prevPos = row.style.position;
+    row.style.position = 'static';
+    top = row.offsetTop;
+    row.style.position = prevPos;
+  }
   const bottom = top + row.offsetHeight;
   if (center) box.scrollTop = Math.max(0, top - (box.clientHeight - row.offsetHeight) / 2);
   else if (top - pad < box.scrollTop) box.scrollTop = Math.max(0, top - pad);
@@ -334,11 +364,12 @@ function renderScrape(state) {
 }
 
 function renderTask() {
-  const failed = !scrape.busy && /失败|错误|失效|出错|未识别|没有识别到|拒绝|先打开|已有抓取任务|没有正在运行|还没有已抓系列/.test(scrape.taskText);
+  const failed = !scrape.busy && /失败|错误|失效|出错|未识别|没有识别到|拒绝|先打开|已有抓取任务|没有正在运行|还没有已抓系列|需要更新\s*Cookie|无法创建/.test(scrape.taskText);
   $('taskDot').className = 'dot' + (scrape.busy ? ' busy' : failed ? ' error' : '');
   $('taskText').title = scrape.taskText || '';
   $('taskText').textContent = scrape.taskText || (scrape.busy ? '任务进行中…' : '就绪');
   $('cancelBtn').hidden = !scrape.busy;
+  $('cancelBtn').disabled = !taskConfirmed;
   const progress = $('taskProgress');
   const match = scrape.taskText.match(/^(?:\[)?(\d+)\/(\d+)(?:\])?/);
   const determinate = !!match && Number(match[2]) > 0;
@@ -376,6 +407,14 @@ function bindPreview(id, kind) {
 }
 bindPreview('pixivInput', 'pixiv');
 bindPreview('cool18Input', 'cool18');
+function clearSearchFilter() {
+  $('search').value = '';
+  preferences.search = '';
+  savePreferences();
+  renderList();
+  highlightCurrent(true);
+}
+
 $('search').value = preferences.search;
 $('search').addEventListener('input', () => {
   const hadQuery = !!preferences.search.trim();
@@ -391,11 +430,8 @@ $('search').addEventListener('keydown', (event) => {
     const row = $('chapters').querySelector('.ch:not(.vol)') || $('chapters').querySelector('.ch');
     if (row) { event.preventDefault(); post({ command: 'chapter', line: Number(row.dataset.line) }); }
   } else if (event.key === 'Escape' && $('search').value) {
-    $('search').value = '';
-    preferences.search = '';
-    savePreferences();
-    renderList();
-    highlightCurrent(true);
+    event.preventDefault();
+    clearSearchFilter();
   }
 });
 $('toolsPanel').open = preferences.toolsOpen;
@@ -419,6 +455,8 @@ document.body.addEventListener('click', (event) => {
     preferences.theme = { auto: 'light', light: 'dark', dark: 'auto' }[preferences.theme];
     applyTheme(true);
     savePreferences();
+  } else if (el.dataset.action === 'clearSearch') {
+    clearSearchFilter();
   } else if (el.dataset.action === 'locate') {
     let row = document.querySelector('.ch.current');
     if (!row && $('search').value.trim()) {
@@ -464,8 +502,13 @@ window.addEventListener('message', (event) => {
     cursorLine = message.line;
     highlightCurrent(true);
   } else if (message.type === 'scrapeState') {
+    if (scrape.busy && !taskConfirmed && !message.state.busy) {
+      renderScrape(message.state);
+      updateDisabled();
+      return;
+    }
     scrape = { busy: !!message.state.busy, taskText: message.state.taskText || '' };
-    if (scrape.busy) taskConfirmed = true;
+    taskConfirmed = scrape.busy;
     renderScrape(message.state);
     renderTask();
   } else if (message.type === 'scrapePreview') {

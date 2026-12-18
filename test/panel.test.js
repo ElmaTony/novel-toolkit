@@ -201,6 +201,56 @@ ok('HTML 注入脚本与 panel-script 模块一致', !!m && m[1].trim() === webv
     ok('校验失败: 先打开提示状态点标红', elements.taskDot.className === 'dot error');
     listeners.message({ data: { type: 'task', running: false, text: '已有抓取任务进行中，请等它完成或先取消' } });
     ok('校验失败: 任务冲突提示状态点标红', elements.taskDot.className === 'dot error');
+
+    // v0.20.7 乐观启动取消禁用、过期空闲快照拦截、Cookie失败标红、无文档标题、失败重试、搜索清空、吸顶卷偏移读取
+    elements.cool18Input.value = '123456';
+    click({ cool18Deep: 'true' });
+    ok('任务: 乐观准备期暂禁取消按钮防止误触', !elements.cancelBtn.hidden && elements.cancelBtn.disabled === true);
+    listeners.message({ data: { type: 'scrapeState', state: {
+      busy: false, taskText: '', cool18Out: 'x', cool18Proxy: '', pixivOut: 'y',
+      pixivProxy: '', series: [], novelCount: 0, cookieSet: false,
+    } } });
+    ok('任务: 乐观启动等待期间不被过期空闲快照覆盖', !elements.cancelBtn.hidden && elements.cancelBtn.disabled === true && elements.taskText.textContent === '正在准备抓取…');
+    listeners.message({ data: { type: 'task', running: true, text: '正在连接 cool18…' } });
+    ok('任务: 主机确认运行后启用取消按钮', elements.cancelBtn.disabled === false);
+    listeners.message({ data: { type: 'task', running: false, text: 'Pixiv 需要更新 Cookie：新增 0 篇/章' } });
+    ok('任务: 需要更新 Cookie 提示状态点标红', elements.taskDot.className === 'dot error');
+
+    listeners.message({ data: { type: 'update', hasDocument: false, canCheck: false } });
+    ok('检查: 无文档时不误报为已排除检查', elements.rowWs.title === '空白：未检查' && elements.rowShort.title === '标点短行：未检查');
+
+    elements.chapters.children.length = 0;
+    listeners.message({ data: { type: 'update', hasDocument: true, canCheck: true, chapters: [], chaptersFailed: true } });
+    const failEmpty = elements.chapters.children[0];
+    ok('目录: 章节分析失败时渲染重试提示与按钮', failEmpty && failEmpty.textContent === '目录分析失败，请重试' && failEmpty.children.some((c) => c.dataset && c.dataset.host === 'refresh'));
+    const postsBeforeRetry = api.posts.length;
+    click({ host: 'refresh' });
+    ok('目录: 点击失败重试按钮向主机发送 refresh', api.posts.slice(postsBeforeRetry).some((p) => p.command === 'refresh'));
+
+    elements.chapters.children.length = 0;
+    listeners.message({ data: { type: 'update', hasDocument: true, canCheck: true, chaptersFailed: false, chapters: [
+      { line: 0, title: '第一卷 卷名', kind: 'volume' },
+      { line: 1, title: '第一章 开篇', kind: 'chapter', num: 1 },
+    ] } });
+    const volRow = elements.chapters.children[0];
+    volRow.style.position = 'sticky';
+    let posDuringOffsetRead = '';
+    Object.defineProperty(volRow, 'offsetTop', {
+      configurable: true,
+      get() { posDuringOffsetRead = this.style.position; return 200; },
+    });
+    elements.chapters.scrollTop = 0;
+    listeners.message({ data: { type: 'cursor', line: 0 } });
+    ok('目录: 吸顶卷标题滚动计算时临时切为 static 并还原', posDuringOffsetRead === 'static' && volRow.style.position === 'sticky' && elements.chapters.scrollTop > 0);
+
+    elements.chapters.children.length = 0;
+    elements.search.value = '不存在的章节';
+    elements.search.listeners.input();
+    const searchEmpty = elements.chapters.children[0];
+    ok('目录: 搜索无匹配时渲染清空筛选按钮', searchEmpty && searchEmpty.textContent === '没有匹配的章节' && searchEmpty.children.some((c) => c.dataset && c.dataset.action === 'clearSearch'));
+    elements.chapters.children.length = 0;
+    click({ action: 'clearSearch' });
+    ok('目录: 点击清空筛选恢复全部章节显示', elements.search.value === '' && elements.chapters.children.length === 2);
   } catch (e) {
     ok('冒烟: 脚本执行异常 ' + (e && e.message), false);
   }

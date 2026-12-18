@@ -147,6 +147,7 @@ function writeText(filePath, text) {
 function writeMergedCool18(outDir, mergedName, mergedText, logFn) {
   const payload = '\ufeff' + toCRLF(mergedText);
   const targetPath = path.join(outDir, mergedName);
+  assertNoSymlinkPath(targetPath, outDir);
   if (!fs.existsSync(targetPath)) {
     if (writeText(targetPath, mergedText)) logFn('成品: ' + mergedName);
     return;
@@ -159,6 +160,7 @@ function writeMergedCool18(outDir, mergedName, mergedText, logFn) {
   for (let idx = 2; idx <= 999; idx++) {
     const altName = stem + ' (' + idx + ')' + ext;
     const altPath = path.join(outDir, altName);
+    assertNoSymlinkPath(altPath, outDir);
     if (!fs.existsSync(altPath)) {
       if (writeText(altPath, mergedText)) {
         logFn('成品（已有合集未覆盖，另存为新版本）: ' + altName);
@@ -204,6 +206,9 @@ class Cool18Core {
     const items = [];
     const failed = [];
     if (deep) {
+      if (entries.length > 1) {
+        this.log('提示: 爬全本模式仅从第 1 个链接出发自动跟随章节链接（共传入 ' + entries.length + ' 条，其余请用“按列表批量”）');
+      }
       const seen = new Set();
       let visitedPages = 0; // 包含重复与失败页，避免去重绕过访问上限
       const queue = entries.slice(0, 1).map((u) => ({ url: u, via: '', base: null, offset: 0, span: 1, vol: 0 }));

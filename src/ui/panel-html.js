@@ -127,6 +127,7 @@ body:not([data-theme]) #themeButton .i-auto,body[data-theme="light"] #themeButto
 .secondary:hover{background:var(--hover)}
 .full{width:100%}
 .empty{color:var(--ink-3);padding:22px 10px;text-align:center;font-size:12px;white-space:normal}
+.empty-action{margin-top:8px}
 
 /* 整理页 */
 .page-organize{display:flex;flex-direction:column;flex:1 0 auto}
@@ -185,7 +186,7 @@ input::placeholder,textarea::placeholder{color:var(--ink-3);opacity:1}
 .ch.current{background:var(--zhu-soft);color:var(--ink);font-weight:500}
 .ch.current::before{content:"";position:absolute;left:0;top:6px;bottom:6px;width:2px;border-radius:2px;background:var(--zhu)}
 .ch.current .num{color:var(--zhu)}
-.ch.vol{position:sticky;top:-4px;z-index:1;margin-top:4px;border-radius:0;background:var(--card);color:var(--ink-2);font-weight:600;font-size:11px;letter-spacing:.06em;border-bottom:1px solid var(--line)}
+.ch.vol{position:sticky;top:0;z-index:1;margin-top:4px;border-radius:0;background:var(--card);box-shadow:0 -4px 0 var(--card);color:var(--ink-2);font-weight:600;font-size:11px;letter-spacing:.06em;border-bottom:1px solid var(--line)}
 .ch.vol:first-child{margin-top:0}
 .ch.vol:hover{background:var(--hover)}
 .ch.vol .num{display:none}

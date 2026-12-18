@@ -193,6 +193,7 @@ class BatchProcessor {
         })
       : files;
     const analysis = new AnalysisWorker();
+    let processed = 0;
     try {
     for (const file of runnableFiles) {
       await yieldToHost();
@@ -202,7 +203,10 @@ class BatchProcessor {
       }
       try {
         let prepared;
-        const statBefore = await fs.promises.stat(file);
+        const statBefore = await fs.promises.lstat(file);
+        if (statBefore.isSymbolicLink()) {
+          throw new Error('拒绝读取符号链接文件: ' + file);
+        }
         if (statBefore.size > 512000) {
           const buf = await fs.promises.readFile(file);
           const det = decodeToUtf8(buf);
@@ -213,7 +217,8 @@ class BatchProcessor {
             for (const key of ['indentStartsParagraph', 'smartParagraphs', 'keepBlankLines', 'indentString', 'skipChapterTitles', 'normalizeExisting', 'chapterPattern']) { if (opts[key] !== undefined) workerOptions[key] = opts[key]; }
             const result = await analysis.run('batch', { text: det.text, options: workerOptions });
             if (this.cancelled || isCancelled(opts.signal)) { results.cancelled = true; break; }
-            const statAfter = await fs.promises.stat(file);
+            const statAfter = await fs.promises.lstat(file);
+            if (statAfter.isSymbolicLink()) throw new Error('处理期间文件变为符号链接，跳过写入');
             if (statAfter.size !== statBefore.size || statAfter.mtimeMs !== statBefore.mtimeMs) throw new Error('处理期间文件已修改，跳过写入');
             prepared = { buf, det, result };
           }
@@ -223,13 +228,16 @@ class BatchProcessor {
         if (r.needsReview) results.needsReview.push(file);
         else if (r.changed) results.changed++;
         else results.unchanged++;
-        if (opts.onProgress) opts.onProgress(file, r, results.files.length, runnableFiles.length);
+        processed++;
+        if (opts.onProgress) opts.onProgress(file, r, processed, runnableFiles.length);
       } catch (e) {
         if (this.cancelled || isCancelled(opts.signal)) {
           results.cancelled = true;
           break;
         }
+        processed++;
         results.errors.push(file + ' (' + e.message + ')');
+        if (opts.onProgress) opts.onProgress(file, { file, changed: false, error: e.message }, processed, runnableFiles.length);
       }
     }
     } finally { analysis.dispose(); }

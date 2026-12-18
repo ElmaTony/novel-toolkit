@@ -98,7 +98,7 @@ function registerBatchCommands({ reg, scrape, cfg }) {
           normalizeExisting: cfg().get('indentNormalizeExisting', true),
           chapterPattern: cfg().get('chapterPattern'),
           onProgress: (file, res, done, total) => {
-            const tag = res.needsReview ? '解码存疑跳过' : (res.changed ? '已整理' : '无改动');
+            const tag = res && res.error ? '出错跳过' : (res && res.needsReview ? '解码存疑跳过' : (res && res.changed ? '已整理' : '无改动'));
             const prefix = total ? '[' + done + '/' + total + '] ' : '';
             progress.report({
               increment: total ? (100 / total) : undefined,

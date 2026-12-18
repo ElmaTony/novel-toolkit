@@ -192,15 +192,18 @@ function registerOrganizeCommands({ reg, panel, checker, cfg }) {
     if (r.added === 0 && r.normalized === 0) {
       return vscode.window.showInformationMessage('没有添加任何缩进（' + r.skipped + ' 行已有缩进或被跳过）');
     }
+    const shouldSilence = cfg().get('enabled', true) !== false &&
+      (!checker || typeof checker.canCheck !== 'function' || checker.canCheck(editor.document));
     const ok = await applyLines(
       editor,
       r.lines,
       '已为 ' + r.added + ' 行添加首行缩进' +
         (r.normalized > 0 ? '，并统一 ' + r.normalized + ' 行已有缩进' : '') +
         (r.skipped > 0 ? '（' + r.skipped + ' 行已有缩进或章节名未动）' : '') +
-        '；贴左检查已暂停，Alt+F8 可恢复；不满意可 Ctrl+Z 撤销'
+        (shouldSilence ? '；贴左检查已暂停，Alt+F8 可恢复' : '') +
+        '；不满意可 Ctrl+Z 撤销'
     );
-    if (ok) {
+    if (ok && checker && typeof checker.silence === 'function') {
       checker.silence(editor.document);
     }
   });
@@ -401,14 +404,14 @@ function registerOrganizeCommands({ reg, panel, checker, cfg }) {
       const pick = await vscode.window.showInformationMessage(msg, '定位问题章节…');
       if (pick === '定位问题章节…') {
         if (allIssues.length === 1) {
-          if (typeof panel.jump === 'function') panel.jump(allIssues[0].line, { preserveFocus: false });
+          if (typeof panel.jump === 'function') panel.jump(allIssues[0].line, { preserveFocus: false, doc });
         } else if (typeof vscode.window.showQuickPick === 'function') {
           const chosen = await vscode.window.showQuickPick(
             allIssues.map((it) => ({ label: it.label, description: it.detail, line: it.line })),
             { placeHolder: '共发现 ' + allIssues.length + ' 处章节问题/提示，选择后跳转' }
           );
           if (chosen && typeof panel.jump === 'function') {
-            panel.jump(chosen.line, { preserveFocus: false });
+            panel.jump(chosen.line, { preserveFocus: false, doc });
           }
         }
       }
@@ -559,13 +562,14 @@ function registerOrganizeCommands({ reg, panel, checker, cfg }) {
       const ch = t2sChannel();
       renderT2sReport(ch, doc.fileName, mode, r, true);
       ch.show(true);
+      const diffOpts = targetColumn !== undefined ? { preview: true, viewColumn: targetColumn } : { preview: true };
       try {
         await vscode.commands.executeCommand(
           'vscode.diff',
           doc.uri,
           previewUri,
           baseName + '（繁→简预览 · ' + modeLabel + '）',
-          { preview: true }
+          diffOpts
         );
       } catch (err) {
         session.cleanup(true);

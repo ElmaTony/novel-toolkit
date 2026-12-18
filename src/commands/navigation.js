@@ -2,7 +2,7 @@
 
 // 检查与跳转命令：全文检查、空白/短行/引号/章节跳转、章节列表
 const vscode = require('vscode');
-const { jumpToLine, jumpToRange, leadingWhitespaceLength, noDoc } = require('../core/editor');
+const { jumpToLine, jumpToRange, leadingWhitespaceLength, ensureVisibleEditor, noDoc } = require('../core/editor');
 const chapters = require('../engine/chapters');
 
 function getCheckSwitches() {
@@ -56,25 +56,45 @@ function registerNavigationCommands({ reg, panel, checker }) {
       const suffix = disabledNotes.length ? '（' + disabledNotes.join('、') + '）' : '';
       return vscode.window.showInformationMessage('已扫描全文：没有' + scope.join('、') + '问题 ✓' + suffix);
     }
+    let targetLine = null;
     if (r.ws.length > 0 || midTotal > 0) {
       if (r.ranges && Array.isArray(r.ranges.blank) && r.ranges.blank.length > 0) {
-        jumpToRange(editor, r.ranges.blank[0], 0, r.ranges.blank.length, '空白');
+        targetLine = r.ranges.blank[0].line;
       } else {
         const blankLines = [...new Set([...r.ws, ...r.mid])].sort((a, b) => a - b);
-        jumpToLine(editor, blankLines, blankLines[0], '空白');
+        targetLine = blankLines[0];
+      }
+    } else if (r.quote.length > 0) {
+      targetLine = (r.ranges && Array.isArray(r.ranges.quote) && r.ranges.quote.length > 0) ? r.ranges.quote[0].line : r.quote[0];
+    } else if (r.short.length > 0) {
+      targetLine = (r.ranges && Array.isArray(r.ranges.short) && r.ranges.short.length > 0) ? r.ranges.short[0].line : r.short[0];
+    }
+    const activeEd = typeof ensureVisibleEditor === 'function' ? await ensureVisibleEditor(editor, panel, true) : editor;
+    if (!activeEd || !activeEd.document || activeEd.document.isClosed) {
+      return;
+    }
+    if (r.ws.length > 0 || midTotal > 0) {
+      if (r.ranges && Array.isArray(r.ranges.blank) && r.ranges.blank.length > 0) {
+        jumpToRange(activeEd, r.ranges.blank[0], 0, r.ranges.blank.length, '空白');
+      } else {
+        const blankLines = [...new Set([...r.ws, ...r.mid])].sort((a, b) => a - b);
+        jumpToLine(activeEd, blankLines, blankLines[0], '空白');
       }
     } else if (r.quote.length > 0) {
       if (r.ranges && Array.isArray(r.ranges.quote) && r.ranges.quote.length > 0) {
-        jumpToRange(editor, r.ranges.quote[0], 0, r.ranges.quote.length, '引号配对');
+        jumpToRange(activeEd, r.ranges.quote[0], 0, r.ranges.quote.length, '引号配对');
       } else {
-        jumpToLine(editor, r.quote, r.quote[0], '引号配对');
+        jumpToLine(activeEd, r.quote, r.quote[0], '引号配对');
       }
     } else {
       if (r.ranges && Array.isArray(r.ranges.short) && r.ranges.short.length > 0) {
-        jumpToRange(editor, r.ranges.short[0], 0, r.ranges.short.length, '残留短行');
+        jumpToRange(activeEd, r.ranges.short[0], 0, r.ranges.short.length, '残留短行');
       } else {
-        jumpToLine(editor, r.short, r.short[0], '残留短行');
+        jumpToLine(activeEd, r.short, r.short[0], '残留短行');
       }
+    }
+    if (targetLine !== null && panel && typeof panel.onCursor === 'function') {
+      panel.onCursor(targetLine);
     }
     const shortPart = shortLineCheck ? (r.short.length + ' 处疑似标点短行') : '标点短行（已关闭）';
     const quotePart = quotePairCheck ? (r.quote.length + ' 处引号疑似不配对') : '引号配对（已关闭）';
@@ -143,7 +163,14 @@ function registerNavigationCommands({ reg, panel, checker }) {
       if (editor.document.isClosed || !range || range.line < 0 || range.line >= editor.document.lineCount) {
         return;
       }
-      jumpToRange(editor, range, targetIdx, rangeList.length, label);
+      const activeEd = typeof ensureVisibleEditor === 'function' ? await ensureVisibleEditor(editor, panel, true) : editor;
+      if (!activeEd || !activeEd.document || activeEd.document.isClosed || range.line >= activeEd.document.lineCount) {
+        return;
+      }
+      jumpToRange(activeEd, range, targetIdx, rangeList.length, label);
+      if (panel && typeof panel.onCursor === 'function') {
+        panel.onCursor(range.line);
+      }
       return;
     }
     const lines = [...new Set([].concat(...keyList.map((k) => r[k] || [])))].sort((a, b) => a - b);
@@ -172,7 +199,14 @@ function registerNavigationCommands({ reg, panel, checker }) {
     if (editor.document.isClosed || target === undefined || target < 0 || target >= editor.document.lineCount) {
       return;
     }
-    jumpToLine(editor, lines, target, label);
+    const activeEd = typeof ensureVisibleEditor === 'function' ? await ensureVisibleEditor(editor, panel, true) : editor;
+    if (!activeEd || !activeEd.document || activeEd.document.isClosed || target >= activeEd.document.lineCount) {
+      return;
+    }
+    jumpToLine(activeEd, lines, target, label);
+    if (panel && typeof panel.onCursor === 'function') {
+      panel.onCursor(target);
+    }
   };
 
   reg('nextProblem', makeJump(['ws', 'mid'], '空白', '全文没有空白问题（行首/正文）✓', false));
@@ -223,11 +257,18 @@ function registerNavigationCommands({ reg, panel, checker }) {
     if (editor.document.isClosed || target === undefined || target < 0 || target >= editor.document.lineCount) {
       return;
     }
-    const col = leadingWhitespaceLength(editor.document.lineAt(target));
+    const activeEd = typeof ensureVisibleEditor === 'function' ? await ensureVisibleEditor(editor, panel, true) : editor;
+    if (!activeEd || !activeEd.document || activeEd.document.isClosed || target >= activeEd.document.lineCount) {
+      return;
+    }
+    const col = leadingWhitespaceLength(activeEd.document.lineAt(target));
     const start = new vscode.Position(target, col);
-    editor.revealRange(new vscode.Range(start, start), vscode.TextEditorRevealType.InCenterIfOutsideViewport);
-    editor.selection = new vscode.Selection(start, start);
-    const title = editor.document.lineAt(target).text.trim().slice(0, 30);
+    activeEd.revealRange(new vscode.Range(start, start), vscode.TextEditorRevealType.InCenterIfOutsideViewport);
+    activeEd.selection = new vscode.Selection(start, start);
+    if (panel && typeof panel.onCursor === 'function') {
+      panel.onCursor(target);
+    }
+    const title = activeEd.document.lineAt(target).text.trim().slice(0, 30);
     vscode.window.setStatusBarMessage(
       '章节 ' + (lines.indexOf(target) + 1) + ' / ' + lines.length + '：' + title, 5000
     );
@@ -268,7 +309,7 @@ function registerNavigationCommands({ reg, panel, checker }) {
       matchOnDescription: true,
     });
     if (pick) {
-      panel.jump(pick.line, { preserveFocus: false });
+      panel.jump(pick.line, { preserveFocus: false }, doc);
     }
   });
 }

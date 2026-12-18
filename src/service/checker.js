@@ -41,18 +41,45 @@ class Checker {
 
   fullScan(doc, force = false, opts = {}) {
     const manual = !!(opts && opts.manual);
-    const key = doc.uri.toString();
-    const eligible = manual ? this.canCheck(doc) : this.appliesTo(doc);
-    if (!eligible) {
-      const hadDiag = (this.diags.get(doc.uri) || []).length > 0;
-      const wasSilenced = this.silenced.delete(key);
-      const hadPending = this.pendingUris.delete(key);
-      const hadFailed = this.failedUris.delete(key);
-      this.scannedUris.delete(key);
+    const clearStale = !!(opts && opts.clearStale);
+    if (!this.canCheck(doc)) {
+      if (doc) this.scanJobs.delete(doc);
+      const key = doc && doc.uri ? doc.uri.toString() : '';
+      const pendingTimer = key ? this.timers.get(key) : null;
+      if (pendingTimer) {
+        clearTimeout(pendingTimer);
+        this.timers.delete(key);
+      }
+      const hadDiag = doc && doc.uri ? (this.diags.get(doc.uri) || []).length > 0 : false;
+      const wasSilenced = key ? this.silenced.delete(key) : false;
+      const hadPending = key ? this.pendingUris.delete(key) : false;
+      const hadFailed = key ? this.failedUris.delete(key) : false;
+      if (key) this.scannedUris.delete(key);
       if (hadDiag) this.diags.delete(doc.uri);
-      const scheme = doc.uri && doc.uri.scheme;
+      const scheme = doc && doc.uri && doc.uri.scheme;
       if (hadDiag || wasSilenced || hadPending || hadFailed || !scheme || scheme === 'file' || scheme === 'untitled') {
         this.notify();
+      }
+      return undefined;
+    }
+    const key = doc.uri.toString();
+    if (!manual && !this.appliesTo(doc)) {
+      if (clearStale) {
+        this.scanJobs.delete(doc);
+        const pendingTimer = this.timers.get(key);
+        if (pendingTimer) {
+          clearTimeout(pendingTimer);
+          this.timers.delete(key);
+        }
+        const hadDiag = (this.diags.get(doc.uri) || []).length > 0;
+        const wasSilenced = this.silenced.delete(key);
+        const hadPending = this.pendingUris.delete(key);
+        const hadFailed = this.failedUris.delete(key);
+        const wasScanned = this.scannedUris.delete(key);
+        if (hadDiag) this.diags.delete(doc.uri);
+        if (hadDiag || wasSilenced || hadPending || hadFailed || wasScanned) {
+          this.notify();
+        }
       }
       return undefined;
     }
@@ -243,7 +270,7 @@ class Checker {
       clearTimeout(old);
     }
     if (!this.appliesTo(doc)) {
-      const hasState = this.scannedUris.has(key) || this.pendingUris.has(key) || this.failedUris.has(key) || (this.diags.get(doc.uri) || []).length > 0;
+      const hasState = this.scannedUris.has(key) || this.pendingUris.has(key) || this.failedUris.has(key) || (this.diags.get(doc.uri) || []).length > 0 || this.scanJobs.has(doc);
       if (!hasState) return;
     } else {
       this.pendingUris.add(key);
@@ -252,7 +279,11 @@ class Checker {
     }
     this.timers.set(key, setTimeout(() => {
       this.timers.delete(key);
-      this.checkDocument(doc);
+      if (!this.appliesTo(doc)) {
+        this.fullScan(doc, false, { clearStale: true });
+      } else {
+        this.checkDocument(doc);
+      }
     }, delayMs));
   }
 
@@ -269,7 +300,7 @@ class Checker {
   }
 
   silence(doc) {
-    if (!doc || !doc.uri || (doc.uri.scheme !== 'file' && doc.uri.scheme !== 'untitled')) {
+    if (!this.canCheck(doc)) {
       return;
     }
     this.scanJobs.delete(doc);
