@@ -15,18 +15,21 @@ const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML,
 // 可中断 sleep：取消时立即 reject，重试退避不阻塞“取消”
 const { sleep } = require('../async');
 
-function headers() {
-  return {
+function headers(referer) {
+  const h = {
     'User-Agent': UA,
     'Accept': 'text/html,application/xhtml+xml,*/*',
     'Accept-Encoding': 'gzip, deflate, br',
+    'Accept-Language': 'zh-CN,zh;q=0.9',
   };
+  if (referer) h['Referer'] = referer;
+  return h;
 }
 
 const REDIRECT_CODES = new Set([301, 302, 303, 307, 308]);
 
 // 返回原始 Buffer（解码交给 parse.decodePage，便于离线测试；自动跟随最多 5 次重定向）
-function requestBuffer(urlStr, { proxy, timeoutMs, signal }, redirectsLeft = 5) {
+function requestBuffer(urlStr, { proxy, timeoutMs, signal, referer }, redirectsLeft = 5) {
   return new Promise((resolve, reject) => {
     let settled = false;
     let activeTarget = null;
@@ -74,7 +77,7 @@ function requestBuffer(urlStr, { proxy, timeoutMs, signal }, redirectsLeft = 5) 
       hostname: cleanHost,
       path: u.pathname + u.search,
       method: 'GET',
-      headers: headers(),
+      headers: headers(referer),
       timeout: timeoutMs,
       signal,
     };
@@ -106,7 +109,7 @@ function requestBuffer(urlStr, { proxy, timeoutMs, signal }, redirectsLeft = 5) 
           return done(reject, err);
         }
         if (totalTimer) { clearTimeout(totalTimer); totalTimer = null; }
-        requestBuffer(nextUrl, { proxy, timeoutMs, signal }, redirectsLeft - 1).then(
+        requestBuffer(nextUrl, { proxy, timeoutMs, signal, referer }, redirectsLeft - 1).then(
           (buf) => done(resolve, buf),
           (err) => done(reject, err)
         );
@@ -115,7 +118,7 @@ function requestBuffer(urlStr, { proxy, timeoutMs, signal }, redirectsLeft = 5) 
       if (res.statusCode < 200 || res.statusCode >= 300) {
         res.resume();
         const err = new Error('HTTP ' + res.statusCode);
-        if (res.statusCode === 404) err.noRetry = true;
+        if (res.statusCode === 400 || res.statusCode === 404 || res.statusCode === 410) err.noRetry = true;
         return done(reject, err);
       }
       consumeResponseBuffer(res).then(
@@ -127,7 +130,7 @@ function requestBuffer(urlStr, { proxy, timeoutMs, signal }, redirectsLeft = 5) 
     if (proxyInfo) {
       const targetHostPort = formatHostPort(cleanHost, targetPort);
       if (!isHttps) {
-        const reqHeaders = Object.assign({}, headers(), { Host: u.host });
+        const reqHeaders = Object.assign({}, headers(referer), { Host: u.host });
         if (proxyInfo.authHeader) reqHeaders['Proxy-Authorization'] = proxyInfo.authHeader;
         const req = http.request({
           host: proxyInfo.host,
@@ -199,6 +202,7 @@ async function fetchPage(url, opts = {}) {
         proxy: opts.proxy || '',
         timeoutMs: opts.timeoutMs || 40000,
         signal,
+        referer: opts.referer,
       });
       return decodePage(buf);
     } catch (e) {

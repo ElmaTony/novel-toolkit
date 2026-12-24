@@ -2906,6 +2906,150 @@ async function main() {
     eq(openedFollowDirs, ['987'], '单篇顺手抓全系列完成后点打开输出目录调用 openSeriesOutput');
   }
 
+  // 15) v0.20.9 cool18/Pixiv 线上实测缺陷修复与核心引擎边界回归
+  {
+    const { parseSearchResults, bodyToText, chapterKey, filterFollowupChapters, extractBookCore } = require('../src/engine/cool18/parse');
+    const { buildMergedName } = require('../src/engine/cool18/core');
+    const { Api: PixivApi } = require('../src/engine/pixiv/api');
+    const { renderContent: renderPx } = require('../src/engine/pixiv/render');
+    const { parseInput: parsePxInput } = require('../src/engine/pixiv/parseInput');
+    const { Fetcher: PxFetcher } = require('../src/engine/pixiv/fetcher');
+    const { PixivCore: PxCore } = require('../src/engine/pixiv/index');
+
+    // 15.1 cool18 parseSearchResults 排除页头精华热帖，搜索为空返回 []
+    const realSearchHtml = '<ul class="post-list"><li><a href="index.php?tid=111">精华热帖</a></li></ul>' +
+      '<ul class="post-list thread-list"><li><a href="index.php?tid=222">真正命中</a></li></ul>';
+    eq(parseSearchResults(realSearchHtml), [{ tid: 222, title: '真正命中' }], 'cool18 搜索仅提取 thread-list 内结果');
+    const emptySearchHtml = '<ul class="post-list"><li><a href="index.php?tid=111">精华热帖</a></li></ul>' +
+      '<ul class="post-list thread-list"></ul>';
+    eq(parseSearchResults(emptySearchHtml), [], 'cool18 空搜索结果不再混入精华热帖');
+
+    // 15.2 cool18 贴主编辑尾注独立切分与清理
+    const removed15 = [];
+    const cleanedEnd = bodyToText('　　最后一句。贴主:作者甲于2026_12_19 22:49:50编辑', { cleanAds: true, onRemove: (l) => removed15.push(l) });
+    eq(cleanedEnd, '　　最后一句。', 'cool18 bodyToText 清理紧贴末尾正文的贴主编辑尾注');
+    eq(removed15.length, 1, 'cool18 贴主编辑尾注记录到 onRemove');
+    const keptEnd = bodyToText('　　最后一句。\n<br>贴主:作者甲于2026_12_19 22:49:50编辑', { cleanAds: false });
+    eq(keptEnd.includes('\n贴主:作者甲于2026_12_19 22:49:50编辑'), true, 'cool18 cleanAds=false 时尾注独立成行保留');
+
+    // 15.3 cool18 chapterKey 支持 《书名》卷一:第第八十章 与小数点卷章区间 (1.1-1.10)/(2.1-2.11)
+    eq(chapterKey('《娇妻清禾》卷一:第第八十章', 100)[0], 1, 'chapterKey 解析紧贴书名号后的卷一');
+    const dotK1 = chapterKey('【失踪的飞机杯BE线续写】（1.1-1.10）作者：土御门', 14651995);
+    const dotK2 = chapterKey('【失踪的飞机杯BE线续写】（2.1-2.11）', 14655507);
+    eq([dotK1[0], dotK1[1], dotK1[4]], [1, 1, 10], 'chapterKey 解析 1.1-1.10 为卷 1 章 1-10');
+    eq([dotK2[0], dotK2[1], dotK2[4]], [2, 1, 11], 'chapterKey 解析 2.1-2.11 为卷 2 章 1-11');
+    eq(dotK1[0] !== dotK2[0], true, '小数点卷章区间跨卷不再去重互删');
+    eq(extractBookCore('*辞旧*【西门采莲】(完)作者:可乐瓶子[原创]'), '西门采莲', 'extractBookCore 提取主书名');
+    eq(filterFollowupChapters('not-json', { tid: '1' }), { links: [], filteredCount: 0 }, 'filterFollowupChapters 非法 JSON 容错');
+
+    // 15.4 cool18 buildMergedName 覆盖线上常见标题样式
+    const mk15 = (title, key, author = 'up') => ({ key, cover: key[0] < 1e8 && key[1] > 0 ? { vol: key[0], a: key[1], b: key[1], part: key[2] } : null, t: { title, author }, url: '' });
+    eq(buildMergedName([mk15('*辞旧*【西门采莲】(完)作者:可乐瓶子[原创]', chapterKey('*辞旧*【西门采莲】(完)作者:可乐瓶子[原创]', 1))]), '西门采莲【完】作者：可乐瓶子.txt', 'buildMergedName 处理作者冒号加[原创]标签');
+    eq(buildMergedName([mk15('*辞旧*【美少女一家之主】(完)作:齐人[原创]', chapterKey('*辞旧*【美少女一家之主】(完)作:齐人[原创]', 2))]), '美少女一家之主【完】作者：齐人.txt', 'buildMergedName 处理缩写作:作者');
+    eq(buildMergedName([mk15('*辞旧*【老师师姐学弟】完 AlexY.Grey[原创]', chapterKey('*辞旧*【老师师姐学弟】完 AlexY.Grey[原创]', 3))]), '老师师姐学弟【完】作者：AlexY.Grey.txt', 'buildMergedName 处理】完后英文作者名');
+    eq(buildMergedName([mk15('【我的极品教师母亲】(1-60完)lippedforname', chapterKey('【我的极品教师母亲】(1-60完)lippedforname', 4))]), '我的极品教师母亲【完】作者：lippedforname.txt', 'buildMergedName 完整保留长英文作者名');
+    eq(buildMergedName([mk15('【公务员妈妈居然出现在情色网】1-19完 果子', chapterKey('【公务员妈妈居然出现在情色网】1-19完 果子', 5))]), '公务员妈妈居然出现在情色网【完】作者：果子.txt', 'buildMergedName 识别无括号 1-19完');
+    eq(buildMergedName([mk15('《娇妻清禾》卷一:第八十章', chapterKey('《娇妻清禾》卷一:第八十章', 6), 'jay325')]), '娇妻清禾【80-80】作者：jay325.txt', 'buildMergedName 提取书名号书名');
+
+    // 15.5 Pixiv Api.novel seriesNavData & userWorks 优先 profile/all
+    const pxApi = new PixivApi({
+      async getJson(url) {
+        if (url.endsWith('/ajax/novel/42')) {
+          return {
+            id: '42', title: '第3話', userId: '7', userName: '作者', content: '正文',
+            seriesNavData: { seriesId: 99, title: '新字段系列名', order: 3 },
+          };
+        }
+        if (url.endsWith('/ajax/novel/series/88')) {
+          return { id: '88', title: '缺主计数', userId: '7', userName: '作者', displaySeriesContentCount: 12 };
+        }
+        if (url.includes('/series_content/88')) {
+          return { page: { seriesContents: [{ id: '1', title: '序章', series: { contentOrder: 1 } }] } };
+        }
+        throw new Error('unexpected');
+      },
+    });
+    const n42 = await pxApi.novel('42');
+    eq(n42.seriesNav, { seriesId: '99', seriesTitle: '新字段系列名', order: 3 }, 'Pixiv Api.novel 正确解析 seriesNavData');
+    eq((await pxApi.seriesMeta('88')).publishedContentCount, 12, 'Pixiv seriesMeta 回退 displaySeriesContentCount');
+    eq((await pxApi.seriesContentPage('88', 0, 30))[0].title, '序章', 'Pixiv seriesContentPage 保留章节标题');
+
+    const workCalls = [];
+    const worksApi = new PixivApi({
+      async getJson(url) {
+        workCalls.push(url);
+        if (url.includes('/profile/all')) return { novelSeries: [{ id: '10' }], novels: { '101': null } };
+        throw new Error('novels/all 不应被调用');
+      },
+    });
+    const wRes = await worksApi.userWorks('7');
+    eq([workCalls.length, workCalls[0].includes('/profile/all'), wRes.novelIds, wRes.seriesIds], [1, true, ['101'], ['10']], 'Pixiv userWorks 优先请求 profile/all 消除 404');
+
+    const fbWorkCalls = [];
+    const fbWorksApi = new PixivApi({
+      async getJson(url) {
+        fbWorkCalls.push(url);
+        if (url.includes('/profile/all')) return { novelSeries: [], novels: {} };
+        if (url.includes('/novels/all')) return { ids: ['202'] };
+        throw new Error('unexpected');
+      },
+    });
+    const fbRes = await fbWorksApi.userWorks('8');
+    eq([fbWorkCalls.length, fbRes.novelIds], [2, ['202']], 'Pixiv userWorks profile/all 为空时降级 novels/all');
+
+    // 15.6 Pixiv renderContent 傍点、jumpuri 尾空格与 embeddedImages URL；parseInput 非贪婪 query
+    eq(renderPx('[[emphasismark:如何にも > ﹅]]与[emphasismark:重点 > ・]'), { text: '如何にも与重点', unknown: [] }, 'Pixiv renderContent 还原官方傍点标记且无未知告警');
+    eq(renderPx('点[[jumpuri:站外 > https://example.com ]]看').text, '点站外（https://example.com）看', 'Pixiv renderContent 容忍 jumpuri 尾部空格');
+    eq(renderPx('图[uploadedimage:555-1]', { embeddedImages: { '555': { urls: { original: 'https://i.pximg.net/555.jpg' } } } }).text, '图［内嵌插图］https://i.pximg.net/555.jpg', 'Pixiv renderContent 附带内嵌图原图 URL');
+    eq(parsePxInput('https://www.pixiv.net/novel/show.php?foo=1&id=111，https://www.pixiv.net/novel/show.php?bar=2&id=222'), [{ type: 'novel', id: '111' }, { type: 'novel', id: '222' }], 'Pixiv parseInput 同行多 show.php 链接不吞并');
+
+    // 15.7 Pixiv Fetcher Retry-After 头与 writeMerged 剥除 BOM
+    const retryWaits = [];
+    const rtFetcher = new PxFetcher({ intervalMs: 200, maxRetries: 1 });
+    let rtAttempt = 0;
+    rtFetcher._pace = async () => {};
+    rtFetcher._request = async () => {
+      if (rtAttempt++ === 0) return { status: 429, headers: { 'retry-after': '7' }, text: '', json: null };
+      return { status: 200, headers: {}, text: '{"error":false,"body":{"ok":true}}', json: { error: false, body: { ok: true } } };
+    };
+    const origSetTimeout = global.setTimeout;
+    global.setTimeout = (fn, ms, ...args) => { retryWaits.push(ms); return origSetTimeout(fn, 0, ...args); };
+    try {
+      const okBody = await rtFetcher.getJson('https://www.pixiv.net/ajax/novel/1');
+      eq([okBody.ok, retryWaits[0]], [true, 7000], 'Pixiv Fetcher 429 遵循 Retry-After 响应头');
+    } finally {
+      global.setTimeout = origSetTimeout;
+    }
+
+    const bomMergeRoot = folder('px15-bom-merge');
+    const bomCore = new PxCore({ outputRoot: bomMergeRoot, saveUrlNote: false });
+    const bomDir = bomCore.writer.seriesDir('作者', '1', 'BOM系列', '15');
+    const bomChPath = bomCore.writer.chapterPathInDir(bomDir, 1, '第一章');
+    fs.writeFileSync(bomChPath, '\uFEFF第一章\r\n\r\n正文内容。\r\n', 'utf8');
+    const bomEntry = { dir: bomCore.writer.relative(bomDir), files: [{ id: '100', order: 1, title: '第一章', file: bomCore.writer.relative(bomChPath) }] };
+    bomCore.writeMerged({ id: '15', title: 'BOM系列', userName: '作者', userId: '1' }, [{ id: '100', order: 1 }], bomDir, bomEntry);
+    eq(fs.readFileSync(path.join(bomDir, '_合并.txt'), 'utf8').includes('\uFEFF'), false, 'Pixiv writeMerged 剥除章节文件首行 BOM');
+
+    // 15.8 zh-convert 半繁半简文本“沈闷/沈沦”转沉且保留“沈郁清”
+    eq(t2s('這屋子好沈闷，他已沈沦，沈郁清看着窗外'), '这屋子好沉闷，他已沉沦，沈郁清看着窗外', 'zh-convert 混合基调下沈闷/沈沦转沉且保护三字人名沈郁清');
+
+    // 15.9 ScrapeManager._promptSeriesFollowUps order=0 不显示（第 0 话）
+    const followMsgs15 = [];
+    const { ScrapeManager: Sm15 } = load('src/service/scrape.js', {
+      vscode: {
+        window: {
+          createOutputChannel: () => ({ appendLine() {}, dispose() {} }),
+          showInformationMessage: async (m) => { followMsgs15.push(m); return '不用'; },
+        },
+        workspace: { getConfiguration: () => ({ get: (_k, d) => d }) },
+      },
+    });
+    const sm15 = new Sm15({ subscriptions: [] });
+    sm15._promptSeriesFollowUps([{ title: '番外', seriesId: '555', seriesTitle: '系列A', order: 0 }], false);
+    await new Promise((r) => setTimeout(r, 20));
+    eq(followMsgs15[0].includes('第 0 话'), false, '_promptSeriesFollowUps order=0 时不显示第 0 话');
+  }
+
   console.log('===== 审查回归：通过 ' + pass + '，失败 0 =====');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

@@ -43,7 +43,24 @@ function activate(context) {
       }
       if (!event.affectsConfiguration('novelToolkit')) return;
       checker.reset();
-      for (const doc of vscode.workspace.textDocuments) checker.checkDocument(doc, true);
+      const orderedDocs = [];
+      const seenDocs = new Set();
+      const pushDoc = (d) => {
+        if (d && !seenDocs.has(d)) {
+          seenDocs.add(d);
+          orderedDocs.push(d);
+        }
+      };
+      if (vscode.window.activeTextEditor) pushDoc(vscode.window.activeTextEditor.document);
+      const fallbackEd = panel.editor();
+      if (fallbackEd) pushDoc(fallbackEd.document);
+      if (Array.isArray(vscode.window.visibleTextEditors)) {
+        for (const ed of vscode.window.visibleTextEditors) {
+          if (ed) pushDoc(ed.document);
+        }
+      }
+      for (const doc of vscode.workspace.textDocuments) pushDoc(doc);
+      for (const doc of orderedDocs) checker.checkDocument(doc, true);
       checker.refreshStatusBar();
       panel.chapterCache = new WeakMap();
       panel.scheduleUpdate();

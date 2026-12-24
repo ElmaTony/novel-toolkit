@@ -27,6 +27,9 @@ class Api {
   async novel(id) {
     const body = await this.f.getJson(`${BASE}/ajax/novel/${id}`);
     this._cache(`novel-${id}.json`, body);
+    const nav = (body.seriesNavData && body.seriesNavData.seriesId)
+      ? body.seriesNavData
+      : (body.seriesNav && body.seriesNav.seriesId ? body.seriesNav : null);
     return {
       id: String(body.id || id),
       title: String(body.title || `无题${id}`),
@@ -38,10 +41,10 @@ class Api {
       uploadDate: String(body.uploadDate || ''),
       wordCount: Number(body.wordCount || 0),
       xRestrict: Number(body.xRestrict || 0),
-      seriesNav: (body.seriesNav && body.seriesNav.seriesId) ? {
-        seriesId: String(body.seriesNav.seriesId),
-        seriesTitle: String(body.seriesNav.seriesTitle || ''),
-        order: Number(body.seriesNav.order || 0),
+      seriesNav: nav ? {
+        seriesId: String(nav.seriesId),
+        seriesTitle: String(nav.title || nav.seriesTitle || ''),
+        order: Number(nav.order || 0),
       } : null,
       raw: body,
     };
@@ -56,7 +59,7 @@ class Api {
       title: String(body.title || `系列${id}`),
       userId: String(body.userId || ''),
       userName: String(body.userName || ''),
-      publishedContentCount: Number(body.publishedContentCount || 0),
+      publishedContentCount: Number(body.publishedContentCount || body.displaySeriesContentCount || body.total || 0),
       isConcluded: !!body.isConcluded,
     };
   }
@@ -70,7 +73,11 @@ class Api {
     this._cache(`series_content-${id}-${lo}.json`, body);
     const arr = (body.page && body.page.seriesContents) || [];
     return arr
-      .map((x) => ({ id: String(x.id), order: Number(x.series && x.series.contentOrder) || 0 }))
+      .map((x) => {
+        const entry = { id: String(x.id), order: Number(x.series && x.series.contentOrder) || 0 };
+        if (typeof x.title === 'string' && x.title) entry.title = x.title;
+        return entry;
+      })
       .filter((c) => /^\d+$/.test(c.id));
   }
 
@@ -114,10 +121,11 @@ class Api {
     }
   }
 
-  // 作者全部作品：novels/all 拿全量 ID（只含平铺 id，无系列信息），
-  // 再用 profile/all 补系列列表；novels/all 不可用时整个降级到 profile/all
+  // 作者全部作品：优先用 profile/all（含 novelSeries 与全部 novels 字典），
+  // 仅在 profile/all 不可用或未返回任何小说 ID 时降级请求 novels/all
   async userWorks(id) {
     let novelIds = [];
+    let seriesIds = [];
     const harvest = (v, out) => {
       if (Array.isArray(v)) {
         for (const x of v) {
@@ -130,26 +138,30 @@ class Api {
         }
       }
     };
-    try {
-      const b = await this.f.getJson(`${BASE}/ajax/user/${id}/novels/all`);
-      const ids = Array.isArray(b) ? b : (b && b.ids !== undefined ? b.ids : b);
-      harvest(ids, novelIds);
-    } catch (e) {
-      if (e.kind === 'auth' || e.kind === 'rate') throw e;
-      this.log(`novels/all 不可用(${e.message})，降级 profile/all`);
-    }
-    let seriesIds = [];
+    let needFallback = false;
     try {
       const p = await this.f.getJson(`${BASE}/ajax/user/${id}/profile/all`);
       harvest(p.novelSeries, seriesIds);
       harvest(p.novelIds, novelIds);
       harvest(p.novels, novelIds);
-      seriesIds = Array.from(new Set(seriesIds));
-      novelIds = Array.from(new Set(novelIds));
+      if (!novelIds.length) needFallback = true;
     } catch (e) {
       if (e.kind === 'auth' || e.kind === 'rate') throw e;
-      this.log(`profile/all 不可用(${e.message})，系列信息缺失`);
+      needFallback = true;
+      this.log(`profile/all 不可用(${e.message})，降级 novels/all`);
     }
+    if (needFallback) {
+      try {
+        const b = await this.f.getJson(`${BASE}/ajax/user/${id}/novels/all`);
+        const ids = Array.isArray(b) ? b : (b && b.ids !== undefined ? b.ids : b);
+        harvest(ids, novelIds);
+      } catch (e) {
+        if (e.kind === 'auth' || e.kind === 'rate') throw e;
+        this.log(`novels/all 不可用(${e.message})，作品列表可能不完整`);
+      }
+    }
+    seriesIds = Array.from(new Set(seriesIds));
+    novelIds = Array.from(new Set(novelIds));
     return { novelIds, seriesIds };
   }
 }

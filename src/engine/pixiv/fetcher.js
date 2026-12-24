@@ -152,7 +152,11 @@ class Fetcher {
         if (attempt >= this.maxRetries) {
           throw new PixivError('rate', `触发限速(HTTP ${res.status})`, { status: res.status, url });
         }
-        const waitMs = [15000, 60000, 300000][Math.min(attempt, 2)];
+        const retryAfterRaw = res.headers && res.headers['retry-after'];
+        const retrySecs = retryAfterRaw !== undefined ? Number.parseInt(String(retryAfterRaw).trim(), 10) : NaN;
+        const waitMs = Number.isFinite(retrySecs) && retrySecs > 0
+          ? Math.min(300000, Math.max(5000, retrySecs * 1000))
+          : [15000, 60000, 300000][Math.min(attempt, 2)];
         this.log(`限速(HTTP ${res.status})，等待 ${waitMs / 1000}s 后重试`);
         try { await sleep(waitMs, this.signal); }
         catch (_) { throw new PixivError('network', '已取消', { url }); }

@@ -303,6 +303,24 @@ ok('HTML 注入脚本与 panel-script 模块一致', !!m && m[1].trim() === webv
     ok('任务: 缺章提示状态点标为 warn 琥珀色', elements.taskDot.className === 'dot warn');
     listeners.message({ data: { type: 'task', running: false, text: 'cool18 抓取完成：3 帖' } });
     ok('任务: 正常完成状态点为默认松绿色', elements.taskDot.className === 'dot');
+
+    // v0.20.9 主题跟随宿主标签与高对比度样式规则回归
+    ok('主题: 高对比度书脊拥有独立可读样式', /body\.vscode-high-contrast:not\(\[data-theme\]\) \.srow \.spine/.test(html) && /body\.vscode-high-contrast-light:not\(\[data-theme\]\) \.srow \.spine/.test(html));
+    ok('主题: 高对比度分段器与取消按钮补充对比边框', /body\.vscode-high-contrast-light:not\(\[data-theme\]\) \.segmented/.test(html) && /body\.vscode-high-contrast:not\(\[data-theme\]\) \.cancel/.test(html));
+    document.body.className = 'vscode-light';
+    click({ action: 'theme' }); // auto -> light
+    click({ action: 'theme' }); // light -> dark
+    click({ action: 'theme' }); // dark -> auto
+    ok('主题: auto 模式标签体现宣纸宿主主题', elements.themeButton.title.includes('跟随 VS Code（宣纸）'));
+    document.body.className = 'vscode-high-contrast-light';
+    click({ action: 'theme' }); click({ action: 'theme' }); click({ action: 'theme' });
+    ok('主题: auto 模式标签体现高对比度浅色宿主主题', elements.themeButton.title.includes('跟随 VS Code（高对比度浅色）'));
+    document.body.className = 'vscode-high-contrast';
+    click({ action: 'theme' }); click({ action: 'theme' }); click({ action: 'theme' });
+    ok('主题: auto 模式标签体现高对比度深色宿主主题', elements.themeButton.title.includes('跟随 VS Code（高对比度深色）'));
+    document.body.className = 'vscode-dark';
+    click({ action: 'theme' }); click({ action: 'theme' }); click({ action: 'theme' });
+    ok('主题: auto 模式标签体现夜墨宿主主题', elements.themeButton.title.includes('跟随 VS Code（夜墨）'));
   } catch (e) {
     ok('冒烟: 脚本执行异常 ' + (e && e.message), false);
   }

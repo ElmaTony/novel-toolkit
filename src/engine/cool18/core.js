@@ -8,7 +8,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { BBS4, extractThread, chapterKey, sanitizeName, parseSearchResults } = require('./parse');
+const { BBS4, BBS4_CHILD_LIST, extractThread, extractBookCore, filterFollowupChapters, chapterKey, sanitizeName, parseSearchResults } = require('./parse');
 const { fetchPage } = require('./fetcher');
 const { sleep } = require('../async');
 
@@ -40,14 +40,15 @@ function buildMergedName(items) {
   let bareTailAuthor = '';
   for (const it of items) {
     const tStr = String((it && it.t && it.t.title) || '');
-    const am = tStr.match(/作者[:：_\s]*([^\s（(【）)】]+)/);
+    const am = tStr.match(/(?:作者[:：_\s]*|作[:：]\s*)([^\s（(【）)\[\]]+)/);
     if (am) {
       author = am[1];
       break;
     }
   }
+  const strippedTitle = title.replace(/(?:\s*\[[^\]]{1,12}\])+\s*$/, '').trim();
   if (!author) {
-    const tm = title.match(/(?:完[）)]|[）)]|\d完)\s*([^\s（(【）)】]{2,12})\s*$/);
+    const tm = strippedTitle.match(/(?:完[）)]|[）)]|\d+\s*完|】\s*完)\s*([^\s（(【）)\[\]]{2,24})\s*$/);
     if (tm) {
       author = tm[1];
       bareTailAuthor = tm[1];
@@ -58,7 +59,7 @@ function buildMergedName(items) {
   }
 
   const complete = items.some((it) =>
-    /(\d+\s*完[）)])|（完）|\(完\)|【\s*完\s*】|完[）)]|[章节節回部集话話]\s*完\s*$|全文完|大结局|完结|全一帖/.test(it.t.title));
+    /(\d+\s*完[）)])|（完）|\(完\)|【\s*完\s*】|】\s*完(?![美成全整善备])|(?:\d+\s*[-~～]\s*\d+\s*|\d+\s*)完(?:\s|$|[）)\]】])|完[）)]|[章节節回部集话話]\s*完\s*$|全文完|大结局|完结|全一帖/.test(it.t.title));
   const starts = items.map((it) => (it.cover ? it.cover.a : it.key[1])).filter((n) => Number.isInteger(n) && n > 0 && n < 1e8);
   const ends = items.map((it) => (it.key[4] || (it.cover ? it.cover.b : it.key[1]))).filter((n) => Number.isInteger(n) && n > 0 && n < 1e8);
   let tag;
@@ -85,10 +86,19 @@ function buildMergedName(items) {
     }
   }
   if (!book) {
-    const baseBook = title
-      .replace(/[（(]\s*第?\s*[0-9０-９]+\s*[-－—–~～]\s*[0-9０-９]+\s*[章节節回部集话話]?\s*完?\s*[）)]/g, '')
+    for (const b of title.match(/《([^》]{2,})》/g) || []) {
+      const inner = b.slice(1, -1).trim();
+      if (inner && inner.length > book.length) {
+        book = inner;
+      }
+    }
+  }
+  if (!book) {
+    const baseBook = strippedTitle
+      .replace(/^\s*\*[^*]{1,12}\*\s*/, '')
+      .replace(/[（(]\s*第?\s*[0-9０-９.]+\s*[-－—–~～]\s*[0-9０-９.]+\s*[章节節回部集话話]?\s*完?\s*[）)]/g, '')
       .replace(/[（(]\s*\d+\s*-\s*\d+\s*完?\s*[）)]/g, '')
-      .replace(/作者[:：_][^）)】]*/g, '')
+      .replace(/(?:作者|作)[:：_][^）)】\]]*/g, '')
       .replace(/\s+$/, '');
     let cleaned = baseBook;
     if (bareTailAuthor) {
@@ -99,7 +109,7 @@ function buildMergedName(items) {
     if (items.length > 1) {
       cleaned = cleaned.replace(/\s*(?:[（(]\s*)?第\s*[0-9０-９〇零一二三四五六七八九十百千万萬两兩廿卅卌]{1,9}\s*[章节節回部集话話](?:\s*[）)])?\s*$/, '');
     }
-    book = cleaned.trim() || baseBook.trim() || title.trim();
+    book = cleaned.trim() || baseBook.trim() || extractBookCore(title) || title.trim();
   }
   return sanitizeName(book + tag + '作者：' + author) + '.txt';
 }
@@ -210,8 +220,53 @@ class Cool18Core {
         this.log('提示: 爬全本模式仅从第 1 个链接出发自动跟随章节链接（共传入 ' + entries.length + ' 条，其余请用“按列表批量”）');
       }
       const seen = new Set();
+      const fetchedChildTrees = new Set();
       let visitedPages = 0; // 包含重复与失败页，避免去重绕过访问上限
       const queue = entries.slice(0, 1).map((u) => ({ url: u, via: '', base: null, offset: 0, span: 1, vol: 0 }));
+      const collectChildLinks = async (thread, currentTid, currentUrl) => {
+        const merged = [];
+        const added = new Set();
+        const pushUnique = (lk) => {
+          const tidStr = String(lk.tid);
+          if (!tidStr || added.has(tidStr) || seen.has(tidStr)) return;
+          added.add(tidStr);
+          merged.push(lk);
+        };
+        for (const lk of thread.links || []) pushUnique(lk);
+        const treeTid = thread.rootTid || currentTid;
+        if (thread.rootTid && currentTid && String(thread.rootTid) !== String(currentTid) && !seen.has(String(thread.rootTid))) {
+          queue.push({ url: BBS4 + thread.rootTid, via: '', base: null, offset: 0, span: 1, vol: 0 });
+        }
+        if (thread.hasChildList && treeTid && !fetchedChildTrees.has(String(treeTid))) {
+          fetchedChildTrees.add(String(treeTid));
+          try {
+            const rawTree = await this.fetchPage(BBS4_CHILD_LIST + treeTid, {
+              proxy: this.proxy,
+              retries: Math.min(2, this.maxRetries),
+              signal,
+              log: this.log,
+              referer: currentUrl,
+            });
+            const filtered = filterFollowupChapters(rawTree, {
+              tid: currentTid,
+              rootTid: thread.rootTid,
+              title: thread.title,
+              author: thread.author,
+              uid: thread.uid,
+            });
+            if (filtered.links.length) {
+              this.log('[跟帖续章] 发现 ' + filtered.links.length + ' 个续更子帖（已过滤 ' + filtered.filteredCount + ' 条普通回复）');
+            }
+            for (const lk of filtered.links) pushUnique(lk);
+          } catch (childErr) {
+            if ((signal && signal.aborted) || /已取消/.test(childErr.message)) {
+              throw childErr;
+            }
+            this.log('[跟帖续章] 获取失败(tid=' + treeTid + '): ' + childErr.message);
+          }
+        }
+        return merged;
+      };
       while (queue.length && visitedPages < this.maxPages) {
         if (signal && signal.aborted) {
           this.log('[停止] 用户中断');
@@ -253,6 +308,13 @@ class Cool18Core {
           }
           continue;
         }
+        let allLinks;
+        try {
+          allLinks = await collectChildLinks(t, tm ? Number(tm[1]) : 0, url);
+        } catch (e) {
+          if ((signal && signal.aborted) || /已取消/.test(e.message)) { this.log('[停止] 保存已抓内容'); break; }
+          allLinks = t.links || [];
+        }
         // 排序键 v5: [卷号, 章号, 部序, tid, 章号结束] —— 卷 > 章 > 部序（上/中/下）三级排序
         let key = chapterKey(t.title, tm ? Number(tm[1]) : 0);
         if (key[0] >= 1e9 && via) {
@@ -283,8 +345,8 @@ class Cool18Core {
             } else {
               this.log('[跳过] 第 ' + vol + ':' + chapStart + ' 章的重复帖: ' + t.title.slice(0, 30));
             }
-            const dupSpan = 1 / (t.links.length + 1);
-            t.links.forEach((link, index) => {
+            const dupSpan = 1 / (allLinks.length + 1);
+            allLinks.forEach((link, index) => {
               if (!seen.has(String(link.tid))) {
                 queue.push({ url: BBS4 + link.tid, via: link.text, base: chapEnd, offset: dupSpan * (index + 1), span: dupSpan, vol });
               }
@@ -305,16 +367,16 @@ class Cool18Core {
           key: [itemVol, sortChap, part, tm ? Number(tm[1]) : 0, chapEnd],
           cover, t, url,
         });
-        onProgress('[' + items.length + '] ' + t.title + '（正文 ' + t.body.length + ' 字，帖内链接 ' + t.links.length + ' 条）');
-        this.log('[' + items.length + '] ' + t.title + '  (正文 ' + t.body.length + ' 字, 帖内链接 ' + t.links.length + ' 条)');
+        onProgress('[' + items.length + '] ' + t.title + '（正文 ' + t.body.length + ' 字，帖内/跟帖链接 ' + allLinks.length + ' 条）');
+        this.log('[' + items.length + '] ' + t.title + '  (正文 ' + t.body.length + ' 字, 帖内/跟帖链接 ' + allLinks.length + ' 条)');
         // 子链接继承位置: 父帖卷号 + 排序位置 + 按当前槽宽均分偏移，保证任意层深恒小于下一章
-        const linkCount = t.links.length;
+        const linkCount = allLinks.length;
         const parentSpan = numbered ? 1 : (item.span || 1);
         const childSpan = parentSpan / (linkCount + 1);
         const childBase = numbered ? chapEnd : (item.base !== null && item.base !== undefined ? sortChap : null);
         const childVol = numbered ? vol : itemVol;
         for (let li = 0; li < linkCount; li++) {
-          const lk = t.links[li];
+          const lk = allLinks[li];
           if (!seen.has(String(lk.tid))) {
             queue.push({
               url: BBS4 + lk.tid,

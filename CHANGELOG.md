@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.20.9
+
+- **cool18 抓取效果修复与升级（基于线上页面实测）**：
+  - 接入 `achildlist` 跟帖续更树（`BBS4_CHILD_LIST`）与子帖 `rootid` 反查主帖：在「爬全本」模式下自动发现挂在主帖楼下的后续连载子帖，区分同发帖人续更与热心搬运工同书名大体积续更，过滤点赞打赏通知、短评及无关长评；整棵跟帖树仅请求一次且不计入页面访问上限。
+  - 修复搜索结果污染：`parseSearchResults` 在真实 cool18 搜索页存在 `<ul class="...thread-list...">` 容器时仅扫描该容器内链接，彻底排除页头「精华热帖」，搜索无命中时严格返回 `[]`。
+  - 修复正文末尾 `贴主:...编辑` 尾注粘连与漏清：`bodyToText` 在合并硬换行前将紧贴末尾正文的编辑尾注前置切为独立边界，`isAdLine` 在 `cleanAds` 开启时自动清理并记录到 `onRemove` 日志。
+  - 修复 `chapterKey` 解析边界：支持紧贴书名号后的 `卷N`（如 `《娇妻清禾》卷一:第第八十章`）与小数点卷章区间/单节（如 `(1.1-1.10)` / `(2.1-2.11)`），跨卷不再撞车互删。
+  - 完善 `buildMergedName`：支持 `作:` 缩写、`作者:名字[原创]`、末尾 `[标签]` 剥离、`】完` 完结标记、最长 24 位英文作者名、无括号 `1-19完` 及 `《书名》` 兜底提取。
+  - `cool18/fetcher.js` 补充 `Accept-Language` 与可选 `Referer` 请求头透传，并对 HTTP `400` / `404` / `410` 快速失败不浪费重试。
+- **Pixiv 抓取效果修复与升级（基于线上接口实测）**：
+  - 修复 `Api.novel` 致命字段映射缺陷：兼容线上实际返回的 `seriesNavData`（`title` 字段），恢复抓取单篇后「顺手抓全系列」提示链路；`seriesMeta` 补全 `displaySeriesContentCount` / `total` 回退，`seriesContentPage` 保留章节标题用于进度展示与失败提示。
+  - 修复 `Api.userWorks` 优先调用 `profile/all`，仅在其不可用或无小说列表时降级 `novels/all`，消除作者全量抓取时必现的 404 请求。
+  - 增强 `renderContent`：支持官方傍点（着重号）标记 `[[emphasismark:文字>﹅]]` 与 `[emphasismark:...]`、容忍 `jumpuri` 尾部空格，并在传入 `textEmbeddedImages` 时为 `[uploadedimage:...]` 附带原图/中等图 URL。
+  - 修复 `parseInput` 同行多条 `show.php` / `users.php` / `member.php` 链接跨 `?` 贪婪吞并问题。
+  - `Fetcher` 在 HTTP `429` / `412` 限速退避时优先遵循响应头 `Retry-After`。
+  - 修复 `downloadSeries` 在 Windows 大小写改名归档旧文件时误删刚写入新章节/新 `.meta.json` 的缺陷，`writeMerged` 剥除章节首行可能存在的 UTF-8 BOM，空正文提示区分登录限定与 R-18 作品。
+- **核心引擎、服务与命令优化**：
+  - `zh-convert.js`：在排除三字人名后，繁体/混合基调文档中的 `沈闷/沈沦/沈淀/沈积/沈滞/沈郁/沈疴` 即使后字已为简体也能准确转为 `沉`。
+  - `scrape.js` & `commands/scrape.js`：`cool18`、`executePixiv` 与 `pixivUpdate` 完成后点「打开输出目录」精准直达本次实际输出子目录；单篇跟进弹窗在 `order=0` 时不再显示 `（第 0 话）`；更新 `cool18` 单帖提示文案以涵盖跟帖区。
+  - `extension.js`：配置变更重扫文档时优先扫描当前活跃与可见编辑器文档，再扫描其余已打开文档。
+- **朱墨工作台主题显示效果完善**：
+  - 精修「夜墨（深色）」与「宣纸（浅色）」次要文字 `--ink-3`、朱砂强调与渐染对比度，新增 `--warn-line` / `--ok-line` / `--hover-soft` / `--vol-shadow` / `--shadow-hover` / `--chrome-shadow` 语义变量。
+  - 补全深/浅高对比度模式对 `.segmented`、选中分段、`.srow .spine` 书脊（防首字隐身）、`.theme-hint`、`.file-status.dirty` 与 `.cancel` 的对比边框与前景色适配。
+  - 优化视觉层次与交互质感：全局朱墨选区配色、顶栏微阴影与标签悬停柔底、文件栏底细线与未保存琥珀胶囊徽章、校对卡悬停朱砂/琥珀微光与「恢复检查」按钮描边、整理与快捷入口轻盈微抬与朱砂点染、搜索聚焦图标朱砂着色、当前章 3px 朱砂左竖标与吸顶卷标题微阴影、双线书脊悬停点亮、取消按钮朱砂柔底及进度条微光。
+  - `panel-webview.js`：「跟随 VS Code（`auto`）」主题按钮 `title` / `aria-label` 与切换提示动态体现当前宿主主题（宣纸 / 夜墨 / 高对比度浅色 / 高对比度深色），并通过 `MutationObserver` 实时响应宿主主题切换。
+
 ## 0.20.8
 
 - **全页面交互链路修复**：

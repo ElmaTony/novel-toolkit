@@ -12,6 +12,7 @@
 const PARA = '\x00'; // 强段落哨兵: <p></p> 与空行
 const WRAP = '\x01'; // 待判定换行哨兵: <br> 与源文本换行（是段落边界还是硬换行由段首缩进判定）
 const BBS4 = 'https://www.cool18.com/bbs4/index.php?app=forum&act=threadview&tid=';
+const BBS4_CHILD_LIST = 'https://www.cool18.com/bbs4/index.php?app=forum&act=achildlist&tid=';
 const { splitInlineBreaks } = require('../transforms');
 const { decodeToUtf8 } = require('../encoding');
 
@@ -126,7 +127,16 @@ function extractThread(page, opts = {}) {
     }
   }
 
-  return { title, author, date, body: bodyToText(bodyHtml, opts), links };
+  const rootInputM = page.match(/<input\b[^>]*name\s*=\s*["']?rootid["']?[^>]*value\s*=\s*["']?(\d+)["']?/i)
+    || page.match(/<input\b[^>]*value\s*=\s*["']?(\d+)["']?[^>]*name\s*=\s*["']?rootid["']?/i);
+  const rootTid = rootInputM ? Number(rootInputM[1]) : 0;
+  const uidM = page.match(/"uid"\s*:\s*"?(\d+)"?/i);
+  const uid = uidM ? String(uidM[1]) : '';
+  const hasChildList = /<ul\b[^>]*class\s*=\s*["'][^"']*\bthread-list\b/i.test(page)
+    || /<input\b[^>]*name\s*=\s*["']?rootid["']?/i.test(page)
+    || /act=achildlist/i.test(page);
+
+  return { title, author, date, body: bodyToText(bodyHtml, opts), links, rootTid, uid, hasChildList };
 }
 
 const JOIN_RE_A = /[\w]$/;
@@ -165,10 +175,13 @@ function collapseBlankRuns(lines) {
 //   4) 所有删除都通过 onRemove 回调交给上层写日志，方便人工复核。
 const DOMAIN_RE = /(?:cool18|6park)\.com/i;
 const SENTENCE_PUNCT_RE = /[。！？；]/;
+const POSTER_EDIT_LINE_RE = /^(?:[\[【(（]\s*)?[贴帖]主[:：]\s*\S+\s*于\s*\d{4}[_/\-]\d{1,2}[_/\-]\d{1,2}\s+\d{1,2}:\d{2}(?::\d{2})?\s*编辑(?:\s*[\]】)）])?$/;
+const POSTER_EDIT_INLINE_RE = /(?:\x01+|[ \t]*)(?=(?:[\[【(（]\s*)?[贴帖]主[:：]\s*\S+\s*于\s*\d{4}[_/\-]\d{1,2}[_/\-]\d{1,2}\s+\d{1,2}:\d{2}(?::\d{2})?\s*编辑)/g;
 
 function isAdLine(line) {
   const t = String(line || '').trim();
   if (!t || t.length > 160) { return false; }
+  if (POSTER_EDIT_LINE_RE.test(t)) { return true; }
   if (DOMAIN_RE.test(t)) {
     // 纯域名/链接行：允许删除；一旦像正文句子（含句读）就保留
     return !SENTENCE_PUNCT_RE.test(t) && (t.length <= 120 || /^(?:https?:\/\/|www\.)/i.test(t));
@@ -211,7 +224,9 @@ function bodyToText(bodyHtml, opts = {}) {
   const hasParaTags = /<p(?:\s|>|\/)/i.test(html);
 
   html = html.replace(/<\/?p(?:\s[^>]*)?>/gi, PARA).replace(/<br\s*\/?>/gi, WRAP);
-  const text = unescapeEntities(html.replace(/<\/?[a-zA-Z!/][^>]*>/g, '')).replace(/\r/g, '').replace(/\n/g, WRAP);
+  let text = unescapeEntities(html.replace(/<\/?[a-zA-Z!/][^>]*>/g, '')).replace(/\r/g, '').replace(/\n/g, WRAP);
+  // 贴主编辑尾注有时紧跟末尾正文或 <br>，前置切为强段落边界避免拼进最后一段正文
+  text = text.replace(POSTER_EDIT_INLINE_RE, PARA);
 
   // 缩进标记: 仅把成对全角/em-space 视为小说段首与行内段落接缝信号，避免把半角空格当缩进破坏元信息与普通排版
   const hasFullwidthIndent = /[\u3000\u2003]{2,}/.test(text);
@@ -372,7 +387,7 @@ function cnNumeral(str) {
 // 部序字符后不能再紧跟汉字/数字, 否则视为正文词（"第5章 中间人"的 中、"第5章前的回忆"的 前 都不匹配）
 const PART_MAP = { 前: 1, 上: 1, 中: 2, 下: 3, 后: 3, 後: 3 };
 const C18_NUM_CHARS = '〇零一二三四五六七八九十百千万萬两兩廿卅卌0-9０-９';
-const VOL_TOKEN_RE = new RegExp('第\\s*([' + C18_NUM_CHARS + ']{1,8})\\s*卷(?![章节節话話回集部])|(?:^|[(\\[【\\s])卷([' + C18_NUM_CHARS + ']{1,8})', 'g');
+const VOL_TOKEN_RE = new RegExp('第\\s*([' + C18_NUM_CHARS + ']{1,8})\\s*卷(?![章节節话話回集部])|(?:^|[(\\[【\\s》】)）\\]])卷([' + C18_NUM_CHARS + ']{1,8})', 'g');
 const CHAP_RANGE_RE = new RegExp('第\\s*([' + C18_NUM_CHARS + ']{1,8})\\s*(?:[章节節回部集话話]\\s*[-~～至到]\\s*第?\\s*([' + C18_NUM_CHARS + ']{1,8})(?:\\s*[章节節回部集话話])?(?![0-9０-９])|[-~～至到]\\s*第?\\s*([' + C18_NUM_CHARS + ']{1,8})\\s*[章节節回部集话話])');
 const CHAP_SINGLE_RE = new RegExp('第\\s*([' + C18_NUM_CHARS + ']{1,8})\\s*[章节節回部集话話]', 'g');
 
@@ -421,14 +436,46 @@ function chapterKey(text, tid) {
     }
   }
   if (chap === null) {
-    // 无"第X章": 在剥离卷号后的剩余文本里提取显式区间(1-5 / 84-85) 或数字兜底
-    const m = sRest.match(/(?:^|[^\d])(\d{1,4})\s*[-~～]\s*(\d{1,4})(?!\d)/);
-    if (m) {
-      const a = Number(m[1]);
-      const b = Number(m[2]);
-      if (a <= 100000 && b <= 100000 && (a > 0 || b > 0)) {
-        chap = Math.min(a, b);
-        chapEnd = Math.max(a, b);
+    // 无"第X章": 在剥离卷号后的剩余文本里优先解析 V.C1-V.C2 小数点卷章区间与 (V.C) 单节
+    const dotRange = sRest.match(/(?:^|[^\d.])(\d{1,3})\.(\d{1,4})\s*[-~～]\s*(\d{1,3})\.(\d{1,4})(?![\d.])/);
+    if (dotRange) {
+      const v1 = Number(dotRange[1]);
+      const c1 = Number(dotRange[2]);
+      const v2 = Number(dotRange[3]);
+      const c2 = Number(dotRange[4]);
+      if (v1 > 0 && c1 > 0 && v2 > 0 && c2 > 0 && v1 <= 1000 && v2 <= 1000 && c1 <= 10000 && c2 <= 10000) {
+        if (vol === null) vol = v1;
+        if (v1 === v2) {
+          chap = Math.min(c1, c2);
+          chapEnd = Math.max(c1, c2);
+        } else {
+          chap = c1;
+          chapEnd = c2;
+        }
+      }
+    }
+    if (chap === null) {
+      const dotSingle = sRest.match(/[（(]\s*(\d{1,3})\.(\d{1,4})\s*[）)]/);
+      if (dotSingle) {
+        const v1 = Number(dotSingle[1]);
+        const c1 = Number(dotSingle[2]);
+        if (v1 > 0 && c1 > 0 && v1 <= 1000 && c1 <= 10000 && vol === null) {
+          vol = v1;
+          chap = c1;
+          chapEnd = c1;
+        }
+      }
+    }
+    if (chap === null) {
+      // 显式区间(1-5 / 84-85) 或数字兜底
+      const m = sRest.match(/(?:^|[^\d])(\d{1,4})\s*[-~～]\s*(\d{1,4})(?!\d)/);
+      if (m) {
+        const a = Number(m[1]);
+        const b = Number(m[2]);
+        if (a <= 100000 && b <= 100000 && (a > 0 || b > 0)) {
+          chap = Math.min(a, b);
+          chapEnd = Math.max(a, b);
+        }
       }
     }
     if (chap === null) {
@@ -450,11 +497,93 @@ function chapterKey(text, tid) {
   return [vol === null ? 0 : vol, chap === null ? 0 : chap, part, tid, chap === null ? 0 : chapEnd];
 }
 
-// 搜索结果页解析: 抽取含 tid= 的帖子链接（按页面顺序去重）
+const BOOK_STATUS_BRACKET_RE = /^(?:全文完|完结|连载中?|精校版?|未删减|全本|合集|补完|首发|原创)$/;
+
+function extractBookCore(title) {
+  const s = String(title || '').trim();
+  if (!s) return '';
+  let best = '';
+  for (const b of s.match(/【([^】]{2,})】/g) || []) {
+    const inner = b.slice(1, -1).trim();
+    if (!inner || BOOK_STATUS_BRACKET_RE.test(inner)) continue;
+    if (inner.length > best.length) best = inner;
+  }
+  if (best) return best;
+  for (const b of s.match(/《([^》]{2,})》/g) || []) {
+    const inner = b.slice(1, -1).trim();
+    if (inner && inner.length > best.length) best = inner;
+  }
+  if (best) return best;
+  return s
+    .replace(/^\s*\*[^*]{1,12}\*\s*/, '')
+    .replace(/(?:\s*\[[^\]]{1,12}\])+\s*$/, '')
+    .replace(/[（(]\s*第?\s*[0-9０-９.]+\s*[-－—–~～]\s*[0-9０-９.]+\s*[章节節回部集话話]?\s*完?\s*[）)]/g, '')
+    .replace(/(?:^|\s)[0-9０-９.]+\s*[-－—–~～]\s*[0-9０-９.]+\s*完?/g, ' ')
+    .replace(/(?:作者|作)[:：_\s][^\s）)】\]]*/g, '')
+    .replace(/\s*(?:[（(]\s*完\s*[）)]|【\s*完\s*】|完)\s*$/g, '')
+    .replace(/\s*(?:[（(]\s*)?第\s*[0-9０-９〇零一二三四五六七八九十百千万萬两兩廿卅卌]{1,9}\s*[章节節回部集话話](?:\s*[）)])?\s*$/g, '')
+    .trim();
+}
+
+const LIKE_REWARD_RE = /给\s+.+\s+点[“"']?赞[”"']?支持/;
+
+// 从 achildlist 跟帖树 JSON 中筛选真正的续更子帖，过滤评论与点赞通知
+function filterFollowupChapters(rawList, rootInfo = {}) {
+  let list = rawList;
+  if (typeof list === 'string') {
+    try { list = JSON.parse(list); } catch (_) { return { links: [], filteredCount: 0 }; }
+  }
+  if (!Array.isArray(list)) return { links: [], filteredCount: 0 };
+  const rootTid = String(rootInfo.tid || '');
+  const rootUid = rootInfo.uid ? String(rootInfo.uid) : '';
+  const rootAuthor = rootInfo.author ? cleanText(rootInfo.author) : '';
+  const rootBook = extractBookCore(rootInfo.title);
+  const out = [];
+  const seen = new Set();
+  let filteredCount = 0;
+
+  for (const item of list) {
+    if (!item || typeof item !== 'object') { filteredCount++; continue; }
+    const tidStr = String(item.tid || '').trim();
+    if (!/^\d+$/.test(tidStr) || tidStr === rootTid || seen.has(tidStr)) {
+      filteredCount++;
+      continue;
+    }
+    const tid = Number(tidStr);
+    const subject = cleanText(item.subject || '');
+    if (LIKE_REWARD_RE.test(subject)) {
+      filteredCount++;
+      continue;
+    }
+    const size = Number(item.size) || 0;
+    const itemUid = item.uid ? String(item.uid) : '';
+    const itemUser = item.username ? cleanText(item.username) : '';
+    const samePoster = !!((rootUid && itemUid && itemUid === rootUid) || (rootAuthor && itemUser && itemUser === rootAuthor));
+    const sameBook = rootBook.length >= 2 && subject.includes(rootBook);
+    const hasChapKey = chapterKey(subject, tid)[0] < 1e8;
+
+    const accepted = samePoster
+      ? (size >= 500 || (size >= 200 && (sameBook || hasChapKey)))
+      : (size >= 1500 && sameBook);
+    if (!accepted) {
+      filteredCount++;
+      continue;
+    }
+    seen.add(tidStr);
+    out.push({ tid, text: subject });
+  }
+  out.sort((a, b) => a.tid - b.tid);
+  return { links: out, filteredCount };
+}
+
+// 搜索结果页解析: 若存在 thread-list 容器则仅扫该容器（排除页头精华热帖）；否则回退整页
 function parseSearchResults(page) {
+  const cleaned = stripHtmlNoise(String(page || ''));
+  const threadListMatches = [...cleaned.matchAll(/<ul\b[^>]*class\s*=\s*["'][^"']*\bthread-list\b[^"']*["'][^>]*>([\s\S]*?)<\/ul>/gi)];
+  const scope = threadListMatches.length ? threadListMatches.map((m) => m[1]).join('\n') : cleaned;
   const links = [];
   const seen = new Set();
-  for (const m of stripHtmlNoise(String(page || '')).matchAll(ANCHOR_RE)) {
+  for (const m of scope.matchAll(ANCHOR_RE)) {
     const text = cleanText(m[4]);
     const href = unescapeEntities(m[1] || m[2] || m[3] || '');
     const tidM = href.match(/tid=(\d+)/i);
@@ -528,11 +657,14 @@ function isCool18ish(text) {
 module.exports = {
   PARA,
   BBS4,
+  BBS4_CHILD_LIST,
   foldFW,
   unescapeEntities,
   cleanText,
   decodePage,
   extractThread,
+  extractBookCore,
+  filterFollowupChapters,
   bodyToText,
   stripAdLines,
   chapterKey,

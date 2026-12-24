@@ -4,7 +4,7 @@
 // 目标形态: { type: 'novel' | 'series' | 'user', id: '数字串' }
 // 兼容: /novel/{id}、/novel/show.php?id=、/novel/series/{id}、/users/{id}(/novels)、member.php?id=、单行纯数字 ID
 
-const LINK_RE = /(?<![a-zA-Z0-9_-])(?:novel\/series\/(\d+)|novel\/show\.php\?(?:[^#\s"'<>]*&)?id=(\d+)|novel\/(\d+)|(?:users|member)\.php\?(?:[^#\s"'<>]*&)?id=(\d+)|users\/(\d+))/gi;
+const LINK_RE = /(?<![a-zA-Z0-9_-])(?:novel\/series\/(\d+)|novel\/show\.php\?(?:[^?#\s"'<>]*?&)?id=(\d+)|novel\/(\d+)|(?:users|member)\.php\?(?:[^?#\s"'<>]*?&)?id=(\d+)|users\/(\d+))/gi;
 
 function parseInput(text) {
   const s = String(text || '');

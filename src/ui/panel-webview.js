@@ -30,10 +30,24 @@ function run(name) {
 }
 function savePreferences() { if (vsapi.setState) vsapi.setState(Object.assign({}, preferences)); }
 
+function detectHostThemeLabel() {
+  const rawCls = String((document.body && document.body.className) || '');
+  const has = (name) => {
+    if (rawCls.split(/\s+/).includes(name)) return true;
+    return !!(document.body && document.body.classList && typeof document.body.classList.contains === 'function' && document.body.classList.contains(name));
+  };
+  if (has('vscode-high-contrast-light')) return '高对比度浅色';
+  if (has('vscode-high-contrast')) return '高对比度深色';
+  if (has('vscode-light')) return '宣纸';
+  return '夜墨';
+}
+
 function applyTheme(announce) {
   if (preferences.theme === 'auto') delete document.body.dataset.theme;
   else document.body.dataset.theme = preferences.theme;
-  const label = { auto: '跟随 VS Code', light: '宣纸（浅色）', dark: '夜墨（深色）' }[preferences.theme];
+  const label = preferences.theme === 'auto'
+    ? '跟随 VS Code（' + detectHostThemeLabel() + '）'
+    : { light: '宣纸（浅色）', dark: '夜墨（深色）' }[preferences.theme];
   $('themeButton').title = '主题：' + label + '（点击切换）';
   $('themeButton').setAttribute('aria-label', '面板主题：' + label + '，点击切换');
   if (announce) {
@@ -572,6 +586,14 @@ window.addEventListener('message', (event) => {
 });
 
 applyTheme(false);
+if (typeof MutationObserver === 'function' && document.body) {
+  try {
+    const themeObserver = new MutationObserver(() => {
+      if (preferences.theme === 'auto') applyTheme(false);
+    });
+    themeObserver.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+  } catch (_) { /* 兼容测试环境 DOM 桩 */ }
+}
 showTab(preferences.tab);
 showSource(preferences.source);
 updateDisabled();

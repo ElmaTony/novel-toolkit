@@ -45,7 +45,10 @@ async function runCool18(scrape, entries, deep, title, panel) {
   if (result && !result.error) items.push('打开输出目录');
   items.push('查看日志');
   const pick = await vscode.window.showInformationMessage(msg, ...items);
-  if (pick === '打开输出目录') scrape.openOutput('cool18');
+  if (pick === '打开输出目录') {
+    if (result && result.outDir) scrape.openOutputDir(result.outDir);
+    else scrape.openOutput('cool18');
+  }
   if (pick === '查看日志') scrape.showLog();
 }
 
@@ -83,7 +86,10 @@ async function runPixiv(scrape, targets, title, opts = {}, panel) {
   if (!msg) return;
   if (result && result.authError) return offerSetCookie();
   const pick = await vscode.window.showInformationMessage(msg, '打开输出目录', '查看日志');
-  if (pick === '打开输出目录') scrape.openOutput('pixiv');
+  if (pick === '打开输出目录') {
+    if (result && result.outDir) scrape.openOutputDir(result.outDir);
+    else scrape.openOutput('pixiv');
+  }
   if (pick === '查看日志') scrape.showLog();
 }
 
@@ -218,6 +224,7 @@ function registerScrapeCommands({ reg, panel, scrape }) {
   reg('pixivUpdate', async () => {
     let msg = null;
     let authError = false;
+    let updateOutDir = '';
     await vscode.window.withProgress(
       { location: vscode.ProgressLocation.Notification, title: 'Pixiv 增量更新', cancellable: true },
       async (progress, token) => {
@@ -226,13 +233,17 @@ function registerScrapeCommands({ reg, panel, scrape }) {
           finish: (_r, m) => { msg = m; },
         }, token);
         if (r && r.authError) authError = true;
+        if (r && r.outDir) updateOutDir = r.outDir;
       }
     );
     if (panel && typeof panel.postScrapeState === 'function') panel.postScrapeState();
     if (authError) return offerSetCookie();
     if (!msg) return;
     const pick = await vscode.window.showInformationMessage(msg, '打开输出目录', '查看日志');
-    if (pick === '打开输出目录') scrape.openOutput('pixiv');
+    if (pick === '打开输出目录') {
+      if (updateOutDir) scrape.openOutputDir(updateOutDir);
+      else scrape.openOutput('pixiv');
+    }
     if (pick === '查看日志') scrape.showLog();
   });
 

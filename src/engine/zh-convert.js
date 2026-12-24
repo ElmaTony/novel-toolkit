@@ -418,6 +418,7 @@ function decideAmbiguous(ch, i, s1, raw, tone, tokenAt) {
         // 三字人名/称谓强拦截（如 沈思远 / 沈静姝 / 沈小姐）
         return '沈';
       }
+      if (SHEN_HEAD_STRICT_TRAD.has(next)) return '沉';
       if ((next === '睡' || next === '迷') && !SHEN_PERSON_ACTION_AFTER.has(afterWord)) return '沉';
       if (SHEN_HEAD_AMBIG_NEXT.has(next)) {
         if (

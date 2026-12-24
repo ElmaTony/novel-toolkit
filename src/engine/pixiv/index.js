@@ -14,6 +14,17 @@ const { parseInput } = require('./parseInput');
 const pad3 = (n) => String(n).padStart(3, '0');
 const novelUrl = (id) => `https://www.pixiv.net/novel/${id}`;
 const seriesUrl = (id) => `https://www.pixiv.net/novel/series/${id}`;
+const sameFsPath = (a, b) => (process.platform === 'win32'
+  ? path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase()
+  : path.resolve(a) === path.resolve(b));
+
+function emptyContentHint(novel) {
+  const flags = [];
+  if (novel && novel.raw && novel.raw.isLoginOnly) flags.push('登录限定作品');
+  if (novel && novel.xRestrict) flags.push('R-18 作品');
+  return 'Pixiv 返回了空正文' + (flags.length ? '（' + flags.join(' / ') + '）' : '') +
+    ' —— Cookie 可能已失效，或账号未开启“浏览R-18作品”显示设置';
+}
 
 // 章节名行: 已带章节标记（第X章/话/卷…、括号包裹、序章/楔子、繁体終章/後記/尾聲/節/話、Chapter N）就用原标题, 否则补成 "第N话 标题"
 const CHAPTER_MARK_RE = /^\s*(?:[\[【（(]\s*)?(?:第\s*[〇零一二三四五六七八九十百千万萬两兩廿卅卌0-9０-９]+\s*[章节節卷回部集话話]|卷[〇零一二三四五六七八九十百千万萬两兩廿卅卌0-9０-９]+|序章|序言|楔子|引子|尾声|后记|终章|番外|終章|後記|尾聲|chapter\s*\d+)/i;
@@ -63,11 +74,10 @@ class PixivCore {
   async downloadNovel(novelId, ctx = {}) {
     this._bindSignal(ctx);
     const novel = await this.api.novel(novelId);
-    const rendered = renderContent(novel.content, this.opts);
+    const rendered = renderContent(novel.content, { ...this.opts, embeddedImages: novel.raw && novel.raw.textEmbeddedImages });
     if (!rendered.text.trim()) {
-      // R-18 作品在 Cookie 失效/未登录/未开启 R-18 显示时, pixiv 返回 200+完整元数据但正文为空
-      throw new PixivError('empty', 'Pixiv 返回了空正文' + (novel.xRestrict ? '（R-18 作品）' : '') +
-        ' —— Cookie 可能已失效，或账号未开启“浏览R-18作品”显示设置');
+      // 登录限定或 R-18 作品在 Cookie 失效/未登录/未开启 R-18 显示时, pixiv 返回 200+完整元数据但正文为空
+      throw new PixivError('empty', emptyContentHint(novel));
     }
     const file = this.writer.novelPath(novel.userName, novel.userId, novel.title, novel.id);
     const overwrite = this.forceNovels.has(String(novelId));
@@ -367,14 +377,13 @@ class PixivCore {
           forceWrite = true;
         }
       }
-      ctx.onProgress && ctx.onProgress(i, total, `《${meta.title}》${pad3(order)} ${known ? known.title : '(新章)'}`);
+      ctx.onProgress && ctx.onProgress(i, total, `《${meta.title}》${pad3(order)} ${known ? known.title : (ch.title || '(新章)')}`);
       try {
         const novel = await this.api.novel(ch.id);
-        const rendered = renderContent(novel.content, this.opts);
+        const rendered = renderContent(novel.content, { ...this.opts, embeddedImages: novel.raw && novel.raw.textEmbeddedImages });
         if (!rendered.text.trim()) {
           emptyStreak++;
-          const msg = 'Pixiv 返回了空正文' + (novel.xRestrict ? '（R-18 作品）' : '') +
-            ' —— Cookie 可能已失效，或账号未开启“浏览R-18作品”显示设置';
+          const msg = emptyContentHint(novel);
           this.log(`章节 ${ch.id}（${novel.title}）：${msg}`);
           failures.push({ id: ch.id, title: novel.title, kind: 'empty', message: msg });
           if (emptyStreak >= 3) {
@@ -390,12 +399,12 @@ class PixivCore {
         if (!r.skipped) {
           saved++;
           // 章节标题改名且重抓成功时，将旧路径文件（及伴随 .meta.json）归档为 .bak，避免目录残留两份同序号章节
-          if (oldKnownPath && path.resolve(oldKnownPath) !== path.resolve(file) && fs.existsSync(oldKnownPath)) {
+          if (oldKnownPath && !sameFsPath(oldKnownPath, file) && fs.existsSync(oldKnownPath)) {
             const stamp = Date.now();
             try { fs.renameSync(oldKnownPath, oldKnownPath + '.' + stamp + '.bak'); } catch (_) { /* ignore */ }
             const oldMeta = oldKnownPath.replace(/\.txt$/i, '') + '.meta.json';
             const newMeta = file.replace(/\.txt$/i, '') + '.meta.json';
-            if (path.resolve(oldMeta) !== path.resolve(newMeta) && fs.existsSync(oldMeta)) {
+            if (!sameFsPath(oldMeta, newMeta) && fs.existsSync(oldMeta)) {
               try { fs.renameSync(oldMeta, oldMeta + '.' + stamp + '.bak'); } catch (_) { /* ignore */ }
             }
           }
@@ -413,7 +422,7 @@ class PixivCore {
       } catch (e) {
         if (e.kind === 'auth') throw e; // finally 会持久化已完成章节
         if (ctx.signal && ctx.signal.aborted) { this.log('已取消（已保存完成章节，可再次运行续传）'); break; }
-        failures.push({ id: ch.id, title: '', kind: e.kind || 'error', message: e.message });
+        failures.push({ id: ch.id, title: ch.title || '', kind: e.kind || 'error', message: e.message });
         this.log(`章节 ${ch.id} 失败(${e.kind}): ${e.message}`);
       }
     }
@@ -464,9 +473,9 @@ class PixivCore {
       const file = rec && rec.file ? this.writer.safePath(rec.file) : this.writer.chapterPath(meta.userName, meta.userId, meta.title, order, title, meta.id);
       parts.push('');
       try {
-        // 章节文件自带章节名首行，直接拼接即可
+        // 章节文件自带章节名首行，直接拼接即可（剥除可能存在的 UTF-8 BOM）
         const text = fs.readFileSync(file, 'utf8');
-        parts.push(text.replace(/\r\n/g, '\n').trimEnd());
+        parts.push(text.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').trimEnd());
       } catch (e) {
         missing++;
         parts.push(chapterTitleLine(order, rec && rec.title), '', '（本章下载失败，重跑抓取可补上）');

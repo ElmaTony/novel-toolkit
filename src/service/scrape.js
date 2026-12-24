@@ -224,7 +224,7 @@ class ScrapeManager {
     } else {
       msg = 'cool18 抓取完成：' + result.count + ' 帖';
       if (deep && result.count === 1) {
-        msg += '（只抓到 1 帖——该帖内可能没有可自动跟随的章节链接。手动批量：把各章链接每行一个放进文件，用"抓取本文件全部链接"）';
+        msg += '（只抓到 1 帖——该帖正文与跟帖中未发现可自动跟随的续章链接。手动批量：把各章链接每行一个放进文件，用"抓取本文件全部链接"）';
       }
       if (result.missing && result.missing.length) {
         msg += '；缺章提示：' + result.missing.slice(0, 3).join('；') +
@@ -300,6 +300,7 @@ class ScrapeManager {
     const seriesPrompts = [];
     const knownSeriesTargets = new Set(targets.filter((t) => t.type === 'series').map((t) => String(t.id)));
     let authError = false;
+    let outDir = '';
     try {
       const cookie = await this.pixivCookie();
       const core = this.buildPixivCore(cookie);
@@ -371,6 +372,7 @@ class ScrapeManager {
           }
         }
         const historyDir = savedDirs.size === 1 ? [...savedDirs][0] : this.pixivOutputRoot();
+        outDir = historyDir;
         this.recordHistory({
           kind: 'pixiv',
           label: '新增 ' + totalSaved + ' 篇/章',
@@ -386,7 +388,7 @@ class ScrapeManager {
       this.active = null;
       this.releaseToken(tokenLink);
     }
-    const out = { saved, failures, aborted: controller.signal.aborted, authError };
+    const out = { saved, failures, aborted: controller.signal.aborted, authError, outDir };
     this.task(false, this.summarizePixiv(out));
     if (reporter) reporter.finish(out, this.summarizePixiv(out));
     if (seriesPrompts.length && !controller.signal.aborted && !authError) {
@@ -398,8 +400,9 @@ class ScrapeManager {
   _promptSeriesFollowUps(seriesPrompts, force) {
     Promise.resolve().then(async () => {
       for (const prompt of seriesPrompts) {
+        const orderPart = Number(prompt.order) > 0 ? '（第 ' + prompt.order + ' 话）' : '';
         const pickAns = await vscode.window.showInformationMessage(
-          '《' + prompt.title + '》属于系列《' + prompt.seriesTitle + '》（第 ' + prompt.order + ' 话），要顺手抓全系列吗？',
+          '《' + prompt.title + '》属于系列《' + prompt.seriesTitle + '》' + orderPart + '，要顺手抓全系列吗？',
           '抓全系列', '不用'
         );
         if (pickAns !== '抓全系列') continue;
@@ -534,7 +537,7 @@ class ScrapeManager {
       : '全部已抓系列均无更新';
     this.task(false, msg);
     reporter && reporter.finish({ updates }, msg);
-    return { updates, failures, authError, msg };
+    return { updates, failures, authError, msg, outDir: updatedSeriesDir || '' };
   }
 
   // ---------- 面板快照 ----------

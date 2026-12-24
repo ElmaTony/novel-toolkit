@@ -110,6 +110,63 @@ const page = (title, body, links) => {
     const r = await core.scrape([BBS + 20], { deep: false });
     ok('命名: 完结书格式', r.files[0] === '001_【书名】(1-2完)_作者：测试者.txt');
   }
+
+  // 4) 跟帖续更树（achildlist）：自动拉取同作者/同书名大体积续更，过滤评论与点赞通知，并支持从子帖反查主帖
+  {
+    const tmp = makeTemp('c18-childtree-');
+    const wrapPage = (title, body, { rootid = 100, uid = '555', author = '作者甲' } = {}) =>
+      '<html><h1 class="main-title">' + title + '</h1>' +
+      '<span class="sender">送交者: <a href="#">' + author + '</a> 于 2026-12-20 12:00</span>' +
+      '<div class="content-section" id="content-section"><pre>' + body + '</pre></div>' +
+      '<ul class="post-items thread-list"></ul>' +
+      '<input type="hidden" name="rootid" value="' + rootid + '" />' +
+      '<script>const threadInfo = {"tid":' + rootid + ',"uid":"' + uid + '"};</script></html>';
+    const childData = [
+      { tid: '101', uptid: '100', uid: '555', username: '作者甲', size: '9000', subject: '【连载书】（2.1-2.10）作者：甲' },
+      { tid: '102', uptid: '100', uid: '666', username: '搬运工', size: '5000', subject: '【连载书】（2.11-2.15）完' },
+      { tid: '103', uptid: '100', uid: '777', username: '读者A', size: '0', subject: '读者A 给 作者甲 点“赞”支持3银元奖励！！' },
+      { tid: '104', uptid: '100', uid: '888', username: '读者B', size: '120', subject: '写得太好了期待后续' },
+      { tid: '105', uptid: '100', uid: '999', username: '读者C', size: '2500', subject: '无关话题的长评论帖' },
+    ];
+    const requestedUrls = [];
+    const mockPages = {
+      100: wrapPage('【连载书】（1.1-1.10）作者：甲', '　　第一卷正文。\n贴主:作者甲于2026_12_20 12:05:00编辑'),
+      101: wrapPage('【连载书】（2.1-2.10）作者：甲', '　　第二卷上半正文。'),
+      102: wrapPage('【连载书】（2.11-2.15）完', '　　第二卷下半完结正文。', { rootid: 100, uid: '666', author: '搬运工' }),
+    };
+    const core = new Cool18Core({
+      outputRoot: tmp,
+      fetchPage: async (url) => {
+        requestedUrls.push(url);
+        if (url.includes('act=achildlist&tid=100')) return JSON.stringify(childData);
+        const tm = url.match(/tid=(\d+)/);
+        return mockPages[tm[1]];
+      },
+      delayMs: 0,
+      log: () => {},
+    });
+    const r = await core.scrape([BBS + 100], { deep: true });
+    ok('跟帖树: 主帖+2个续更子帖均抓到（共 3 帖）', r.count === 3);
+    ok('跟帖树: 仅请求一次 achildlist 接口', requestedUrls.filter((u) => u.includes('achildlist')).length === 1);
+    const f1 = fs.readFileSync(path.join(r.outDir, r.files[0]), 'utf8');
+    ok('跟帖树: 贴主编辑尾注已被清理', !f1.includes('贴主:作者甲'));
+    ok('跟帖树: 1.1-1.10 排在 2.1-2.10 和 2.11-2.15 之前', r.files[0].includes('1.1-1.10') && r.files[1].includes('2.1-2.10') && r.files[2].includes('2.11-2.15'));
+
+    // 从中间子帖 102 出发，自动通过 rootid=100 反查主帖并拉取全树
+    const tmp2 = makeTemp('c18-childroot-');
+    const core2 = new Cool18Core({
+      outputRoot: tmp2,
+      fetchPage: async (url) => {
+        if (url.includes('act=achildlist&tid=100')) return JSON.stringify(childData);
+        const tm = url.match(/tid=(\d+)/);
+        return mockPages[tm[1]];
+      },
+      delayMs: 0,
+      log: () => {},
+    });
+    const r2 = await core2.scrape([BBS + 102], { deep: true });
+    ok('跟帖树: 从子帖出发反查主帖仍抓齐 3 帖', r2.count === 3);
+  }
 })().then(() => {
   console.log('\n===== cool18 core：通过 ' + pass + '，失败 ' + fail + ' =====');
   if (fail) { process.exit(1); }
