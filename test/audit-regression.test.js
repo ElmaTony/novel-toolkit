@@ -3050,6 +3050,151 @@ async function main() {
     eq(followMsgs15[0].includes('第 0 话'), false, '_promptSeriesFollowUps order=0 时不显示第 0 话');
   }
 
+  // 16) v0.20.10 全面代码审查、双站线上抓取与核心引擎边界回归
+  {
+    const { parseSearchResults, chapterKey, filterFollowupChapters, extractBookCore, parseEntries, boardBase } = require('../src/engine/cool18/parse');
+    const { buildMergedName } = require('../src/engine/cool18/core');
+    const { renderContent: renderPx } = require('../src/engine/pixiv/render');
+    const { parseInput: parsePxInput } = require('../src/engine/pixiv/parseInput');
+    const { PixivCore: PxCore } = require('../src/engine/pixiv/index');
+
+    // 16.1 cool18 buildMergedName 完结/未完结判定、繁体完结、双星前缀与干净作者提取
+    const mk16 = (title, key, author = 'up') => ({ key, cover: key[0] < 1e8 && key[1] > 0 ? { vol: key[0], a: key[1], b: key[1], part: key[2] } : null, t: { title, author }, url: '' });
+    eq(buildMergedName([mk16('【寻秦记原稿】第3-4卷 作者：黄易/OPUS ［未完结］', chapterKey('【寻秦记原稿】第3-4卷 作者：黄易/OPUS ［未完结］', 1))]), '寻秦记原稿【1-1】作者：黄易_OPUS.txt', 'buildMergedName 未完结不误判为完结且卷区间不落章号');
+    eq(buildMergedName([mk16('这同人完结了?', chapterKey('这同人完结了?', 2), 'zxc')]), '这同人完结了_【1-1】作者：zxc.txt', 'buildMergedName 疑问句完结了?不误判为完结');
+    eq(buildMergedName([mk16('**辭舊迎新**《綠疑》 （完結）', chapterKey('**辭舊迎新**《綠疑》 （完結）', 3), 'hung829')]), '綠疑【完】作者：hung829.txt', 'buildMergedName 识别繁体（完結）并剥离双星前缀');
+    eq(buildMergedName([mk16('【与姐共母】（1-64作者：wise55第65-124作者：MUSE）［完本］', chapterKey('【与姐共母】（1-64作者：wise55第65-124作者：MUSE）［完本］', 4))]), '与姐共母【完】作者：wise55.txt', 'buildMergedName 识别［完本］并剥除首位作者名后缀章区间');
+    eq(buildMergedName([mk16('【与姐共母】（1-64作者：俄狄浦斯哲65-124作者：MUSE）［完本］', [0, 1, 0, 4, 64])]), '与姐共母【完】作者：俄狄浦斯哲.txt', 'buildMergedName 多作者区间截断到首位作者名');
+    eq(buildMergedName([mk16('【单作者测试】（1-10）作者：夜半『伦理』', chapterKey('【单作者测试】（1-10）作者：夜半『伦理』', 5))]), '单作者测试【1-10】作者：夜半.txt', 'buildMergedName 剥离作者后『分类』标签');
+    eq(extractBookCore('**辭舊迎新**《綠疑》（完結）『伦理』'), '綠疑', 'extractBookCore 支持双星前缀与『标签』');
+
+    // 16.2 cool18 chapterKey 卷区间与章区间部序
+    eq(chapterKey('【寻秦记原稿】第3-4卷', 10), [3, 0, 0, 10, 0], 'chapterKey 第3-4卷 解析为卷3章0不落章号');
+    eq(chapterKey('【书】（同人续 59-60上）作者：夜半', 11)[2], 0, 'chapterKey 59-60上 不把尾章部序错套起始章');
+    eq(chapterKey('【书】（同人续 60下-61）作者：夜半', 12)[2], 3, 'chapterKey 60下-61 保留起始章部序下');
+
+    // 16.3 cool18 parseSearchResults 元数据提取与 _PageData 兜底
+    const richSearch = '<ul class="post-list thread-list">' +
+      '<li class="l-m1"><a href="index.php?app=forum&act=threadview&tid=14656996"><b>【测试书】</b></a>- <font color="black">a_yong_cn</font><i> 12/24/26 </i></li>' +
+      '<li><a href="index.php?tid=222">无元数据项</a></li></ul>';
+    const richRes = parseSearchResults(richSearch);
+    eq(richRes[0], { tid: 14656996, title: '【测试书】', isBold: true, author: 'a_yong_cn', date: '12/24/26' }, 'parseSearchResults 提取主帖/作者/日期元数据');
+    eq(richRes[1], { tid: 222, title: '无元数据项' }, 'parseSearchResults 无元数据时严格仅含 tid 与 title');
+    const homeHtml = '<ul class="thread-list"></ul><script>const _PageData = [{"tid":"14657005","rootid":"0","username":"u1","subject":"【首页新帖】<span>『热』</span>","dateline":"12/24/26","size":"7441"}];</script>';
+    eq(parseSearchResults(homeHtml), [{ tid: 14657005, title: '【首页新帖】『热』', isBold: true, author: 'u1', date: '12/24/26', size: 7441 }], 'parseSearchResults 支持首页 _PageData 兜底');
+
+    // 16.4 cool18 多板块保留、玫瑰花打赏过滤与 429 Retry-After 退避
+    const multiBoard = parseEntries('https://www.cool18.com/bbs6/index.php?app=forum&act=threadview&tid=111111\n222222');
+    eq(multiBoard, [boardBase('bbs6') + '111111', boardBase('bbs4') + '222222'], 'parseEntries 保留 bbs6 板块并默认 bbs4');
+    const roseFilt = filterFollowupChapters(JSON.stringify([
+      { tid: '10', uid: '1', username: '甲', size: '71', subject: '(^-^) 甲 给 乙 献上一支玫瑰花！' },
+      { tid: '11', uid: '2', username: '作者', size: '6000', subject: '【书】第二章' },
+    ]), { tid: '1', uid: '2', author: '作者', title: '【书】第一章' });
+    eq(roseFilt.links.map((x) => x.tid), [11], 'filterFollowupChapters 过滤玫瑰花打赏系统跟帖');
+
+    const c18Waits = [];
+    let c18Calls = 0;
+    const fakeC18Https = {
+      request: (_opts, cb) => {
+        c18Calls++;
+        const req = new EventEmitter();
+        req.destroy = (err) => req.emit('error', err);
+        req.end = () => queueMicrotask(() => {
+          const res = new EventEmitter();
+          if (c18Calls === 1) {
+            res.statusCode = 429;
+            res.headers = { 'retry-after': '3' };
+            res.resume = () => {};
+            cb(res);
+          } else {
+            res.statusCode = 200;
+            res.headers = {};
+            cb(res);
+            res.emit('data', Buffer.from('ok', 'utf8'));
+            res.complete = true;
+            res.emit('end');
+          }
+        });
+        return req;
+      },
+    };
+    const c18Fetcher = load('src/engine/cool18/fetcher.js', {
+      https: fakeC18Https,
+      '../async': { sleep: async (ms) => { c18Waits.push(ms); } },
+    });
+    eq(await c18Fetcher.fetchPage('https://example.invalid', { retries: 2 }), 'ok', 'cool18 fetcher 429 重试成功');
+    eq(c18Waits, [3000], 'cool18 fetcher 429 遵循 Retry-After 响应头');
+
+    // 16.5 Pixiv renderContent 粗体/斜体/嵌套、插图页码、内嵌图多尺寸回退、页内跳转与未知标记精度
+    eq(renderPx('[b:粗体]与[i:斜体]及[chapter:[b:序章]]'), { text: '粗体与斜体及序章', unknown: [] }, 'Pixiv renderContent 还原 [b:]/[i:] 与嵌套章节');
+    eq(renderPx('[pixivimage:12345-2]').text, '［插图］https://www.pixiv.net/artworks/12345（P2）', 'Pixiv renderContent 保留插图页码');
+    eq(renderPx('[uploadedimage:777]', { embeddedImages: { '777': { urls: { '1200x1200': 'https://i.pximg.net/1200.jpg' } } } }).text, '［内嵌插图］https://i.pximg.net/1200.jpg', 'Pixiv renderContent 内嵌图回退 1200x1200');
+    eq(renderPx('跳至[jump:3]').text, '跳至[→第3页]', 'Pixiv renderContent [jump:3] 还原为页内跳转');
+    eq(renderPx('参考[https://example.com]和[x:自定义]').unknown, ['[x:自定义]'], 'Pixiv renderContent 豁免 URL 协议并捕获单字母未知标记');
+
+    // 16.6 Pixiv parseInput 屏蔽非 pixiv.net 完整域名 URL
+    eq(parsePxInput('https://github.com/users/12345\nhttps://example.com/novel/999\nhttps://www.pixiv.net/novel/666\nusers/777'), [{ type: 'novel', id: '666' }, { type: 'user', id: '777' }], 'Pixiv parseInput 忽略非 pixiv.net 完整 URL 且保留相对路径');
+
+    // 16.7 Pixiv checkUpdates 同章数替换检测、孤儿记录清理与 BOM 重排、downloadNovel 改名归档
+    const syncRoot = folder('px16-sync');
+    const syncCore = new PxCore({ outputRoot: syncRoot, saveUrlNote: false });
+    let remoteChs = [{ id: '1', order: 1 }, { id: '2', order: 2 }];
+    let remoteMeta = { id: '16', title: '同步系列', userId: '1', userName: '作者', publishedContentCount: 2, latestNovelId: '2', lastPublishedTimestamp: 100 };
+    syncCore.api = {
+      async seriesMeta() { return { ...remoteMeta }; },
+      async seriesAll() { return { meta: { ...remoteMeta }, chapters: remoteChs.slice() }; },
+      async novel(id) { return { id, title: '第' + id + '章', userId: '1', userName: '作者', content: '正文' + id, tags: [] }; },
+    };
+    await syncCore.downloadSeries('16');
+    const ch2Path = syncCore.writer.safePath(syncCore.writer.manifest.series['16'].files[1].file);
+    // 远端删除第 2 章并新增第 3 章（总数仍为 2，但 latestNovelId 与时间戳变化）
+    remoteChs = [{ id: '1', order: 1 }, { id: '3', order: 2 }];
+    remoteMeta = { ...remoteMeta, latestNovelId: '3', lastPublishedTimestamp: 200 };
+    const upd16 = await syncCore.checkUpdates();
+    eq(upd16.updates.length, 1, 'checkUpdates 通过 latestNovelId/时间戳检出同章数替换更新');
+    eq(syncCore.writer.manifest.series['16'].files.map((f) => f.id), ['1', '3'], 'downloadSeries 移除远端已删章节的孤儿记录');
+    eq(fs.existsSync(ch2Path), true, '清理孤儿记录绝不删除本地已下载章节文件');
+
+    const bomReordRoot = folder('px16-bom-reorder');
+    const bomReordCore = new PxCore({ outputRoot: bomReordRoot, saveUrlNote: false });
+    const bomReordDir = bomReordCore.writer.seriesDir('作者', '1', '重排系列', '17');
+    const oldChPath = bomReordCore.writer.chapterPathInDir(bomReordDir, 1, '旧标题');
+    fs.writeFileSync(oldChPath, '\uFEFF第1话 旧标题\r\n\r\n正文。\r\n', 'utf8');
+    bomReordCore.writer.manifest.series['17'] = {
+      title: '重排系列', author: '作者', userId: '1', dir: bomReordCore.writer.relative(bomReordDir), count: 1,
+      files: [{ id: '10', order: 1, title: '旧标题', file: bomReordCore.writer.relative(oldChPath) }],
+    };
+    bomReordCore.api = {
+      async seriesAll() { return { meta: { id: '17', title: '重排系列', userId: '1', userName: '作者', publishedContentCount: 2, latestNovelId: '10', lastPublishedTimestamp: 1 }, chapters: [{ id: '9', order: 1 }, { id: '10', order: 2 }] }; },
+      async novel(id) { return { id, title: id === '9' ? '序幕' : '旧标题', userId: '1', userName: '作者', content: '新正文', tags: [] }; },
+    };
+    await bomReordCore.downloadSeries('17');
+    const movedPath = bomReordCore.writer.safePath(bomReordCore.writer.manifest.series['17'].files.find((f) => f.id === '10').file);
+    eq(fs.readFileSync(movedPath, 'utf8').replace(/^\uFEFF/, '').split(/\r?\n/)[0], '第2话 旧标题', 'downloadSeries 重排兼容 UTF-8 BOM 首行更新');
+
+    const renNovelRoot = folder('px16-novel-rename');
+    const renNovelCore = new PxCore({ outputRoot: renNovelRoot, saveUrlNote: false });
+    let novelTitle16 = '旧单篇名';
+    renNovelCore.api = {
+      async novel() { return { id: '88', title: novelTitle16, userId: '1', userName: '作者', content: '内容', tags: [] }; },
+    };
+    const oldNovelRes = await renNovelCore.downloadNovel('88');
+    novelTitle16 = '新单篇名';
+    renNovelCore.clearNovel('88');
+    const newNovelRes = await renNovelCore.downloadNovel('88');
+    eq([fs.existsSync(oldNovelRes.file), fs.existsSync(newNovelRes.file)], [false, true], 'downloadNovel 强制重抓改名后归档旧文件');
+    eq(fs.readdirSync(path.dirname(newNovelRes.file)).some((f) => f.endsWith('.bak')), true, 'downloadNovel 改名归档生成 .bak');
+
+    // 16.8 核心引擎边界：chapters.js、transforms.js、zh-convert.js
+    const looseChs = chapters.chapterEntries(['', '第一章惊变！！', '', '第二章归来……', '', '第三章真的吗？！', '']);
+    eq(looseChs.length, 3, 'looseChapterTail 支持结尾连续 ！！/……/？！ 标题');
+    const volWarn = chapters.chapterGaps(['第一卷', '第一章 A', '第二章 B', '第三章 C', '第二卷', '第二章 D']);
+    eq(volWarn.warnings.some((w) => w.includes('第2卷从第2章起')), true, 'chapterGaps 提示独立编号次卷非第1章起');
+    eq(transforms.quoteIssues('He lived in the ’90s ’cause ’em loved it.'), [], 'quoteIssues 豁免英文词首省略撇号');
+    eq(transforms.quoteIssues('孤立的右引号’在这里'), ['’ 缺开引号 ×1'], 'quoteIssues 不放过中文孤立右单引号');
+    eq(t2s('晾乾的衣服放在烘乾机旁，他怀揣著《秘笈》，李白著《蜀道难》'), '晾干的衣服放在烘干机旁，他怀揣着《秘笈》，李白著《蜀道难》', 'zh-convert 晾乾的/烘乾机/怀揣著转正确且保留李白著');
+  }
+
   console.log('===== 审查回归：通过 ' + pass + '，失败 0 =====');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

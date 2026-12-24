@@ -8,7 +8,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { BBS4, BBS4_CHILD_LIST, extractThread, extractBookCore, filterFollowupChapters, chapterKey, sanitizeName, parseSearchResults } = require('./parse');
+const { BBS4, BBS4_CHILD_LIST, boardBase, boardChildListBase, extractThread, extractBookCore, filterFollowupChapters, chapterKey, sanitizeName, parseSearchResults } = require('./parse');
 const { fetchPage } = require('./fetcher');
 const { sleep } = require('../async');
 
@@ -38,17 +38,25 @@ function buildMergedName(items) {
 
   let author = '';
   let bareTailAuthor = '';
+  const cleanAuthor = (raw) => String(raw || '')
+    .replace(/[\s（(【】）)\[\]［］『』「」《》:：].*$/, '')
+    .replace(/(?:第?\s*\d+\s*[-~～]\s*\d+).*$/, '')
+    .trim();
   for (const it of items) {
     const tStr = String((it && it.t && it.t.title) || '');
-    const am = tStr.match(/(?:作者[:：_\s]*|作[:：]\s*)([^\s（(【）)\[\]]+)/);
+    const am = tStr.match(/(?:作者[:：_\s]+|作[:：]\s*)([^\s（(【】）)\[\]［］『』「」《》]+)/)
+      || tStr.replace(/【[^】]*】|《[^》]*》/g, ' ').match(/作者([^\s（(【】）)\[\]［］『』「」《》]+)/);
     if (am) {
-      author = am[1];
-      break;
+      const cleanedAuthor = cleanAuthor(am[1]);
+      if (cleanedAuthor) {
+        author = cleanedAuthor;
+        break;
+      }
     }
   }
-  const strippedTitle = title.replace(/(?:\s*\[[^\]]{1,12}\])+\s*$/, '').trim();
+  const strippedTitle = title.replace(/(?:\s*(?:\[[^\]]{1,12}\]|［[^］]{1,12}］|『[^』]{1,12}』))+\s*$/, '').trim();
   if (!author) {
-    const tm = strippedTitle.match(/(?:完[）)]|[）)]|\d+\s*完|】\s*完)\s*([^\s（(【）)\[\]]{2,24})\s*$/);
+    const tm = strippedTitle.match(/(?:完[）)]|[）)]|\d+\s*完|】\s*完)\s*([^\s（(【】）)\[\]［］『』「」《》]{2,24})\s*$/);
     if (tm) {
       author = tm[1];
       bareTailAuthor = tm[1];
@@ -58,8 +66,12 @@ function buildMergedName(items) {
     author = first.author || '未知';
   }
 
-  const complete = items.some((it) =>
-    /(\d+\s*完[）)])|（完）|\(完\)|【\s*完\s*】|】\s*完(?![美成全整善备])|(?:\d+\s*[-~～]\s*\d+\s*|\d+\s*)完(?:\s|$|[）)\]】])|完[）)]|[章节節回部集话話]\s*完\s*$|全文完|大结局|完结|全一帖/.test(it.t.title));
+  const INCOMPLETE_RE = /(?:未完结|未完結|未完|没完结|沒完結|连载中|連載中|完结了\s*[？?]|完結了\s*[？?]|完本了吗|完本了嗎)/;
+  const COMPLETE_RE = /(\d+\s*完[）)])|（\s*(?:完|完结|完結|完本)\s*）|\(\s*(?:完|完结|完結|完本)\s*\)|【\s*(?:完|完结|完結|完本)\s*】|［\s*(?:完|完结|完結|完本)\s*］|\[\s*(?:完|完结|完結|完本)\s*\]|】\s*完(?![美成全整善备])|(?:\d+\s*[-~～]\s*\d+\s*|\d+\s*)完(?:\s|$|[）)\]】［])|完[）)]|[章节節回部集话話]\s*完\s*$|(?<![未没沒不非])(?:全文完|大结局|大結局|完结|完結|完本|全一帖)(?![了吗嗎么嘛？?])/;
+  const complete = items.some((it) => {
+    const tStr = String((it && it.t && it.t.title) || '');
+    return !INCOMPLETE_RE.test(tStr) && COMPLETE_RE.test(tStr);
+  });
   const starts = items.map((it) => (it.cover ? it.cover.a : it.key[1])).filter((n) => Number.isInteger(n) && n > 0 && n < 1e8);
   const ends = items.map((it) => (it.key[4] || (it.cover ? it.cover.b : it.key[1]))).filter((n) => Number.isInteger(n) && n > 0 && n < 1e8);
   let tag;
@@ -75,7 +87,7 @@ function buildMergedName(items) {
     tag = '【1-' + items.length + '】';
   }
 
-  const STATUS_BRACKET_RE = /^(?:全文完|完结|连载中?|精校版?|未删减|全本|合集|补完|首发|原创)$/;
+  const STATUS_BRACKET_RE = /^(?:全文完|完结|完結|完本|未完结|未完結|连载中?|連載中?|精校版?|未删减|全本|合集|补完|首发|原创)$/;
   let book = '';
   const brackets = title.match(/【([^】]{2,})】/g) || [];
   for (const b of brackets) {
@@ -95,7 +107,7 @@ function buildMergedName(items) {
   }
   if (!book) {
     const baseBook = strippedTitle
-      .replace(/^\s*\*[^*]{1,12}\*\s*/, '')
+      .replace(/^\s*\*+[^*]{1,16}\*+\s*/, '')
       .replace(/[（(]\s*第?\s*[0-9０-９.]+\s*[-－—–~～]\s*[0-9０-９.]+\s*[章节節回部集话話]?\s*完?\s*[）)]/g, '')
       .replace(/[（(]\s*\d+\s*-\s*\d+\s*完?\s*[）)]/g, '')
       .replace(/(?:作者|作)[:：_][^）)】\]]*/g, '')
@@ -220,12 +232,17 @@ class Cool18Core {
         this.log('提示: 爬全本模式仅从第 1 个链接出发自动跟随章节链接（共传入 ' + entries.length + ' 条，其余请用“按列表批量”）');
       }
       const seen = new Set();
-      const fetchedChildTrees = new Set();
+      const fetchedChildTrees = new Map();
       let visitedPages = 0; // 包含重复与失败页，避免去重绕过访问上限
       const queue = entries.slice(0, 1).map((u) => ({ url: u, via: '', base: null, offset: 0, span: 1, vol: 0 }));
+      const boardOf = (u) => {
+        const bm = String(u || '').match(/cool18\.com\/(bbs\d+)\//i);
+        return bm ? bm[1].toLowerCase() : 'bbs4';
+      };
       const collectChildLinks = async (thread, currentTid, currentUrl) => {
         const merged = [];
         const added = new Set();
+        const board = boardOf(currentUrl);
         const pushUnique = (lk) => {
           const tidStr = String(lk.tid);
           if (!tidStr || added.has(tidStr) || seen.has(tidStr)) return;
@@ -234,35 +251,49 @@ class Cool18Core {
         };
         for (const lk of thread.links || []) pushUnique(lk);
         const treeTid = thread.rootTid || currentTid;
-        if (thread.rootTid && currentTid && String(thread.rootTid) !== String(currentTid) && !seen.has(String(thread.rootTid))) {
-          queue.push({ url: BBS4 + thread.rootTid, via: '', base: null, offset: 0, span: 1, vol: 0 });
+        const treeKey = treeTid ? String(treeTid) : '';
+        const isRootPost = !!(treeKey && currentTid && String(currentTid) === treeKey);
+        if (thread.rootTid && currentTid && !isRootPost && !seen.has(treeKey)) {
+          queue.push({ url: boardBase(board) + thread.rootTid, via: '', base: null, offset: 0, span: 1, vol: 0 });
         }
-        if (thread.hasChildList && treeTid && !fetchedChildTrees.has(String(treeTid))) {
-          fetchedChildTrees.add(String(treeTid));
-          try {
-            const rawTree = await this.fetchPage(BBS4_CHILD_LIST + treeTid, {
-              proxy: this.proxy,
-              retries: Math.min(2, this.maxRetries),
-              signal,
-              log: this.log,
-              referer: currentUrl,
-            });
-            const filtered = filterFollowupChapters(rawTree, {
-              tid: currentTid,
-              rootTid: thread.rootTid,
-              title: thread.title,
-              author: thread.author,
-              uid: thread.uid,
-            });
-            if (filtered.links.length) {
-              this.log('[跟帖续章] 发现 ' + filtered.links.length + ' 个续更子帖（已过滤 ' + filtered.filteredCount + ' 条普通回复）');
+        if (thread.hasChildList && treeKey) {
+          let cached = fetchedChildTrees.get(treeKey);
+          if (!cached) {
+            try {
+              const rawTree = await this.fetchPage(boardChildListBase(board) + treeKey, {
+                proxy: this.proxy,
+                retries: Math.min(2, this.maxRetries),
+                signal,
+                log: this.log,
+                referer: currentUrl,
+              });
+              cached = { rawTree, filteredByRoot: false };
+              fetchedChildTrees.set(treeKey, cached);
+            } catch (childErr) {
+              if ((signal && signal.aborted) || /已取消/.test(childErr.message)) {
+                throw childErr;
+              }
+              this.log('[跟帖续章] 获取失败(tid=' + treeKey + '): ' + childErr.message);
             }
-            for (const lk of filtered.links) pushUnique(lk);
-          } catch (childErr) {
-            if ((signal && signal.aborted) || /已取消/.test(childErr.message)) {
-              throw childErr;
+          }
+          if (cached && (!cached.filteredByRoot || !isRootPost)) {
+            const wasFilteredByRoot = cached.filteredByRoot;
+            if (!wasFilteredByRoot) {
+              const filtered = filterFollowupChapters(cached.rawTree, {
+                tid: currentTid,
+                rootTid: thread.rootTid,
+                title: thread.title,
+                author: thread.author,
+                uid: thread.uid,
+              });
+              if (isRootPost) cached.filteredByRoot = true;
+              if (filtered.links.length) {
+                this.log(isRootPost
+                  ? '[跟帖续章] 按主帖信息筛选出 ' + filtered.links.length + ' 个续更子帖（已过滤 ' + filtered.filteredCount + ' 条普通回复）'
+                  : '[跟帖续章] 发现 ' + filtered.links.length + ' 个续更子帖（已过滤 ' + filtered.filteredCount + ' 条普通回复）');
+              }
+              for (const lk of filtered.links) pushUnique(lk);
             }
-            this.log('[跟帖续章] 获取失败(tid=' + treeTid + '): ' + childErr.message);
           }
         }
         return merged;
@@ -345,10 +376,12 @@ class Cool18Core {
             } else {
               this.log('[跳过] 第 ' + vol + ':' + chapStart + ' 章的重复帖: ' + t.title.slice(0, 30));
             }
+            prev.childCount = Math.max(prev.childCount || 0, allLinks.length);
+            const curBoard = boardOf(url);
             const dupSpan = 1 / (allLinks.length + 1);
             allLinks.forEach((link, index) => {
               if (!seen.has(String(link.tid))) {
-                queue.push({ url: BBS4 + link.tid, via: link.text, base: chapEnd, offset: dupSpan * (index + 1), span: dupSpan, vol });
+                queue.push({ url: boardBase(curBoard) + link.tid, via: link.text, base: chapEnd, offset: dupSpan * (index + 1), span: dupSpan, vol });
               }
             });
             onProgress('[' + items.length + '] ' + t.title + '（重复/替换）');
@@ -365,11 +398,12 @@ class Cool18Core {
         }
         items.push({
           key: [itemVol, sortChap, part, tm ? Number(tm[1]) : 0, chapEnd],
-          cover, t, url,
+          cover, t, url, childCount: allLinks.length,
         });
         onProgress('[' + items.length + '] ' + t.title + '（正文 ' + t.body.length + ' 字，帖内/跟帖链接 ' + allLinks.length + ' 条）');
         this.log('[' + items.length + '] ' + t.title + '  (正文 ' + t.body.length + ' 字, 帖内/跟帖链接 ' + allLinks.length + ' 条)');
         // 子链接继承位置: 父帖卷号 + 排序位置 + 按当前槽宽均分偏移，保证任意层深恒小于下一章
+        const curBoard = boardOf(url);
         const linkCount = allLinks.length;
         const parentSpan = numbered ? 1 : (item.span || 1);
         const childSpan = parentSpan / (linkCount + 1);
@@ -379,7 +413,7 @@ class Cool18Core {
           const lk = allLinks[li];
           if (!seen.has(String(lk.tid))) {
             queue.push({
-              url: BBS4 + lk.tid,
+              url: boardBase(curBoard) + lk.tid,
               via: lk.text,
               base: childBase,
               offset: childSpan * (li + 1),
@@ -489,8 +523,9 @@ function findGaps(items) {
     const vol = it.cover.vol;
     const a = it.key[1];
     let b = it.key[4] || it.key[1];
-    // 若该帖为目录索引帖（标题标示区间且含多条子链接，且同卷存在落在该区间内的分章帖），只认领起始章 a 避免掩盖子章缺口
-    if (b > a && it.t && Array.isArray(it.t.links) && it.t.links.length >= 2) {
+    // 若该帖为目录索引帖（标题标示区间且含多条帖内/跟帖链接，且同卷存在落在该区间内的分章帖），只认领起始章 a 避免掩盖子章缺口
+    const branchLinks = Math.max(it.t && Array.isArray(it.t.links) ? it.t.links.length : 0, it.childCount || 0);
+    if (b > a && branchLinks >= 2) {
       const starts = volStarts.get(vol) || [];
       if (starts.some((s) => s > a && s <= b)) {
         b = a;

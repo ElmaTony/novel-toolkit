@@ -321,6 +321,26 @@ ok('HTML 注入脚本与 panel-script 模块一致', !!m && m[1].trim() === webv
     document.body.className = 'vscode-dark';
     click({ action: 'theme' }); click({ action: 'theme' }); click({ action: 'theme' });
     ok('主题: auto 模式标签体现夜墨宿主主题', elements.themeButton.title.includes('跟随 VS Code（夜墨）'));
+
+    // v0.20.10 主题精修、保存状态、待续传微徽标与锁态按钮回归
+    ok('主题: 新增 --zhu-ring、--card-hi 与 caret-color 朱砂细节', html.includes('--zhu-ring:') && html.includes('--card-hi:') && html.includes('caret-color:var(--zhu)'));
+    ok('主题: 高对比度补全 .check.clickable:hover 与 .sbadge 轮廓保护', /body\.vscode-high-contrast-light:not\(\[data-theme\]\) \.check\.clickable:hover/.test(html) && /body\.vscode-high-contrast:not\(\[data-theme\]\) \.sbadge/.test(html));
+    let themeLockedState = false;
+    elements.themeButton.classList = { toggle(cls, force) { if (cls === 'locked') themeLockedState = !!force; }, add() {}, remove() {} };
+    click({ action: 'theme' }); // auto -> light
+    ok('主题: 手动锁定浅/深色时 #themeButton 附加 locked 类', themeLockedState === true);
+    click({ action: 'theme' }); click({ action: 'theme' }); // light -> dark -> auto
+    ok('主题: 切回跟随 VS Code 时移除 locked 类', themeLockedState === false);
+    listeners.message({ data: { type: 'update', hasDocument: true, dirty: false, fileName: 'saved.txt', chapters: [] } });
+    ok('文件栏: 已保存状态附加 saved 类名', elements.fileStatus.className === 'file-status saved' && elements.fileStatus.textContent === '已保存');
+    elements.series.children.length = 0;
+    listeners.message({ data: { type: 'scrapeState', state: {
+      busy: false, taskText: '', cool18Out: 'x', cool18Proxy: '', pixivOut: 'y',
+      pixivProxy: '', series: [{ id: '999', title: '未完系列', author: '作者', count: '3/10' }], novelCount: 0, cookieSet: true,
+    } } });
+    const row999 = elements.series.children[0];
+    const meta999 = row999 && row999.children[1] && row999.children[1].children[1];
+    ok('抓取: 未抓完系列显示待续传微徽标且不破坏行结构', row999 && row999.children.length === 3 && meta999 && meta999.children.some((c) => c.className === 'sbadge' && c.textContent === '待续传'));
   } catch (e) {
     ok('冒烟: 脚本执行异常 ' + (e && e.message), false);
   }

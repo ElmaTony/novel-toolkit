@@ -89,6 +89,20 @@ class PixivCore {
     }
     this.writer.writeUrlNote(path.dirname(file), novelUrl(novel.id), novel.title);
     const prevRecord = this.writer.manifest.novels[novel.id];
+    if (overwrite && !r.skipped && prevRecord && prevRecord.file) {
+      try {
+        const oldFile = this.writer.safePath(prevRecord.file);
+        if (!sameFsPath(oldFile, file) && fs.existsSync(oldFile)) {
+          const stamp = Date.now();
+          try { fs.renameSync(oldFile, oldFile + '.' + stamp + '.bak'); } catch (_) { /* ignore */ }
+          const oldMeta = oldFile.replace(/\.txt$/i, '') + '.meta.json';
+          const newMeta = file.replace(/\.txt$/i, '') + '.meta.json';
+          if (!sameFsPath(oldMeta, newMeta) && fs.existsSync(oldMeta)) {
+            try { fs.renameSync(oldMeta, oldMeta + '.' + stamp + '.bak'); } catch (_) { /* ignore */ }
+          }
+        }
+      } catch (_) { /* ignore invalid legacy path */ }
+    }
     if (!r.skipped) {
       this.writer.writeMeta(file, metaOf(novel, 0, null));
     }
@@ -251,10 +265,11 @@ class PixivCore {
               let headChanged = false;
               if (oldHead !== newHead) {
                 const rawTxt = fs.readFileSync(st.tmpPath, 'utf8');
-                const lines = rawTxt.replace(/\r\n?/g, '\n').split('\n');
+                const hasBom = rawTxt.charCodeAt(0) === 0xFEFF;
+                const lines = (hasBom ? rawTxt.slice(1) : rawTxt).replace(/\r\n?/g, '\n').split('\n');
                 if (lines[0] === oldHead) {
                   lines[0] = newHead;
-                  this.writer.saveText(st.newPath, lines.join('\n'), { overwrite: true });
+                  this.writer.saveText(st.newPath, (hasBom ? '\ufeff' : '') + lines.join('\n'), { overwrite: true });
                   fs.unlinkSync(st.tmpPath);
                   headChanged = true;
                 } else {
@@ -428,8 +443,21 @@ class PixivCore {
     }
     savedInLoop = true;
     } finally { if (!savedInLoop) this.writer.saveManifest(); }
-    entry.files.sort((a, b) => (Number(a && a.order) || 0) - (Number(b && b.order) || 0));
     const wasAborted = !!(ctx.signal && ctx.signal.aborted);
+    if (!wasAborted) {
+      const remoteIds = new Set(chapters.map((c) => String(c.id)));
+      const beforeLen = entry.files.length;
+      if (remoteIds.size > 0 || chapters.length === 0) {
+        entry.files = entry.files.filter((f) => f && remoteIds.has(String(f.id)));
+        const pruned = beforeLen - entry.files.length;
+        if (pruned > 0) {
+          this.log(`系列《${meta.title}》有 ${pruned} 章已从远端系列移除，已移出活跃记录（本地文件保留）`);
+        }
+      }
+      entry.latestNovelId = meta.latestNovelId || (chapters.length ? String(chapters[chapters.length - 1].id) : '');
+      entry.lastPublishedTimestamp = Number(meta.lastPublishedTimestamp || 0);
+    }
+    entry.files.sort((a, b) => (Number(a && a.order) || 0) - (Number(b && b.order) || 0));
     const prevCount = entry.count;
     const prevAborted = !!entry.aborted;
     entry.count = meta.publishedContentCount;
@@ -582,17 +610,21 @@ class PixivCore {
             } catch (_) { localMissing = true; break; }
           }
         }
+        const latestChanged = !!(meta.latestNovelId && entry.latestNovelId && String(meta.latestNovelId) !== String(entry.latestNovelId));
+        const tsAdvanced = !!(meta.lastPublishedTimestamp && entry.lastPublishedTimestamp && meta.lastPublishedTimestamp > entry.lastPublishedTimestamp);
         const incomplete = !!entry.aborted || (Array.isArray(entry.failed) && entry.failed.length > 0) ||
           (oldCount > 0 && savedCount < Math.min(oldCount, meta.publishedContentCount)) || localMissing;
-        if (meta.publishedContentCount > oldCount || incomplete) {
+        if (meta.publishedContentCount > oldCount || latestChanged || tsAdvanced || incomplete) {
           this.log(meta.publishedContentCount > oldCount
             ? `《${entry.title}》${oldCount} → ${meta.publishedContentCount} 章，补抓新章`
-            : localMissing
-              ? `《${entry.title}》检测到本地章节或合集文件缺失，正在补齐`
-              : `《${entry.title}》上次未抓完（已存 ${savedCount}/${meta.publishedContentCount} 章），继续补齐`);
+            : (latestChanged || tsAdvanced)
+              ? `《${entry.title}》检测到章节更新或替换，正在同步`
+              : localMissing
+                ? `《${entry.title}》检测到本地章节或合集文件缺失，正在补齐`
+                : `《${entry.title}》上次未抓完（已存 ${savedCount}/${meta.publishedContentCount} 章），继续补齐`);
           const result = await this.downloadSeries(sid, ctx);
           failures.push(...result.failures.map(f => '系列 ' + sid + ' / ' + f.id + ': ' + f.message));
-          if (result.saved > 0 || meta.publishedContentCount > oldCount || localMissing) {
+          if (result.saved > 0 || meta.publishedContentCount > oldCount || latestChanged || tsAdvanced || localMissing) {
             updates.push({ id: sid, title: entry.title, oldCount: savedCount, newCount: meta.publishedContentCount, saved: result.saved, failures: result.failures.length });
           }
         } else {

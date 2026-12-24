@@ -50,6 +50,9 @@ function applyTheme(announce) {
     : { light: '宣纸（浅色）', dark: '夜墨（深色）' }[preferences.theme];
   $('themeButton').title = '主题：' + label + '（点击切换）';
   $('themeButton').setAttribute('aria-label', '面板主题：' + label + '，点击切换');
+  if ($('themeButton').classList && typeof $('themeButton').classList.toggle === 'function') {
+    $('themeButton').classList.toggle('locked', preferences.theme !== 'auto');
+  }
   if (announce) {
     $('themeHint').textContent = '主题：' + label;
     if (hintTimer) clearTimeout(hintTimer);
@@ -280,7 +283,8 @@ function scrollRowIntoList(row, center) {
   const box = $('chapters');
   if (!row || !box || typeof row.offsetTop !== 'number') return;
   const isVol = String(row.className || '').split(/\s+/).includes('vol');
-  const pad = isVol ? 4 : 36; // 给吸顶的卷标题留出位置；卷标题自身贴顶避免双头叠留
+  const stickyVol = !isVol && box.querySelector ? box.querySelector('.ch.vol') : null;
+  const pad = isVol ? 4 : (stickyVol ? Math.max(36, (stickyVol.offsetHeight || 30) + 6) : 6); // 有吸顶卷标题时动态避让，无卷目录贴近留白
   let top = row.offsetTop;
   if (isVol && row.style) {
     const prevPos = row.style.position;
@@ -320,7 +324,7 @@ function render() {
   if ($('fileNameText')) $('fileNameText').textContent = data.fileName;
   else $('fileName').textContent = data.fileName;
   $('fileStatus').textContent = !data.hasDocument ? '' : data.dirty ? '未保存' : '已保存';
-  $('fileStatus').className = 'file-status' + (data.hasDocument && data.dirty ? ' dirty' : '');
+  $('fileStatus').className = 'file-status' + (!data.hasDocument ? '' : data.dirty ? ' dirty' : ' saved');
   renderIssues();
   renderList();
   updateDisabled();
@@ -352,6 +356,12 @@ function renderScrape(state) {
     const meta = document.createElement('div');
     meta.className = 'sm';
     meta.textContent = (entry.author || '未知作者') + ' · ' + entry.count + ' 话';
+    if (String(entry.count).includes('/')) {
+      const badge = document.createElement('span');
+      badge.className = 'sbadge';
+      badge.textContent = '待续传';
+      meta.appendChild(badge);
+    }
     description.appendChild(title);
     description.appendChild(meta);
     row.appendChild(book);

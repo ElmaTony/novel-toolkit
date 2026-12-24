@@ -15,23 +15,30 @@ function renderContent(raw, opts = {}) {
   text = text.replace(/\[\[jumpuri:([^\[\]:]+):([^\[\]]+)\]\]/g, (m, label, url) => `${label.trim()}（${url.trim()}）`);
   text = text.replace(/\[jumpuri:([^\[\]>]+?)\s*>\s*([^\[\]\s]+)\s*\]/g, (m, label, url) => `${label.trim()}（${url.trim()}）`);
   text = text.replace(/\[jumpuri:([^\[\]:]+):([^\[\]]+)\]/g, (m, label, url) => `${label.trim()}（${url.trim()}）`);
-  text = text.replace(/\[pixivimage:(\d+)(?:-\d+)?\]/g, (m, id) => `［插图］https://www.pixiv.net/artworks/${id}`);
+  text = text.replace(/\[pixivimage:(\d+)(?:-(\d+))?\]/g, (m, id, page) => `［插图］https://www.pixiv.net/artworks/${id}${page ? '（P' + page + '）' : ''}`);
   text = text.replace(/\[uploadedimage:(\d+)(?:-\d+)?\]/g, (m, id) => {
     const entry = embeddedImages && embeddedImages[id];
-    const url = entry && entry.urls && (entry.urls.original || entry.urls.medium);
+    const url = entry && entry.urls && (entry.urls.original || entry.urls['1200x1200'] || entry.urls['480mw'] || entry.urls.medium || entry.urls['240mw']);
     return url ? `［内嵌插图］${url}` : '［内嵌插图］';
   });
   text = text.replace(/\[\[rb:([^>\[\]]+)>([^\[\]]+)\]\]/g, (m, base, ruby) => (rubyKeep ? `${base.trim()}（${ruby.trim()}）` : base.trim()));
   text = text.replace(/\[rb:([^>\[\]]+)>([^\[\]]+)\]/g, (m, base, ruby) => (rubyKeep ? `${base.trim()}（${ruby.trim()}）` : base.trim()));
   text = text.replace(/\[\[emphasismark:([^>\[\]\n]+?)>([^\[\]\n]+?)\]\]/g, (m, base) => base.trim());
   text = text.replace(/\[emphasismark:([^>\[\]\n]+?)>([^\[\]\n]+?)\]/g, (m, base) => base.trim());
+  for (let pass = 0; pass < 5; pass++) {
+    const next = text.replace(/\[(?:b|i):([^\[\]\n]+)\]/gi, '$1');
+    if (next === text) break;
+    text = next;
+  }
   text = text.replace(/\[chapter:((?:[^\[\]\n]|\[[^\[\]\n]*\])*)\]/g, (m, t) => t);
-  text = text.replace(/\[jump:(\d+)\]/g, (m, id) => `[→novel/${id}]`);
+  text = text.replace(/\[jump:(\d+)\]/g, (m, page) => `[→第${page}页]`);
   text = text.replace(/\n*\[newpage\]\n*/gi, () => (pageSeparator ? `\n\n${pageSeparator}\n\n` : '\n\n'));
 
-  // 未知标记：ASCII 词 + 冒号 + ASCII 方括号 → 原样保留并上报（防静默丢内容）
+  // 未知标记：ASCII 词（含单字母）+ 冒号 → 原样保留并上报（豁免常见 URI 协议，防误报链接）
   const seen = new Set();
-  text = text.replace(/\[([a-zA-Z][a-zA-Z0-9_]{1,24}):[^\[\]\n]{0,160}\]/g, (m) => {
+  const URI_SCHEMES = new Set(['http', 'https', 'ftp', 'mailto']);
+  text = text.replace(/\[([a-zA-Z][a-zA-Z0-9_]{0,24}):[^\[\]\n]{0,160}\]/g, (m, tag) => {
+    if (URI_SCHEMES.has(String(tag || '').toLowerCase())) return m;
     if (!seen.has(m)) { seen.add(m); unknown.push(m); }
     return m;
   });

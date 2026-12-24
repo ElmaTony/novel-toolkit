@@ -48,8 +48,8 @@ function looseChapterTail(line) {
   if (!tail) { return { tail: '' }; }
   if (tail.length > 36) { return null; }
   if (/[。；]/.test(tail)) { return null; }
-  // ！？… 只允许出现在标题末尾，避免“！后面还有正文”被当成标题
-  if (/[！？…][\s\S]+/.test(tail)) { return null; }
+  // ！？… 只允许出现在标题末尾（含连续 ！！/？！/……），避免“！后面还有正文”被当成标题
+  if (/[！？…](?![！？…\s"'”’」』】）)\]]*$)/.test(tail)) { return null; }
   return { tail };
 }
 
@@ -421,6 +421,16 @@ function chapterGaps(lines, pattern) {
           kind: 'cross-volume-missing',
           label: gapLabel,
           detail: '位于「' + prevLastEntry.title.slice(0, 25) + '」与「' + firstEntry.title.slice(0, 25) + '」之间（第 ' + (firstEntry.line + 1) + ' 行）',
+          line: firstEntry.line,
+        });
+      } else if (numberedGroupIdx > 0 && min > 1 && min <= 20 && min < prevMax && firstEntry) {
+        const volNumLabel = numberedGroupIdx + 1;
+        const warnLabel = '第' + volNumLabel + '卷从第' + min + '章起';
+        warnings.push(warnLabel);
+        warningIssues.push({
+          kind: 'volume-start',
+          label: warnLabel,
+          detail: firstEntry.title.slice(0, 40) + '（第 ' + (firstEntry.line + 1) + ' 行）',
           line: firstEntry.line,
         });
       }

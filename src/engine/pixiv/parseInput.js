@@ -5,6 +5,18 @@
 // 兼容: /novel/{id}、/novel/show.php?id=、/novel/series/{id}、/users/{id}(/novels)、member.php?id=、单行纯数字 ID
 
 const LINK_RE = /(?<![a-zA-Z0-9_-])(?:novel\/series\/(\d+)|novel\/show\.php\?(?:[^?#\s"'<>]*?&)?id=(\d+)|novel\/(\d+)|(?:users|member)\.php\?(?:[^?#\s"'<>]*?&)?id=(\d+)|users\/(\d+))/gi;
+const FULL_URL_RE = /https?:\/\/[^\s"'<>，。；、）)】\]]+/gi;
+
+function filterPixivUrls(line) {
+  return line.replace(FULL_URL_RE, (rawUrl) => {
+    try {
+      const host = new URL(rawUrl).hostname.toLowerCase();
+      return /(?:^|\.)pixiv\.net$/.test(host) ? rawUrl : ' ';
+    } catch (_) {
+      return /pixiv\.net/i.test(rawUrl) ? rawUrl : ' ';
+    }
+  });
+}
 
 function parseInput(text) {
   const s = String(text || '');
@@ -21,8 +33,9 @@ function parseInput(text) {
   for (const rawLine of s.split(/\r?\n/)) {
     const line = rawLine.trim();
     if (!line || line.startsWith('#')) continue;
+    const scanLine = filterPixivUrls(line);
     let matchedLink = false;
-    for (const m of line.matchAll(LINK_RE)) {
+    for (const m of scanLine.matchAll(LINK_RE)) {
       matchedLink = true;
       if (m[1]) push('series', m[1]);
       else if (m[2]) push('novel', m[2]);

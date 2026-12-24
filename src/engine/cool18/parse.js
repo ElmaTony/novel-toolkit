@@ -13,6 +13,9 @@ const PARA = '\x00'; // 强段落哨兵: <p></p> 与空行
 const WRAP = '\x01'; // 待判定换行哨兵: <br> 与源文本换行（是段落边界还是硬换行由段首缩进判定）
 const BBS4 = 'https://www.cool18.com/bbs4/index.php?app=forum&act=threadview&tid=';
 const BBS4_CHILD_LIST = 'https://www.cool18.com/bbs4/index.php?app=forum&act=achildlist&tid=';
+const normalizeBoard = (board) => (/^bbs\d+$/i.test(String(board || '').trim()) ? String(board).trim().toLowerCase() : 'bbs4');
+const boardBase = (board) => 'https://www.cool18.com/' + normalizeBoard(board) + '/index.php?app=forum&act=threadview&tid=';
+const boardChildListBase = (board) => 'https://www.cool18.com/' + normalizeBoard(board) + '/index.php?app=forum&act=achildlist&tid=';
 const { splitInlineBreaks } = require('../transforms');
 const { decodeToUtf8 } = require('../encoding');
 
@@ -387,11 +390,20 @@ function cnNumeral(str) {
 // 部序字符后不能再紧跟汉字/数字, 否则视为正文词（"第5章 中间人"的 中、"第5章前的回忆"的 前 都不匹配）
 const PART_MAP = { 前: 1, 上: 1, 中: 2, 下: 3, 后: 3, 後: 3 };
 const C18_NUM_CHARS = '〇零一二三四五六七八九十百千万萬两兩廿卅卌0-9０-９';
-const VOL_TOKEN_RE = new RegExp('第\\s*([' + C18_NUM_CHARS + ']{1,8})\\s*卷(?![章节節话話回集部])|(?:^|[(\\[【\\s》】)）\\]])卷([' + C18_NUM_CHARS + ']{1,8})', 'g');
+const VOL_TOKEN_RE = new RegExp('第\\s*([' + C18_NUM_CHARS + ']{1,8})(?:\\s*[-~～至到]\\s*第?\\s*([' + C18_NUM_CHARS + ']{1,8}))?\\s*卷(?![章节節话話回集部])|(?:^|[(\\[【\\s》】)）\\]])卷([' + C18_NUM_CHARS + ']{1,8})(?:\\s*[-~～至到]\\s*([' + C18_NUM_CHARS + ']{1,8}))?', 'g');
 const CHAP_RANGE_RE = new RegExp('第\\s*([' + C18_NUM_CHARS + ']{1,8})\\s*(?:[章节節回部集话話]\\s*[-~～至到]\\s*第?\\s*([' + C18_NUM_CHARS + ']{1,8})(?:\\s*[章节節回部集话話])?(?![0-9０-９])|[-~～至到]\\s*第?\\s*([' + C18_NUM_CHARS + ']{1,8})\\s*[章节節回部集话話])');
 const CHAP_SINGLE_RE = new RegExp('第\\s*([' + C18_NUM_CHARS + ']{1,8})\\s*[章节節回部集话話]', 'g');
+const PART_RANGE_START_RE = new RegExp('(?:\\d{1,4}|[' + C18_NUM_CHARS + ']{1,8})(?:\\s*[章节節卷回部集话話])?\\s*[（(\\[【]?\\s*([上中下前后後])\\s*[）)\\]】]?\\s*[-~～至到]\\s*第?\\s*(?:\\d{1,4}|[' + C18_NUM_CHARS + ']{1,8})');
+const PART_RANGE_ONLY_TAIL_RE = new RegExp('(?:\\d{1,4}|[' + C18_NUM_CHARS + ']{1,8})(?:\\s*[章节節卷回部集话話])?\\s*[-~～至到]\\s*第?\\s*(?:\\d{1,4}|[' + C18_NUM_CHARS + ']{1,8})(?:\\s*[章节節卷回部集话話])?\\s*[（(\\[【]?\\s*([上中下前后後])(?![〇零一二三四五六七八九十百千万萬两兩廿卅卌0-9０-９\\u4e00-\\u9fff])');
 
 function partIndex(s) {
+  const startHit = s.match(PART_RANGE_START_RE);
+  if (startHit) {
+    return PART_MAP[startHit[1]] || 0;
+  }
+  if (PART_RANGE_ONLY_TAIL_RE.test(s)) {
+    return 0;
+  }
   const m = s.match(/(?:\d{1,4}|[〇零一二三四五六七八九十百千万萬两兩廿卅卌]{1,8})(?:\s*[章节節卷回部集话話])?\s*[（(\[【]?\s*([上中下前后後])(?![〇零一二三四五六七八九十百千万萬两兩廿卅卌0-9０-９\u4e00-\u9fff])/);
   return m ? (PART_MAP[m[1]] || 0) : 0;
 }
@@ -408,7 +420,7 @@ function chapterKey(text, tid) {
     .replace(/20\d{2}[-/.年]\d{1,2}[-/.月]\d{1,2}日?/g, ' '); // 日期去毒: 发布日期不是章节号
   const part = partIndex(s);
   let vol = null;
-  const sRest = s.replace(VOL_TOKEN_RE, (full, v1, v2) => {
+  const sRest = s.replace(VOL_TOKEN_RE, (full, v1, _v1End, v2, _v2End) => {
     const n = parseBoundNumber(v1 || v2);
     if (n !== null && vol === null) vol = n;
     return ' ';
@@ -515,8 +527,8 @@ function extractBookCore(title) {
   }
   if (best) return best;
   return s
-    .replace(/^\s*\*[^*]{1,12}\*\s*/, '')
-    .replace(/(?:\s*\[[^\]]{1,12}\])+\s*$/, '')
+    .replace(/^\s*\*+[^*]{1,16}\*+\s*/, '')
+    .replace(/(?:\s*(?:\[[^\]]{1,12}\]|［[^］]{1,12}］|『[^』]{1,12}』))+\s*$/, '')
     .replace(/[（(]\s*第?\s*[0-9０-９.]+\s*[-－—–~～]\s*[0-9０-９.]+\s*[章节節回部集话話]?\s*完?\s*[）)]/g, '')
     .replace(/(?:^|\s)[0-9０-９.]+\s*[-－—–~～]\s*[0-9０-９.]+\s*完?/g, ' ')
     .replace(/(?:作者|作)[:：_\s][^\s）)】\]]*/g, '')
@@ -525,7 +537,7 @@ function extractBookCore(title) {
     .trim();
 }
 
-const LIKE_REWARD_RE = /给\s+.+\s+点[“"']?赞[”"']?支持/;
+const LIKE_REWARD_RE = /给\s+.+\s+(?:点[“"']?赞[”"']?支持|献上一支玫瑰花|打赏|赠送.*银元)/;
 
 // 从 achildlist 跟帖树 JSON 中筛选真正的续更子帖，过滤评论与点赞通知
 function filterFollowupChapters(rawList, rootInfo = {}) {
@@ -577,14 +589,45 @@ function filterFollowupChapters(rawList, rootInfo = {}) {
 }
 
 // 搜索结果页解析: 若存在 thread-list 容器则仅扫该容器（排除页头精华热帖）；否则回退整页
+// 仅在实际解析到元数据时附加 author/date/isBold/size，无元数据时保持严格 { tid, title }。
+function parsePageDataArray(rawPage) {
+  const m = String(rawPage || '').match(/\bconst\s+_PageData\s*=\s*(\[[\s\S]*?\])\s*;/);
+  if (!m) return [];
+  let arr;
+  try { arr = JSON.parse(m[1]); } catch (_) { return []; }
+  if (!Array.isArray(arr)) return [];
+  const out = [];
+  const seen = new Set();
+  for (const it of arr) {
+    if (!it || typeof it !== 'object') continue;
+    const tidStr = String(it.tid || '').trim();
+    if (!/^\d+$/.test(tidStr) || seen.has(tidStr)) continue;
+    const title = cleanText(it.subject || '');
+    if (!title) continue;
+    seen.add(tidStr);
+    const entry = { tid: Number(tidStr), title };
+    const author = cleanText(it.username || '');
+    const date = cleanText(it.dateline || '');
+    const size = Number(it.size);
+    if (String(it.rootid || '') === '0') entry.isBold = true;
+    if (author) entry.author = author;
+    if (date) entry.date = date;
+    if (Number.isFinite(size) && size > 0) entry.size = size;
+    out.push(entry);
+  }
+  return out;
+}
+
 function parseSearchResults(page) {
-  const cleaned = stripHtmlNoise(String(page || ''));
+  const rawPage = String(page || '');
+  const cleaned = stripHtmlNoise(rawPage);
   const threadListMatches = [...cleaned.matchAll(/<ul\b[^>]*class\s*=\s*["'][^"']*\bthread-list\b[^"']*["'][^>]*>([\s\S]*?)<\/ul>/gi)];
   const scope = threadListMatches.length ? threadListMatches.map((m) => m[1]).join('\n') : cleaned;
   const links = [];
   const seen = new Set();
   for (const m of scope.matchAll(ANCHOR_RE)) {
-    const text = cleanText(m[4]);
+    const innerHtml = m[4];
+    const text = cleanText(innerHtml);
     const href = unescapeEntities(m[1] || m[2] || m[3] || '');
     const tidM = href.match(/tid=(\d+)/i);
     if (!tidM || !text) {
@@ -594,7 +637,25 @@ function parseSearchResults(page) {
       continue;
     }
     seen.add(tidM[1]);
-    links.push({ tid: Number(tidM[1]), title: text });
+    const entry = { tid: Number(tidM[1]), title: text };
+    if (/<(?:b|strong)\b/i.test(innerHtml)) {
+      entry.isBold = true;
+    }
+    const afterStart = m.index + m[0].length;
+    const liEnd = scope.indexOf('</li>', afterStart);
+    if (liEnd > afterStart && liEnd - afterStart <= 300) {
+      const tail = scope.slice(afterStart, liEnd);
+      const authorM = tail.match(/<font\b[^>]*>([\s\S]*?)<\/font>/i);
+      const dateM = tail.match(/<i\b[^>]*>([\s\S]*?)<\/i>/i);
+      const author = authorM ? cleanText(authorM[1]) : '';
+      const date = dateM ? cleanText(dateM[1]) : '';
+      if (author) entry.author = author;
+      if (date) entry.date = date;
+    }
+    links.push(entry);
+  }
+  if (!links.length && threadListMatches.length) {
+    return parsePageDataArray(rawPage);
   }
   return links;
 }
@@ -612,24 +673,46 @@ function sanitizeName(name) {
   return s || 'untitled';
 }
 
-// 粘贴文本 → 按顺序去重的帖子 URL 列表。支持: 完整链接 / 纯tid / 行尾带标题
+// 粘贴文本 → 按顺序去重的帖子 URL 列表。支持: 完整链接（保留 bbsX 板块）/ 纯tid / 行尾带标题
 function parseEntries(text, logFn = () => {}) {
   const entries = [];
   const seen = new Set();
+  const boardUrlRe = /cool18\.com\/(bbs\d+)\/[^\s"'<>]*?tid=(\d+)/gi;
+  const pushTid = (board, tid) => {
+    const b = normalizeBoard(board);
+    const key = b + ':' + tid;
+    if (seen.has(key)) {
+      logFn('[跳过] 重复 tid=' + tid);
+      return;
+    }
+    seen.add(key);
+    entries.push(boardBase(b) + tid);
+  };
   for (const raw of String(text || '').split(/\r?\n/)) {
     const s = raw.trim().replace(/[０-９]/g, (c) => FW_MAP[c]);
     if (!s || s.startsWith('#')) {
       continue;
     }
+    const boardHits = [...s.matchAll(boardUrlRe)];
+    if (boardHits.length) {
+      const covered = boardHits.map((bh) => [bh.index, bh.index + bh[0].length]);
+      for (const bh of boardHits) {
+        pushTid(bh[1], bh[2]);
+      }
+      // 同一行可能还混有不带域名的裸 tid=...
+      for (const tm of s.matchAll(/tid=(\d+)/gi)) {
+        const pos = tm.index;
+        const inBoardHit = covered.some(([st, ed]) => pos >= st && pos < ed);
+        if (!inBoardHit) {
+          pushTid('bbs4', tm[1]);
+        }
+      }
+      continue;
+    }
     const tidMatches = [...s.matchAll(/tid=(\d+)/gi)];
     if (tidMatches.length) {
       for (const tm of tidMatches) {
-        if (seen.has(tm[1])) {
-          logFn('[跳过] 重复 tid=' + tm[1]);
-          continue;
-        }
-        seen.add(tm[1]);
-        entries.push(BBS4 + tm[1]);
+        pushTid('bbs4', tm[1]);
       }
       continue;
     }
@@ -640,12 +723,7 @@ function parseEntries(text, logFn = () => {}) {
       }
       continue;
     }
-    if (seen.has(m[1])) {
-      logFn('[跳过] 重复 tid=' + m[1]);
-      continue;
-    }
-    seen.add(m[1]);
-    entries.push(BBS4 + m[1]);
+    pushTid('bbs4', m[1]);
   }
   return entries;
 }
@@ -658,6 +736,8 @@ module.exports = {
   PARA,
   BBS4,
   BBS4_CHILD_LIST,
+  boardBase,
+  boardChildListBase,
   foldFW,
   unescapeEntities,
   cleanText,

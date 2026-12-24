@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.20.10
+
+- **cool18 抓取引擎修复与升级（基于线上页面实测）**：
+  - 支持多板块（`bbsX`）链接保留与跟帖树板块跟随：`parseEntries` 保留 `cool18.com/bbsX/` 完整板块路径（默认仍兼容 `bbs4`），`Cool18Core` 拉取子帖与 `achildlist` 沿用源帖所属板块。
+  - 修复 `chapterKey` 与 `partIndex` 边界缺陷：`VOL_TOKEN_RE` 支持卷区间（如 `第3-4卷` 解析为卷 3 章 0，不再误落入章号兜底）；`partIndex` 不再把章区间尾章部序（如 `59-60上`）错套在起始章上，保留 `60下-61` 起始章部序。
+  - 修复 `buildMergedName` 完结误判与作者污染：排除 `［未完结］`/`完结了?` 等未完结或疑问句误判，识别繁体 `（完結）`/`［完本］`，剥离 `**双星前缀**` 与末尾 `［...］`/`『...』` 标签，多作者连写区间（如 `1-64作者：wise55第65-124作者：MUSE`）干净截断到首位作者名，修复书名含「作者」二字时的作者误提取。
+  - 升级跟帖树重筛与缺章统计：从非楼主子帖反查主帖后复用缓存 `achildlist` 按主帖权威信息重筛楼主续更（零重复请求），`findGaps` 计入跟帖树续更链接防止总区间主帖掩盖缺章；`LIKE_REWARD_RE` 扩展过滤玫瑰花/打赏系统跟帖。
+  - 增强 `parseSearchResults` 与搜索展示：提取主帖加粗、作者、日期元数据并支持首页 `_PageData` JSON 兜底（无元数据时保持严格 `{ tid, title }`）；`cool18Search` QuickPick 展示主帖/作者/日期/体积/tid。
+  - `cool18/fetcher.js`：HTTP `429` 重试优先遵循响应头 `Retry-After`（上限 60s）。
+- **Pixiv 抓取引擎修复与升级（基于线上接口实测）**：
+  - 完善 `renderContent` 官方标记还原：补齐 `[b:...]`（粗体）、`[i:...]`（斜体）循环嵌套还原（含 `[chapter:[b:标题]]`），`[pixivimage:id-page]` 保留页码（`（P2）`），`[uploadedimage:...]` 补充 `1200x1200` / `480mw` / `240mw` 多尺寸回退；按官方语义将 `[jump:N]` 还原为本篇页内跳转 `[→第N页]`；未知标记检测覆盖单字母标签并豁免常见 URI 协议（`http`/`https`/`ftp`/`mailto`）。
+  - 增强增量更新与记录一致性：`Api.seriesMeta` 增加 `latestNovelId` 与 `lastPublishedTimestamp` 指纹，`checkUpdates` 可检出同章数“删一发一/替换最新章”更新；`downloadSeries` 清理已移出远端系列的孤儿记录（绝不删本地文件）并在两阶段重排时兼容首行 UTF-8 BOM；`downloadNovel` 强制重抓改名后归档旧单篇及 `.meta.json` 为 `.bak`。
+  - 修复 `parseInput` 跨站误吸：过滤非 `pixiv.net` 域名的完整 `http(s)://` URL（避免误抓 `github.com/users/123` 等），完整保留 `pixiv.net`、相对路径与裸 ID。
+- **核心文本引擎修复**：
+  - `chapters.js`：`looseChapterTail` 支持结尾连续 `！！`/`……`/`？！` 的中等长度无空格标题；`chapterGaps` 对独立编号次卷非第 1 章起始补充可跳转提示。
+  - `transforms.js`：`quoteIssues` 豁免常见英文词首省略撇号（如 `’90s`、`’cause`、`’em`），不放过中文孤立右单引号。
+  - `zh-convert.js`：`GAN_VERB_NEXT` 补充 `的得地机`（修复 `晾乾的衣服`、`烘乾机` 等漏转），扩充书名号前动作动词（如 `怀揣著《秘笈》`）且持续保护作者署名。
+- **朱墨工作台主题显示效果完善**：
+  - 精修「夜墨（深色）」与「宣纸（浅色）」对比度，新增 `--card-hi`、`--zhu-ring`、`--zhu-bright`、`--tool-hover-line` 及三态状态点柔光外环变量，输入控件加入朱砂光标 `caret-color`。
+  - 顶栏激活标签增添朱砂微晕染，`#themeButton.locked` 在手动锁定浅/深色时呈淡朱高亮；文稿栏「已保存」升级为松绿圆点徽章（`.file-status.saved`）；校对卡片加入顶部内高光与 3px 状态竖标；整理区组头增添暖墨圆点标与工具按钮暖朱悬停边；宽面板左栏增加书案分隔线。
+  - 目录当前章改用宣纸朱砂渐染底并强化吸顶卷标题质感；向上滚动避让动态测量吸顶卷标题高度；Cookie 状态条增加左侧语义色标，输入框聚焦升级半透明朱砂光环，未抓完系列新增 `.sbadge`「待续传」微徽标；任务进度条升至 `2.5px` 渐变光尾。
+  - 高对比度深/浅模式补全 `.check.clickable:hover`、`.quick button:hover`、`.secondary:hover`、`.search:focus-within`、`.link-input:focus`、`.status-line`、`.sbadge`、`.file-status.saved` 边框保护并加粗激活标签下划线至 `3px`。
+
 ## 0.20.9
 
 - **cool18 抓取效果修复与升级（基于线上页面实测）**：

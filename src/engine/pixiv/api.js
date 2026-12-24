@@ -61,6 +61,8 @@ class Api {
       userName: String(body.userName || ''),
       publishedContentCount: Number(body.publishedContentCount || body.displaySeriesContentCount || body.total || 0),
       isConcluded: !!body.isConcluded,
+      latestNovelId: body.latestNovelId ? String(body.latestNovelId) : '',
+      lastPublishedTimestamp: Number(body.lastPublishedContentTimestamp || body.updatedTimestamp || 0),
     };
   }
 

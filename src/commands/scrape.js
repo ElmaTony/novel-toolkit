@@ -151,11 +151,19 @@ function registerScrapeCommands({ reg, panel, scrape }) {
       }
       return vscode.window.showInformationMessage('没有搜到含「' + kw.trim() + '」的帖子');
     }
-    const items = results.map((r) => ({
-      label: '【tid ' + r.tid + '】' + r.title.slice(0, 60),
-      description: '第 ' + r.tid + ' 号帖',
-      tid: r.tid,
-    }));
+    const items = results.map((r) => {
+      const descParts = [];
+      if (r.isBold) descParts.push('主帖');
+      if (r.author) descParts.push(r.author);
+      if (r.date) descParts.push(r.date);
+      if (r.size) descParts.push(r.size >= 1024 ? (r.size / 1024).toFixed(1) + 'KB' : r.size + 'B');
+      descParts.push('tid ' + r.tid);
+      return {
+        label: '【tid ' + r.tid + '】' + r.title.slice(0, 60),
+        description: descParts.join(' · '),
+        tid: r.tid,
+      };
+    });
     const picks = await vscode.window.showQuickPick(items, {
       placeHolder: '搜到 ' + items.length + ' 个帖子，可多选后抓取',
       canSelectMany: true,
@@ -189,7 +197,7 @@ function registerScrapeCommands({ reg, panel, scrape }) {
 
   reg('pixivGrabUser', async (opts) => {
     const candidate = await collectScrapeInput(false);
-    const hasUserUrl = /(?:users\/|(?:users|member)\.php\?(?:[^#\s]*&)?id=)\d+/.test(candidate);
+    const hasUserUrl = /(?:users\/|(?:users|member)\.php\?(?:[^#\s]*&)?id=)\d+/i.test(candidate);
     const input = await vscode.window.showInputBox({
       prompt: '输入作者主页链接（pixiv.net/users/数字）或作者 ID（可多行）',
       value: hasUserUrl ? candidate : '',

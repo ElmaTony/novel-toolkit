@@ -709,7 +709,7 @@ console.log('== Pixiv（FakeFetcher 全流程）');
   const r4 = renderContent('[pixivimage:111]图');
   ok(r4.text.includes('［插图］https://www.pixiv.net/artworks/111'), 'pixivimage 占位');
   const r6 = renderContent('见[jump:45678]');
-  eq(r6.text, '见[→novel/45678]', 'jump 还原');
+  eq(r6.text, '见[→第45678页]', 'jump 还原为本篇页内跳转');
   const r7 = renderContent('点[jumpuri:官网:https://example.com/a?b=1]看完');
   eq(r7.text, '点官网（https://example.com/a?b=1）看完', 'jumpuri 还原');
   eq(renderContent('[[rb:漢字>かんじ]]').text, '漢字', 'rb 默认只留本字');

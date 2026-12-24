@@ -119,6 +119,12 @@ function requestBuffer(urlStr, { proxy, timeoutMs, signal, referer }, redirectsL
         res.resume();
         const err = new Error('HTTP ' + res.statusCode);
         if (res.statusCode === 400 || res.statusCode === 404 || res.statusCode === 410) err.noRetry = true;
+        if (res.statusCode === 429 && res.headers && res.headers['retry-after'] !== undefined) {
+          const secs = Number.parseInt(String(res.headers['retry-after']).trim(), 10);
+          if (Number.isFinite(secs) && secs > 0) {
+            err.retryAfterMs = Math.min(60000, Math.max(2000, secs * 1000));
+          }
+        }
         return done(reject, err);
       }
       consumeResponseBuffer(res).then(
@@ -214,8 +220,10 @@ async function fetchPage(url, opts = {}) {
       }
       lastErr = e;
       if (i >= retries - 1) { break; }
-      // 指数退避 + 抖动：1s、2s、4s… 避免固定节奏撞限速
-      const waitMs = Math.min(10000, 1000 * Math.pow(2, i)) + Math.floor(Math.random() * 400);
+      // 优先遵循服务端 429 Retry-After；否则指数退避 + 抖动：1s、2s、4s… 避免固定节奏撞限速
+      const waitMs = Number.isFinite(e.retryAfterMs) && e.retryAfterMs > 0
+        ? e.retryAfterMs
+        : Math.min(10000, 1000 * Math.pow(2, i)) + Math.floor(Math.random() * 400);
       log('抓取失败(第' + (i + 1) + '次) ' + url + ': ' + e.message + '，' + (waitMs / 1000).toFixed(1) + 's 后重试');
       await sleep(waitMs, signal);
     }

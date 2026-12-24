@@ -166,6 +166,55 @@ const page = (title, body, links) => {
     });
     const r2 = await core2.scrape([BBS + 102], { deep: true });
     ok('跟帖树: 从子帖出发反查主帖仍抓齐 3 帖', r2.count === 3);
+
+    // 从非楼主且标题不含书名的子帖出发反查主帖时，应复用缓存跟帖树按主帖信息重筛出全部楼主续更（不重打 achildlist）
+    const tmp3 = makeTemp('c18-child-recheck-');
+    let treeHits = 0;
+    const childData2 = [
+      { tid: '201', uptid: '200', uid: '555', username: '楼主', size: '8000', subject: '第三章 续更' },
+      { tid: '202', uptid: '200', uid: '666', username: '热心读者', size: '2000', subject: '番外补充说明' },
+    ];
+    const pages2 = {
+      200: wrapPage('【主帖书名】（1-2）作者：楼主', '　　主帖一二章正文。', { rootid: 200, uid: '555', author: '楼主' }),
+      201: wrapPage('第三章 续更', '　　第三章正文。', { rootid: 200, uid: '555', author: '楼主' }),
+      202: wrapPage('番外补充说明', '　　热心读者发的无关书名短帖。', { rootid: 200, uid: '666', author: '热心读者' }),
+    };
+    const core3 = new Cool18Core({
+      outputRoot: tmp3,
+      fetchPage: async (url) => {
+        if (url.includes('act=achildlist&tid=200')) { treeHits++; return JSON.stringify(childData2); }
+        const tm = url.match(/tid=(\d+)/);
+        return pages2[tm[1]];
+      },
+      delayMs: 0,
+      log: () => {},
+    });
+    const r3 = await core3.scrape([BBS + 202], { deep: true });
+    ok('跟帖树: 从非楼主子帖反查主帖后复用缓存重筛出楼主续更', r3.count === 3 && treeHits === 1);
+
+    // 跟帖树主帖标示大区间但含多条续更链接时，不掩盖中间缺章
+    const tmp4 = makeTemp('c18-child-gap-');
+    const gapChild = [
+      { tid: '301', uptid: '300', uid: '555', username: '楼主', size: '8000', subject: '【缺章书】第2章' },
+      { tid: '302', uptid: '300', uid: '555', username: '楼主', size: '8000', subject: '【缺章书】第4章' },
+    ];
+    const gapPages = {
+      300: wrapPage('【缺章书】（1-4）作者：楼主', '　　第一章正文。', { rootid: 300, uid: '555', author: '楼主' }),
+      301: wrapPage('【缺章书】第2章', '　　第二章正文。', { rootid: 300, uid: '555', author: '楼主' }),
+      302: wrapPage('【缺章书】第4章', '　　第四章正文。', { rootid: 300, uid: '555', author: '楼主' }),
+    };
+    const core4 = new Cool18Core({
+      outputRoot: tmp4,
+      fetchPage: async (url) => {
+        if (url.includes('act=achildlist&tid=300')) return JSON.stringify(gapChild);
+        const tm = url.match(/tid=(\d+)/);
+        return gapPages[tm[1]];
+      },
+      delayMs: 0,
+      log: () => {},
+    });
+    const r4 = await core4.scrape([BBS + 300], { deep: true });
+    ok('跟帖树: 主帖总区间不掩盖跟帖续更缺章（缺第 3 章）', r4.missing.join('|').includes('3'));
   }
 })().then(() => {
   console.log('\n===== cool18 core：通过 ' + pass + '，失败 ' + fail + ' =====');
