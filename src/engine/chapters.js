@@ -16,7 +16,8 @@ const NUM_CHARS = '〇零一二三四五六七八九十百千万萬两兩廿卅�
 //   - 无空格紧贴标题保留 6 字上限，避免把正文句子当成章节名；
 //   - 6 字以上的无空格标题由 chapterEntries 的上下文候选逻辑兜底。
 const TITLE_TAIL = '(?:[ \\t\\u3000]+[^。；\\n]{0,40}|[^。；\\n\\s]{0,6}(?![^。；\\s\\]】）)]))?';
-const VOL_PREFIX_OPT = '(?:(?:[\\[【（(]\\s*)?(?:第\\s*[' + NUM_CHARS + ']{1,9}\\s*卷(?![章节節话話回集部])|卷[' + NUM_CHARS + ']{1,9})(?:\\s*[\\]】）)]\\s*|\\s*))?';
+const VOL_PART_OPT = '(?:\\s*[\\[【（(][^\\]】）)\\n]{1,6}[\\]】）)])?';
+const VOL_PREFIX_OPT = '(?:(?:[\\[【（(]\\s*)?(?:第\\s*[' + NUM_CHARS + ']{1,9}\\s*卷(?![章节節话話回集部])|卷[' + NUM_CHARS + ']{1,9})(?:\\s*[\\]】）)])?' + VOL_PART_OPT + '\\s*)?';
 const DEFAULT_CHAPTER_PATTERN = '^\\s*' + VOL_PREFIX_OPT + '(?:[\\[【（(]\\s*)?(?:'
   + '第\\s*[' + NUM_CHARS + ']{1,9}\\s*[章节節卷回部集话話](?:\\s*[\\]】）)])?' + TITLE_TAIL
   + '|卷[' + NUM_CHARS + ']{1,9}(?:\\s*[\\]】）)])?' + TITLE_TAIL
@@ -272,10 +273,10 @@ function unifyChapterNumbers(lines, pattern) {
 // ---------- 章节缺失检查 ----------
 
 const FW_DIG_MAP = { '０': '0', '１': '1', '２': '2', '３': '3', '４': '4', '５': '5', '６': '6', '７': '7', '８': '8', '９': '9' };
-const UNNUMBERED_HEAD_RE = /^\s*(?:[\]】）)]\s*)?(?:[\[【（(]\s*)?(?:序章|序言|楔子|引子|尾声|终章|后记|番外|終章|後記|尾聲)/;
-const CHAP_HEAD_NUM_RE = /^\s*(?:[\]】）)]\s*)?(?:[\[【（(]\s*)?第\s*([0-9０-９〇零一二三四五六七八九十百千万萬两兩廿卅卌]+)\s*[章节節回部集话話]/;
+const UNNUMBERED_HEAD_RE = new RegExp('^\\s*(?:[\\]】）)]\\s*)?' + VOL_PART_OPT + '\\s*(?:[\\[【（(]\\s*)?(?:序章|序言|楔子|引子|尾声|终章|后记|番外|終章|後記|尾聲)');
+const CHAP_HEAD_NUM_RE = new RegExp('^\\s*(?:[\\]】）)]\\s*)?' + VOL_PART_OPT + '\\s*(?:[\\[【（(]\\s*)?第\\s*([0-9０-９〇零一二三四五六七八九十百千万萬两兩廿卅卌]+)\\s*[章节節回部集话話]');
 const CHAP_ANY_NUM_RE = /第\s*([0-9０-９〇零一二三四五六七八九十百千万萬两兩廿卅卌]+)\s*[章节節回部集话話]/;
-const EN_HEAD_NUM_RE = /^\s*(?:[\]】）)]\s*)?(?:[\[【（(]\s*)?chapter\s*([0-9０-９]+)/i;
+const EN_HEAD_NUM_RE = new RegExp('^\\s*(?:[\\]】）)]\\s*)?' + VOL_PART_OPT + '\\s*(?:[\\[【（(]\\s*)?chapter\\s*([0-9０-９]+)', 'i');
 const EN_ANY_NUM_RE = /\bchapter\s*([0-9０-９]+)/i;
 
 function parseChapterNumToken(token) {

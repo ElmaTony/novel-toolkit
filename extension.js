@@ -21,6 +21,7 @@ function activate(context) {
   const scrape = new ScrapeManager(context);
   const panel = new PanelManager(context, checker, scrape);
   checker.onStateChange = () => panel.scheduleUpdate();
+  checker.getFallbackEditor = () => panel.editor();
 
   const reg = (name, fn) =>
     context.subscriptions.push(vscode.commands.registerCommand('novelToolkit.' + name, fn));
@@ -60,7 +61,13 @@ function activate(context) {
       if (!e || !e.document) return;
       const scheme = e.document.uri && e.document.uri.scheme;
       if (scheme && scheme !== 'file' && scheme !== 'untitled') return;
-      if (Array.isArray(e.contentChanges) && e.contentChanges.length === 0) return;
+      if (Array.isArray(e.contentChanges) && e.contentChanges.length === 0) {
+        const curEd = panel.editor();
+        if (curEd && curEd.document === e.document && panel.lastRenderedDirty !== e.document.isDirty) {
+          panel.scheduleUpdate();
+        }
+        return;
+      }
       // 小文件 100ms 轻量防抖（避开输入法连续组词过程），大文件 250ms 防抖
       checker.schedule(e.document, isLargeDocument(e.document) ? 250 : 100);
       panel.scheduleUpdate();
@@ -88,7 +95,7 @@ function activate(context) {
       ? [vscode.window.tabGroups.onDidChangeTabs(() => {
           const prev = panel.lastEditor;
           const cur = panel.editor();
-          if (prev && cur !== prev) {
+          if (cur !== prev) {
             checker.refreshStatusBar();
             panel.scheduleUpdate();
           }

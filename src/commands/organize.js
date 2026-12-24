@@ -5,7 +5,7 @@ const vscode = require('vscode');
 const transforms = require('../engine/transforms');
 const chapters = require('../engine/chapters');
 const { MODES, convertLines } = require('../engine/zh-convert');
-const { docLines, docText, eolOf, applyLines, noDoc } = require('../core/editor');
+const { isDocEditor, docLines, docText, eolOf, applyLines, noDoc } = require('../core/editor');
 const { AnalysisWorker, isLargeDocument } = require('../engine/analysis-worker');
 
 const PREVIEW_SCHEME = 'novel-toolkit-preview';
@@ -18,6 +18,7 @@ let _activePreview = null;
 let _t2sChannel = null;
 let _organizeWorker = null;
 let _t2sRunning = false;
+let _t2sGeneration = 0;
 function t2sChannel() {
   if (!_t2sChannel) {
     _t2sChannel = vscode.window.createOutputChannel('小说工具箱 · 繁简转换清单');
@@ -95,7 +96,7 @@ function renderT2sReport(ch, fileName, mode, r, isPreview) {
   }
 }
 
-async function jumpToEllipsisSingle(editor, singles) {
+async function jumpToEllipsisSingle(editor, singles, panel) {
   if (!editor || !editor.document || editor.document.isClosed || !singles || !singles.length) {
     return;
   }
@@ -136,6 +137,12 @@ async function jumpToEllipsisSingle(editor, singles) {
       activeEd.revealRange(new vscode.Range(start, end), vscode.TextEditorRevealType && vscode.TextEditorRevealType.InCenterIfOutsideViewport);
     }
     activeEd.selection = new vscode.Selection(start, end);
+    if (panel && (!isDocEditor || isDocEditor(activeEd))) {
+      panel.lastEditor = activeEd;
+    }
+    if (panel && typeof panel.onCursor === 'function') {
+      panel.onCursor(target.line);
+    }
   }
 }
 
@@ -279,7 +286,7 @@ function registerOrganizeCommands({ reg, panel, checker, cfg }) {
       if (r.singles.length) {
         const pick = await vscode.window.showInformationMessage(msg, '定位孤立点号…');
         if (pick === '定位孤立点号…') {
-          await jumpToEllipsisSingle(editor, r.singles);
+          await jumpToEllipsisSingle(editor, r.singles, panel);
         }
         return;
       }
@@ -288,7 +295,7 @@ function registerOrganizeCommands({ reg, panel, checker, cfg }) {
     if (r.singles.length) {
       const res = await applyLines(editor, r.lines, msg + '；不满意可 Ctrl+Z 撤销', ['定位孤立点号…']);
       if (res && res.picked === '定位孤立点号…') {
-        await jumpToEllipsisSingle(editor, r.singles);
+        await jumpToEllipsisSingle(editor, r.singles, panel);
       }
       return;
     }
@@ -359,6 +366,7 @@ function registerOrganizeCommands({ reg, panel, checker, cfg }) {
     const pattern = cfg().get('chapterPattern');
     let r;
     if (isLargeDocument(doc)) {
+      const startVersion = doc.version;
       const text = typeof docText === 'function' ? docText(doc) : docLines(doc).join('\n');
       const runCheck = () => organizeWorker().run('chapterGaps', { text, pattern });
       try {
@@ -369,6 +377,9 @@ function registerOrganizeCommands({ reg, panel, checker, cfg }) {
         return vscode.window.showErrorMessage('章节缺失检查失败：' + ((err && err.message) || err));
       }
       if (doc.isClosed) return noDoc();
+      if (startVersion !== undefined && doc.version !== startVersion) {
+        return vscode.window.showWarningMessage('检查期间文档内容已变化，请重新运行章节缺失检查');
+      }
     } else {
       r = chapters.chapterGaps(docLines(doc), pattern);
     }
@@ -431,6 +442,7 @@ function registerOrganizeCommands({ reg, panel, checker, cfg }) {
     if (_activePreview) {
       _activePreview.cleanup(true);
     }
+    const myGen = ++_t2sGeneration;
 
     const targetColumn = editor.viewColumn;
     let doc;
@@ -600,7 +612,7 @@ function registerOrganizeCommands({ reg, panel, checker, cfg }) {
         '确认应用转换',
         '放弃'
       );
-      if (session.superseded) {
+      if (session.superseded || myGen !== _t2sGeneration) {
         return;
       }
       session.cleanup(false);
@@ -610,7 +622,11 @@ function registerOrganizeCommands({ reg, panel, checker, cfg }) {
             typeof vscode.window.showTextDocument === 'function' &&
             !vscode.window.visibleTextEditors.some((ve) => ve && ve.document === doc)) {
           try {
-            await vscode.window.showTextDocument(doc, { viewColumn: targetColumn, preview: false, preserveFocus: false });
+            const shown = await vscode.window.showTextDocument(doc, { viewColumn: targetColumn, preview: false, preserveFocus: false });
+            if (shown && panel && (!isDocEditor || isDocEditor(shown))) {
+              panel.lastEditor = shown;
+              if (typeof panel.scheduleUpdate === 'function') panel.scheduleUpdate();
+            }
           } catch (_) { /* ignore */ }
         }
         ch.appendLine('── 已放弃本次转换，原文档未作修改 ──');
@@ -654,7 +670,11 @@ function registerOrganizeCommands({ reg, panel, checker, cfg }) {
           typeof vscode.window.showTextDocument === 'function' &&
           !vscode.window.visibleTextEditors.some((ve) => ve && ve.document === doc)) {
         try {
-          await vscode.window.showTextDocument(doc, { viewColumn: targetColumn, preview: false, preserveFocus: false });
+          const shown = await vscode.window.showTextDocument(doc, { viewColumn: targetColumn, preview: false, preserveFocus: false });
+          if (shown && panel && (!isDocEditor || isDocEditor(shown))) {
+            panel.lastEditor = shown;
+            if (typeof panel.scheduleUpdate === 'function') panel.scheduleUpdate();
+          }
         } catch (_) { /* ignore */ }
       }
     }

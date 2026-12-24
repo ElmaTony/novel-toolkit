@@ -77,7 +77,7 @@ const QUOTE_PAIRS = [
   ['‘', '’'],
 ];
 const EN_APOSTROPHE_RE = /([A-Za-z])’(?=[A-Za-z])/g;
-const POSSESSIVE_END_NEXT_RE = /^[\s,.;:!?，。！？；：、）)\]】”」』]/;
+const POSSESSIVE_END_NEXT_RE = /^[\s,.;:!?，。！？；：、）)\]】”」』…⋯—–~～]/;
 
 function quoteIssues(line) {
   const cleaned = String(line || '').replace(EN_APOSTROPHE_RE, '$1\'');
@@ -255,7 +255,7 @@ function mergeLines(lines, opts) {
         buf = piece;
       } else {
         const cont = piece.trim();
-        if (/[\w]$/.test(buf) && /^[\w]/.test(cont)) {
+        if (/[A-Za-z0-9,.;:!?_]$/.test(buf) && /^[A-Za-z0-9_]/.test(cont)) {
           buf += ' ' + cont;
         } else {
           buf += cont;

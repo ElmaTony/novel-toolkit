@@ -251,6 +251,58 @@ ok('HTML 注入脚本与 panel-script 模块一致', !!m && m[1].trim() === webv
     elements.chapters.children.length = 0;
     click({ action: 'clearSearch' });
     ok('目录: 点击清空筛选恢复全部章节显示', elements.search.value === '' && elements.chapters.children.length === 2);
+
+    // v0.20.8 主题与前端交互回归
+    ok('主题: 高对比度浅色拥有独立 color-scheme:light 声明', /body\.vscode-high-contrast-light:not\(\[data-theme\]\)\{[^}]*color-scheme:light/.test(html));
+    let escapeStopped = false;
+    elements.search.value = '第二章';
+    elements.search.listeners.input();
+    ok('目录: 搜索框非空时显示自定义清除按钮', elements.searchClearBtn.hidden === false);
+    elements.search.listeners.keydown({ key: 'Escape', preventDefault() {}, stopPropagation() { escapeStopped = true; } });
+    ok('目录: Escape 清空搜索阻止冒泡并隐藏清除按钮', escapeStopped === true && elements.search.value === '' && elements.searchClearBtn.hidden === true);
+
+    elements.search.value = '不存在的词';
+    elements.search.listeners.input();
+    listeners.message({ data: { type: 'cursor', line: -1 } });
+    elements.chapters.scrollTop = 120;
+    click({ action: 'locate' });
+    ok('目录: 光标在第一章前点定位不误清搜索框并滚回顶部', elements.search.value === '不存在的词' && elements.chapters.scrollTop === 0);
+    elements.search.value = '';
+    elements.search.listeners.input();
+
+    const volRow2 = elements.chapters.children[0];
+    volRow2.style.position = 'sticky';
+    Object.defineProperty(volRow2, 'offsetTop', { configurable: true, get: () => 80 });
+    volRow2.offsetHeight = 30;
+    listeners.message({ data: { type: 'cursor', line: 1 } });
+    elements.chapters.scrollTop = 100;
+    listeners.message({ data: { type: 'cursor', line: 0 } });
+    ok('目录: 吸顶卷标题向上滚动使用 pad=4 贴顶避免双头叠留', elements.chapters.scrollTop === 76);
+
+    listeners.message({ data: { type: 'update', hasDocument: true, canCheck: true, silenced: true, wsCount: -1 } });
+    ok('检查: 静音态卡片携带 paused 与 clickable 类名', elements.rowWs.className.includes('paused') && elements.rowWs.className.includes('clickable'));
+    listeners.message({ data: { type: 'update', silenced: false, pending: true, failed: false, wsCount: -1 } });
+    ok('检查: 扫描中卡片携带 pending 类名', elements.rowWs.className.includes('pending'));
+    listeners.message({ data: { type: 'update', pending: false, canCheck: false } });
+    ok('检查: 排除语言卡片携带 inactive 类名且不可点击', elements.rowWs.className.includes('inactive') && !elements.rowWs.className.includes('clickable'));
+    listeners.message({ data: { type: 'update', canCheck: true, hasDocument: true, wsCount: 2, midCount: 0, shortCount: 0, quoteCount: 0, shortEnabled: false } });
+    ok('检查: 分项关闭卡片携带 inactive 类名', elements.rowShort.className.includes('inactive'));
+    elements.rowWs.dataset.jumpNext = 'nextProblem';
+    const postsBeforeCardClick = api.posts.length;
+    document.body.listeners.click({ target: { closest(sel) { return sel === 'button' ? null : sel === '.check' ? elements.rowWs : null; } } });
+    ok('检查: 点击问题卡片本体触发对应下一处跳转命令', api.posts.slice(postsBeforeCardClick).some((p) => p.command === 'run' && p.name === 'nextProblem'));
+
+    elements.cool18Input.value = '123456';
+    click({ cool18Deep: 'true' });
+    listeners.message({ data: { type: 'task', running: true, text: '1/3 抓取中' } });
+    click({ host: 'pixivCancel' });
+    ok('任务: 点击取消按钮立即暂禁防止连点', elements.cancelBtn.disabled === true);
+    listeners.message({ data: { type: 'task', running: false, text: 'cool18 抓取已取消' } });
+    ok('任务: 取消提示状态点标为 warn 琥珀色', elements.taskDot.className === 'dot warn');
+    listeners.message({ data: { type: 'task', running: false, text: 'cool18 抓取完成：3 帖；缺章提示：第 1 卷缺 2 章' } });
+    ok('任务: 缺章提示状态点标为 warn 琥珀色', elements.taskDot.className === 'dot warn');
+    listeners.message({ data: { type: 'task', running: false, text: 'cool18 抓取完成：3 帖' } });
+    ok('任务: 正常完成状态点为默认松绿色', elements.taskDot.className === 'dot');
   } catch (e) {
     ok('冒烟: 脚本执行异常 ' + (e && e.message), false);
   }

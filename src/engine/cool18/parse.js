@@ -454,7 +454,7 @@ function chapterKey(text, tid) {
 function parseSearchResults(page) {
   const links = [];
   const seen = new Set();
-  for (const m of String(page || '').matchAll(ANCHOR_RE)) {
+  for (const m of stripHtmlNoise(String(page || '')).matchAll(ANCHOR_RE)) {
     const text = cleanText(m[4]);
     const href = unescapeEntities(m[1] || m[2] || m[3] || '');
     const tidM = href.match(/tid=(\d+)/i);

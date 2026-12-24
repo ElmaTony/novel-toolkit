@@ -22,6 +22,7 @@ class PanelManager {
     this.updateTimer = null;
     this.cursorTimer = null;
     this.cursorLine = -1;
+    this.lastRenderedDirty = null;
     this.scrapeStateSeq = 0;
     this.disposed = false;
     this.chapterCache = new WeakMap();
@@ -157,7 +158,11 @@ class PanelManager {
     const syncedByOnTask = this.scrape && typeof this.scrape.onTask === 'function';
     return {
       report: (t) => { if (!syncedByOnTask) this.postTask(true, t); },
-      finish: (res, m) => { if (!syncedByOnTask || !res) this.postNotice(m || ''); },
+      finish: (res, m) => {
+        if (!syncedByOnTask || (!res && this.scrape.taskText !== (m || ''))) {
+          this.postNotice(m || '');
+        }
+      },
     };
   }
 
@@ -170,9 +175,9 @@ class PanelManager {
     }
     if (msg.command === 'run' && RUNNABLE.includes(msg.name)) {
       if (msg.name === 'pixivGrabUser') {
-        vscode.commands.executeCommand('novelToolkit.pixivGrabUser', { force: !!msg.force });
+        await vscode.commands.executeCommand('novelToolkit.pixivGrabUser', { force: !!msg.force });
       } else {
-        vscode.commands.executeCommand('novelToolkit.' + msg.name);
+        await vscode.commands.executeCommand('novelToolkit.' + msg.name);
       }
       return;
     }
@@ -301,6 +306,8 @@ class PanelManager {
     if (msg.command === 'pixivCancel') {
       if (!this.scrape.cancel()) {
         this.postNotice('当前没有正在运行的抓取');
+      } else {
+        this.postTask(true, '正在取消，等待当前步骤结束…');
       }
       return;
     }
@@ -325,11 +332,36 @@ class PanelManager {
     }
     let viewColumn = opts && opts.viewColumn !== undefined ? opts.viewColumn : undefined;
     if (viewColumn === undefined) {
-      if (ed && ed.document === doc) {
-        viewColumn = ed.viewColumn;
-      } else if (Array.isArray(vscode.window.visibleTextEditors)) {
+      if (Array.isArray(vscode.window.visibleTextEditors)) {
         const match = vscode.window.visibleTextEditors.find((ve) => ve && ve.document === doc);
-        if (match) viewColumn = match.viewColumn;
+        if (match && match.viewColumn !== undefined) viewColumn = match.viewColumn;
+      }
+      if (viewColumn === undefined && doc.uri && vscode.window.tabGroups && Array.isArray(vscode.window.tabGroups.all)) {
+        const keyOf = (u) => {
+          if (!u) return '';
+          if (typeof u.toString === 'function') {
+            const s = u.toString();
+            if (s && s !== '[object Object]') return s;
+          }
+          return typeof u.fsPath === 'string' ? u.fsPath : '';
+        };
+        const target = keyOf(doc.uri);
+        if (target) {
+          for (const group of vscode.window.tabGroups.all) {
+            for (const tab of (group && group.tabs) || []) {
+              const inp = tab && tab.input;
+              if (!inp) continue;
+              if (keyOf(inp.uri) === target || keyOf(inp.original) === target || keyOf(inp.modified) === target) {
+                viewColumn = group.viewColumn;
+                break;
+              }
+            }
+            if (viewColumn !== undefined) break;
+          }
+        }
+      }
+      if (viewColumn === undefined && ed && ed.document === doc) {
+        viewColumn = ed.viewColumn;
       }
     }
     const preserveFocus = opts && opts.preserveFocus !== undefined ? !!opts.preserveFocus : true;
@@ -347,6 +379,10 @@ class PanelManager {
       const pos = new vscode.Position(line, col);
       shown.revealRange(new vscode.Range(pos, pos), vscode.TextEditorRevealType.InCenterIfOutsideViewport);
       shown.selection = new vscode.Selection(pos, pos);
+      if (this.cursorTimer) {
+        clearTimeout(this.cursorTimer);
+        this.cursorTimer = null;
+      }
       this.cursorLine = line;
       this.postCursor();
     }, () => {});
@@ -399,6 +435,8 @@ class PanelManager {
     }
     const ed = this.editor();
     if (!ed) {
+      this.lastRenderedDirty = false;
+      this.cursorLine = -1;
       const { shortEnabled, quoteEnabled, autoEnabled } = this._readCheckPrefs();
       this.post({
         type: 'update', fileName: '（没有打开的文件）', chapters: [],
@@ -462,6 +500,7 @@ class PanelManager {
         quoteCount = c.quote;
       }
     }
+    this.lastRenderedDirty = !!doc.isDirty;
     this.post({
       type: 'update',
       fileName: fileName,

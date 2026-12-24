@@ -26,6 +26,7 @@ class Checker {
     this.disposed = false;
     context.subscriptions.push({ dispose: () => { this.disposed = true; this.reset(); this.analysis.dispose(); } });
     this.onStateChange = null; // 由装配层设置，扫描/静音后回调
+    this.getFallbackEditor = null; // 焦点在面板时由装配层提供最近文稿编辑器
     context.subscriptions.push(this.diags, this.statusBar);
   }
 
@@ -434,7 +435,8 @@ class Checker {
   }
 
   refreshStatusBar() {
-    const editor = vscode.window.activeTextEditor;
+    const active = vscode.window.activeTextEditor;
+    const editor = active || (typeof this.getFallbackEditor === 'function' ? this.getFallbackEditor() : null);
     if (!editor || !editor.document || editor.document.isClosed) {
       this.statusBar.hide();
       return;

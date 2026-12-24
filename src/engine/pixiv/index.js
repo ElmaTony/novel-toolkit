@@ -557,9 +557,19 @@ class PixivCore {
         }
         if (!localMissing) {
           for (const f of entry.files || []) {
-            if (!f || !f.file) continue;
+            if (!f) continue;
             try {
-              if (!fs.existsSync(this.writer.safePath(f.file))) { localMissing = true; break; }
+              let targetPath;
+              if (f.file) {
+                targetPath = this.writer.safePath(f.file);
+              } else {
+                const ord = Math.max(1, Math.min(999999, Math.floor(Number(f.order)) || 1));
+                const chTitle = f.title || ('第' + ord + '话');
+                targetPath = entry.dir
+                  ? this.writer.safePath(path.join(entry.dir, String(ord).padStart(3, '0') + ' ' + sanitizeName(chTitle) + '.txt'))
+                  : this.writer.legacyChapterPath(entry.author, entry.userId, entry.title, ord, chTitle);
+              }
+              if (!fs.existsSync(targetPath)) { localMissing = true; break; }
             } catch (_) { localMissing = true; break; }
           }
         }

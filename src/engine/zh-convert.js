@@ -354,7 +354,7 @@ function decideAmbiguous(ch, i, s1, raw, tone, tokenAt) {
         if (s1[i + 1] === '长' && ZHE_ZHI_NEXT.has(s1[i + 2])) return '着';
         return '著';
       }
-      if ((next === '《' || next === '〈') && (!prev || !'看读翻写抄念捧拿抱指盯见听'.includes(prev))) return '著';
+      if ((next === '《' || next === '〈') && (!prev || !'看读翻写抄念捧拿抱指盯见听放摆藏带夹留托提举背握掀借买'.includes(prev))) return '著';
       if (ZHU_AFTER_NEXT.has(next) && !ACTION_VERBS_BEFORE_ZHU.has(prev)) {
         const isActionZuo =
           next === '作' &&

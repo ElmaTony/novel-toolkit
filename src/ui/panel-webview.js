@@ -18,6 +18,7 @@ let renderedChaptersSig = '';
 let renderedHasDoc = null;
 let activeRowEl = null;
 let taskConfirmed = false;
+let canceling = false;
 const previewTimers = {};
 let hintTimer = null;
 
@@ -98,13 +99,15 @@ function renderIssues() {
       summary = '未检查';
       text = '—';
     } else if (data.canCheck === false) {
+      state = 'inactive';
       summary = '已排除检查';
       text = '—';
     } else if (!enabled) {
+      state = 'inactive';
       summary = '已在设置中关闭';
       text = '关';
     } else if (data.silenced) {
-      state = available ? 'paused' : '';
+      state = 'paused';
       summary = '已暂停';
       text = '—';
     } else if (data.failed) {
@@ -112,6 +115,7 @@ function renderIssues() {
       summary = '上次检查失败（点检查全文重试）';
       text = '!';
     } else if (data.pending) {
+      state = 'pending';
       summary = '后台扫描中…';
       text = '…';
     } else if (!available) {
@@ -122,7 +126,9 @@ function renderIssues() {
       summary = count > 0 ? count + ' 处' : '已通过';
       text = String(count);
     }
-    row.className = 'check card' + (state ? ' ' + state : '');
+    const canClickJump = data.hasDocument && data.canCheck !== false && enabled && (data.silenced || data.failed || !available || count > 0);
+    row.className = 'check card' + (state ? ' ' + state : '') + (canClickJump ? ' clickable' : '');
+    if (row.dataset) row.dataset.jumpEnabled = canClickJump ? '1' : '';
     row.title = names[key] + '：' + summary;
     $('count' + key).textContent = text;
   });
@@ -259,8 +265,8 @@ function renderList() {
 function scrollRowIntoList(row, center) {
   const box = $('chapters');
   if (!row || !box || typeof row.offsetTop !== 'number') return;
-  const pad = 36; // 给吸顶的卷标题留出位置
   const isVol = String(row.className || '').split(/\s+/).includes('vol');
+  const pad = isVol ? 4 : 36; // 给吸顶的卷标题留出位置；卷标题自身贴顶避免双头叠留
   let top = row.offsetTop;
   if (isVol && row.style) {
     const prevPos = row.style.position;
@@ -365,11 +371,12 @@ function renderScrape(state) {
 
 function renderTask() {
   const failed = !scrape.busy && /失败|错误|失效|出错|未识别|没有识别到|拒绝|先打开|已有抓取任务|没有正在运行|还没有已抓系列|需要更新\s*Cookie|无法创建/.test(scrape.taskText);
-  $('taskDot').className = 'dot' + (scrape.busy ? ' busy' : failed ? ' error' : '');
+  const warn = !scrape.busy && !failed && /已取消|已中断|缺章提示/.test(scrape.taskText);
+  $('taskDot').className = 'dot' + (scrape.busy ? ' busy' : failed ? ' error' : warn ? ' warn' : '');
   $('taskText').title = scrape.taskText || '';
   $('taskText').textContent = scrape.taskText || (scrape.busy ? '任务进行中…' : '就绪');
   $('cancelBtn').hidden = !scrape.busy;
-  $('cancelBtn').disabled = !taskConfirmed;
+  $('cancelBtn').disabled = !taskConfirmed || canceling;
   const progress = $('taskProgress');
   const match = scrape.taskText.match(/^(?:\[)?(\d+)\/(\d+)(?:\])?/);
   const determinate = !!match && Number(match[2]) > 0;
@@ -390,6 +397,7 @@ function renderTask() {
 
 function start(message) {
   if (scrape.busy) return;
+  canceling = false;
   scrape = { busy: true, taskText: '正在准备抓取…' };
   renderTask();
   post(message);
@@ -407,18 +415,26 @@ function bindPreview(id, kind) {
 }
 bindPreview('pixivInput', 'pixiv');
 bindPreview('cool18Input', 'cool18');
-function clearSearchFilter() {
+function syncSearchClear() {
+  const btn = $('searchClearBtn');
+  if (btn) btn.hidden = !$('search').value;
+}
+function clearSearchFilter(refocus) {
   $('search').value = '';
   preferences.search = '';
+  syncSearchClear();
   savePreferences();
   renderList();
   highlightCurrent(true);
+  if (refocus && typeof $('search').focus === 'function') $('search').focus();
 }
 
 $('search').value = preferences.search;
+syncSearchClear();
 $('search').addEventListener('input', () => {
   const hadQuery = !!preferences.search.trim();
   preferences.search = $('search').value;
+  syncSearchClear();
   savePreferences();
   renderList();
   if (hadQuery && !preferences.search.trim()) {
@@ -431,7 +447,8 @@ $('search').addEventListener('keydown', (event) => {
     if (row) { event.preventDefault(); post({ command: 'chapter', line: Number(row.dataset.line) }); }
   } else if (event.key === 'Escape' && $('search').value) {
     event.preventDefault();
-    clearSearchFilter();
+    if (typeof event.stopPropagation === 'function') event.stopPropagation();
+    clearSearchFilter(true);
   }
 });
 $('toolsPanel').open = preferences.toolsOpen;
@@ -439,11 +456,25 @@ $('toolsPanel').addEventListener('toggle', () => { preferences.toolsOpen = $('to
 
 document.body.addEventListener('click', (event) => {
   const el = event.target.closest('button');
-  if (!el || el.disabled) return;
+  if (!el) {
+    const card = event.target && typeof event.target.closest === 'function' ? event.target.closest('.check') : null;
+    if (card && card.dataset && card.dataset.jumpEnabled === '1' && card.dataset.jumpNext) {
+      run(card.dataset.jumpNext);
+    }
+    return;
+  }
+  if (el.disabled) return;
   if (el.dataset.tab) { showTab(el.dataset.tab); return; }
   if (el.dataset.source) { showSource(el.dataset.source); return; }
   if (el.dataset.line !== undefined) { post({ command: 'chapter', line: Number(el.dataset.line) }); return; }
   if (el.dataset.run) { run(el.dataset.run); return; }
+  if (el.id === 'cancelBtn' || el.dataset.host === 'pixivCancel') {
+    canceling = true;
+    el.disabled = true;
+    if ($('cancelBtn')) $('cancelBtn').disabled = true;
+    post({ command: 'pixivCancel' });
+    return;
+  }
   if (el.dataset.host === 'pixivGrabFile') { pixivGrabFile(); return; }
   if (el.dataset.host === 'cool18GrabFile') { start({ command: 'cool18GrabFile' }); return; }
   if (el.dataset.host) { post({ command: el.dataset.host }); return; }
@@ -456,12 +487,18 @@ document.body.addEventListener('click', (event) => {
     applyTheme(true);
     savePreferences();
   } else if (el.dataset.action === 'clearSearch') {
-    clearSearchFilter();
+    clearSearchFilter(true);
   } else if (el.dataset.action === 'locate') {
+    const idx = currentChapterIndex();
+    if (idx < 0) {
+      if (data.chapters.length) $('chapters').scrollTop = 0;
+      return;
+    }
     let row = document.querySelector('.ch.current');
     if (!row && $('search').value.trim()) {
       $('search').value = '';
       preferences.search = '';
+      syncSearchClear();
       savePreferences();
       renderList();
       highlightCurrent(false);
@@ -497,6 +534,7 @@ window.addEventListener('message', (event) => {
   if (!message) return;
   if (message.type === 'update') {
     data = Object.assign({}, data, message);
+    if (!data.hasDocument) cursorLine = -1;
     render();
   } else if (message.type === 'cursor') {
     cursorLine = message.line;
@@ -509,6 +547,7 @@ window.addEventListener('message', (event) => {
     }
     scrape = { busy: !!message.state.busy, taskText: message.state.taskText || '' };
     taskConfirmed = scrape.busy;
+    if (!scrape.busy) canceling = false;
     renderScrape(message.state);
     renderTask();
   } else if (message.type === 'scrapePreview') {
@@ -521,9 +560,12 @@ window.addEventListener('message', (event) => {
     } else if (taskConfirmed) {
       $('forceGrab').checked = false;
       taskConfirmed = false;
+      canceling = false;
       renderTask();
       post({ command: 'refresh' });
       return;
+    } else {
+      canceling = false;
     }
     renderTask();
   }

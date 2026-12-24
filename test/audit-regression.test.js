@@ -2670,6 +2670,242 @@ async function main() {
     eq([b13Res.errors.length, b13Prog.length, b13Prog[1]], [1, 2, { err: false, done: 2, total: 2 }], 'BatchProcessor 拦截符号链接且在出错后仍推进完成总数进度');
   }
 
+  // 14) v0.20.8 全页面交互链路与引擎边界缺陷修复回归
+  {
+    const { parseSearchResults } = require('../src/engine/cool18/parse');
+    const { PixivCore } = require('../src/engine/pixiv/index');
+
+    // 14.1 Checker.getFallbackEditor：焦点在面板时保持状态栏，焦点在 output 时仍隐藏
+    const fbBar = { text: '', tooltip: '', shown: false, show() { this.shown = true; }, hide() { this.shown = false; } };
+    const fbDoc = {
+      uri: { scheme: 'file', toString: () => 'file:///fb.txt' },
+      version: 1, lineCount: 1, languageId: 'plaintext', isClosed: false,
+      lineAt: () => ({ text: '  缩进' }),
+    };
+    const fbVs = {
+      Diagnostic: class { constructor(r, m, s) { this.range = r; this.message = m; this.severity = s; } },
+      DiagnosticSeverity: { Warning: 1 },
+      Range: class { constructor(a, b, c, d) { this.start = { line: a, character: b }; this.end = { line: c, character: d }; } },
+      StatusBarAlignment: { Right: 1 },
+      window: { activeTextEditor: undefined, createStatusBarItem: () => fbBar, setStatusBarMessage() {} },
+      languages: {
+        createDiagnosticCollection: () => ({
+          get: () => [], set() {}, delete() {}, clear() {}, dispose() {},
+        }),
+      },
+      workspace: { getConfiguration: () => ({ get: (_k, d) => d }) },
+    };
+    const { Checker: Ck14 } = load('src/service/checker.js', { vscode: fbVs });
+    const ck14 = new Ck14({ subscriptions: [] });
+    ck14.getFallbackEditor = () => ({ document: fbDoc });
+    ck14.refreshStatusBar();
+    eq(fbBar.shown, true, '焦点在面板（activeTextEditor 为空）时通过 getFallbackEditor 保持状态栏显示');
+    fbVs.window.activeTextEditor = { document: { uri: { scheme: 'output' }, isClosed: false } };
+    ck14.refreshStatusBar();
+    eq(fbBar.shown, false, 'activeTextEditor 为 output 面板时状态栏保持隐藏');
+    ck14.reset();
+
+    // 14.2 editor.js ensureVisibleEditor 复用同文档可见编辑器；被遮挡时采用 tabGroups 栏位
+    const evDoc = { uri: { scheme: 'file', toString: () => 'file:///ev.txt' }, isClosed: false };
+    const evOld = { document: evDoc, viewColumn: 1 };
+    const evNew = { document: evDoc, viewColumn: 2 };
+    let evShowCalls = 0;
+    let evUsedCol = -1;
+    const evVs = {
+      window: {
+        visibleTextEditors: [evNew],
+        tabGroups: { all: [{ viewColumn: 3, tabs: [{ input: { uri: evDoc.uri } }] }] },
+        showTextDocument: async (_d, opts) => { evShowCalls++; evUsedCol = opts.viewColumn; return evNew; },
+      },
+    };
+    const evMod = load('src/core/editor.js', { vscode: evVs });
+    const evPanel = { lastEditor: evOld };
+    const evGot = await evMod.ensureVisibleEditor(evOld, evPanel, true);
+    eq([evGot === evNew, evPanel.lastEditor === evNew, evShowCalls], [true, true, 0], 'ensureVisibleEditor 复用同文档可见编辑器不重复打开');
+    evVs.window.visibleTextEditors = [];
+    await evMod.ensureVisibleEditor(evOld, evPanel, true);
+    eq(evUsedCol, 3, 'ensureVisibleEditor 文档被遮挡时采用 tabGroups 中实际 viewColumn');
+
+    // 14.3 navigation.js 无打开文档提示；陈旧编辑器存在同文档可见编辑器时采用最新选区
+    const nav14Msgs = [];
+    const nav14Doc = {
+      uri: { scheme: 'file', toString: () => 'file:///n14.txt' },
+      isClosed: false, languageId: 'plaintext', lineCount: 3,
+      lineAt: (i) => ({ text: i === 0 ? '第一章' : '  行' + i, firstNonWhitespaceCharacterIndex: 0 }),
+    };
+    const staleSelEd = { document: nav14Doc, selection: { active: { line: 0, character: 0 }, start: { line: 0, character: 0 }, end: { line: 0, character: 0 } }, revealRange() {} };
+    const liveSelEd = { document: nav14Doc, selection: { active: { line: 1, character: 2 }, start: { line: 1, character: 0 }, end: { line: 1, character: 2 } }, revealRange() {} };
+    let nav14Ed = null;
+    const nav14Vs = {
+      Position: class { constructor(l, c) { this.line = l; this.character = c; } },
+      Range: class { constructor(a, b) { this.start = a; this.end = b; } },
+      Selection: class { constructor(a, b) { this.anchor = a; this.active = b; this.start = a; this.end = b; } },
+      TextEditorRevealType: { InCenterIfOutsideViewport: 2 },
+      workspace: { getConfiguration: () => ({ get: (_k, d) => d }) },
+      window: {
+        visibleTextEditors: [liveSelEd],
+        setStatusBarMessage(m) { nav14Msgs.push(m); },
+        showInformationMessage() {},
+      },
+    };
+    const nav14EditorMod = load('src/core/editor.js', { vscode: nav14Vs });
+    const nav14Cmds = {};
+    const nav14Panel = {
+      lastEditor: staleSelEd,
+      editor: () => nav14Ed,
+      chapterEntries: async () => [{ line: 0, title: '第一章', kind: 'chapter' }, { line: 2, title: '第二章', kind: 'chapter' }],
+    };
+    load('src/commands/navigation.js', {
+      vscode: nav14Vs,
+      '../core/editor': nav14EditorMod,
+    }).registerNavigationCommands({
+      reg: (n, f) => { nav14Cmds[n] = f; },
+      panel: nav14Panel,
+      checker: {
+        canCheck: () => true,
+        manualScan: async () => ({ ws: [1, 2], mid: [], midCount: 0, short: [], quote: [], ranges: { blank: [{ line: 1, startCol: 0, endCol: 2 }, { line: 2, startCol: 0, endCol: 2 }], short: [], quote: [] } }),
+      },
+    });
+    await nav14Cmds.nextProblem();
+    await nav14Cmds.nextChapter();
+    eq(nav14Msgs.filter((m) => m === '当前没有打开的文件').length, 2, '无打开文档执行跳转命令时给出状态栏提示');
+    nav14Ed = staleSelEd;
+    await nav14Cmds.nextProblem();
+    eq([nav14Panel.lastEditor === liveSelEd, liveSelEd.selection.active.line], [true, 2], '陈旧编辑器跳转前自动切换同文档可见编辑器读取最新选区');
+
+    // 14.4 organize.js：t2sFile 代数防旧预览误覆盖、大文件 checkChapters 版本变动拦截、jumpToEllipsisSingle 同步 onCursor
+    let infoPromptCount = 0;
+    let resolveFirstPreview;
+    let org14Writes = 0;
+    const org14Warns = [];
+    const org14Cursors = [];
+    let org14Mode = 't2s';
+    const org14Doc = {
+      fileName: 't14.txt',
+      uri: { scheme: 'file', toString: () => 'file:///t14.txt' },
+      eol: 1, version: 1, isClosed: false, lineCount: 1,
+      lineAt: () => ({ text: org14Mode === 'ellipsis' ? '结尾•' : '繁體' }),
+    };
+    const org14Cmds = {};
+    let tabListenerCb = null;
+    load('src/commands/organize.js', {
+      vscode: {
+        EndOfLine: { CRLF: 2, LF: 1 },
+        Position: class { constructor(l, c) { this.line = l; this.character = c; } },
+        Range: class { constructor(a, b) { this.start = a; this.end = b; } },
+        Selection: class { constructor(a, b) { this.anchor = a; this.active = b; } },
+        TextEditorRevealType: { InCenterIfOutsideViewport: 2 },
+        Uri: { parse: (s) => ({ toString: () => s }) },
+        ProgressLocation: { Notification: 1 },
+        workspace: { registerTextDocumentContentProvider: () => ({ dispose() {} }) },
+        commands: { executeCommand: async () => {} },
+        window: {
+          visibleTextEditors: [{ document: org14Doc, viewColumn: 1 }],
+          showTextDocument: async () => ({ document: org14Doc, viewColumn: 1, revealRange() {}, selection: null }),
+          showInformationMessage: (...args) => {
+            if (org14Mode === 'ellipsis') return Promise.resolve('定位孤立点号…');
+            infoPromptCount++;
+            if (infoPromptCount === 1) return new Promise((r) => { resolveFirstPreview = r; });
+            return Promise.resolve('放弃');
+          },
+          showWarningMessage: (m) => org14Warns.push(m),
+          showErrorMessage() {},
+          createOutputChannel: () => ({ clear() {}, appendLine() {}, show() {}, dispose() {} }),
+          withProgress: async (_o, fn) => fn(),
+          tabGroups: {
+            all: [],
+            onDidChangeTabs: (cb) => { tabListenerCb = cb; return { dispose() {} }; },
+            close: async () => {},
+          },
+        },
+      },
+      '../core/editor': {
+        isDocEditor: () => true,
+        docLines: () => [org14Mode === 'ellipsis' ? '结尾•' : '繁體'],
+        docText: () => '繁體',
+        eolOf: () => '\n',
+        applyLines: async () => { org14Writes++; return true; },
+        noDoc() {},
+      },
+      '../engine/analysis-worker': {
+        isLargeDocument: () => org14Mode === 'big-chapters',
+        AnalysisWorker: class {
+          async run() { org14Doc.version = 2; return { totalChapters: 1, totalMissing: 0, totalUnparsed: 0, totalDuplicates: 0, totalOutOfOrder: 0, groups: [], issues: [], warnings: [], warningIssues: [] }; }
+          dispose() {}
+        },
+      },
+    }).registerOrganizeCommands({
+      reg: (n, f) => { org14Cmds[n] = f; },
+      panel: { editor: () => ({ document: org14Doc, viewColumn: 1 }), onCursor: (ln) => org14Cursors.push(ln) },
+      checker: { canCheck: () => true, silence() {} },
+      cfg: () => ({ get: (_k, d) => d }),
+    });
+    const pFirst = org14Cmds.t2sFile({ mode: 'smart', preview: true });
+    await new Promise((r) => setImmediate(r));
+    if (tabListenerCb) tabListenerCb(); // 模拟用户直接关闭第一个预览标签
+    await org14Cmds.t2sFile({ mode: 'smart', preview: true }); // 启动第二次转换并放弃
+    resolveFirstPreview('确认应用转换'); // 迟到点击第一次残留通知
+    await pFirst;
+    eq(org14Writes, 0, 't2sFile 关闭旧预览后再起新转换时迟到确认被代数拦截不写回');
+    org14Mode = 'big-chapters';
+    org14Doc.version = 1;
+    await org14Cmds.checkChapters();
+    eq(org14Warns.some((m) => m.includes('文档内容已变化')), true, '大文件 checkChapters 期间文档版本变更时警告拦截');
+    org14Mode = 'ellipsis';
+    await org14Cmds.normalizeEllipsis();
+    eq(org14Cursors, [0], 'jumpToEllipsisSingle 定位孤立点号后同步 panel.onCursor');
+
+    // 14.5 chapters.js 带卷分部括号同行卷+章长标题与番外副标题数字过滤
+    eq(chapters.buildChapterRegex('').test('第一卷（上） 第一章 少年初入江湖遇见神秘老者传授绝世神功'), true, 'DEFAULT_CHAPTER_PATTERN 原生匹配带卷分部括号长标题');
+    eq(chapters.chapterNumber('第一卷（上） 番外 他在第三节车厢醒来'), null, 'chapterNumber 过滤带卷分部括号的番外副标题数字');
+
+    // 14.6 transforms.js 所有格后接省略号放行、mergeLines 英文标点后换行补空格
+    eq(transforms.quoteIssues('“那是James’……”'), [], 'quoteIssues 豁免 s’ 所有格后紧跟中文省略号');
+    eq(transforms.mergeLines(['Hello,', 'world']).lines, ['Hello, world'], 'mergeLines 英文逗号后硬换行补空格');
+
+    // 14.7 zh-convert.js 书名号前放置动词不误当署名
+    eq(t2s('桌上放著《紅樓夢》，懷裡藏著《秘笈》，曹雪芹著《紅樓夢》'), '桌上放着《红楼梦》，怀里藏着《秘笈》，曹雪芹著《红楼梦》', '书名号前动词放著/藏著转着，署名曹雪芹著保留著');
+
+    // 14.8 cool18 parseSearchResults 剥离 script 与注释中的假 tid=
+    const fakeSearchHtml = '<!-- <a href="index.php?tid=111">假注释</a> --><script>var s="<a href=\\"index.php?tid=222\\">假脚本</a>";</script><a href="index.php?tid=333">真结果</a>';
+    eq(parseSearchResults(fakeSearchHtml), [{ tid: 333, title: '真结果' }], 'parseSearchResults 忽略 script 与 HTML 注释中的假 tid=');
+
+    // 14.9 Pixiv checkUpdates 检测旧版无 f.file 记录对应的本地文件缺失并自愈补齐
+    const legHealRoot = folder('px14-legacy-heal');
+    const legHealCore = new PixivCore({ outputRoot: legHealRoot, saveUrlNote: false });
+    legHealCore.writer.manifest.series = {
+      '55': { title: '旧系列', author: '旧作者', userId: '5', count: 1, files: [{ id: '501', order: 1, title: '第一章' }] },
+    };
+    legHealCore.api = {
+      async seriesMeta() { return { id: '55', title: '旧系列', userId: '5', userName: '旧作者', publishedContentCount: 1 }; },
+      async seriesAll() { return { meta: { id: '55', title: '旧系列', userId: '5', userName: '旧作者', publishedContentCount: 1 }, chapters: [{ id: '501', order: 1 }] }; },
+      async novel() { return { id: '501', title: '第一章', userId: '5', userName: '旧作者', content: '补回的正文内容', tags: [], createDate: '', uploadDate: '', wordCount: 7, xRestrict: 0, seriesNav: null }; },
+    };
+    const legHealRes = await legHealCore.checkUpdates();
+    eq(legHealRes.updates.length, 1, 'checkUpdates 检出旧版无 f.file 记录缺失并触发自愈');
+    eq(fs.existsSync(legHealCore.writer.safePath(legHealCore.writer.manifest.series['55'].files[0].file)), true, 'checkUpdates 旧版缺失章节自愈落盘');
+
+    // 14.10 ScrapeManager._promptSeriesFollowUps 完成后点「打开输出目录」直达系列目录
+    const openedFollowDirs = [];
+    const { ScrapeManager: Sm14 } = load('src/service/scrape.js', {
+      vscode: {
+        ProgressLocation: { Notification: 1 },
+        window: {
+          createOutputChannel: () => ({ appendLine() {}, dispose() {} }),
+          showInformationMessage: async (_m, btn1) => btn1 === '抓全系列' ? '抓全系列' : '打开输出目录',
+          withProgress: async (_o, fn) => fn({ report() {} }, undefined),
+        },
+        workspace: { getConfiguration: () => ({ get: (_k, d) => d }) },
+      },
+    });
+    const sm14 = new Sm14({ subscriptions: [] });
+    sm14.executePixiv = async () => ({ saved: [{ type: 'series', saved: 1 }], failures: [], aborted: false, authError: false });
+    sm14.openSeriesOutput = (sid) => openedFollowDirs.push(sid);
+    sm14._promptSeriesFollowUps([{ title: '单篇', seriesId: '987', seriesTitle: '目标系列', order: 1 }], false);
+    await new Promise((r) => setTimeout(r, 20));
+    eq(openedFollowDirs, ['987'], '单篇顺手抓全系列完成后点打开输出目录调用 openSeriesOutput');
+  }
+
   console.log('===== 审查回归：通过 ' + pass + '，失败 0 =====');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

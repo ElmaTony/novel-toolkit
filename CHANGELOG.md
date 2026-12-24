@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.20.8
+
+- **全页面交互链路修复**：
+  - 状态栏与焦点联动：`Checker` 新增 `getFallbackEditor`，当焦点在工作台面板（`activeTextEditor` 为空）时保持状态栏显示当前文稿检查状态，切到 `output` 等非文稿面板仍干净隐藏；重命名完成后立即刷新状态栏；`onDidChangeTextDocument` 在无内容变更（如 Revert）但 `isDirty` 变化时及时刷新面板「未保存」圆点；`tabGroups.onDidChangeTabs` 覆盖从无文档到有可见文稿的切换。
+  - 分屏/拖拽防重开与选区同步：`ensureVisibleEditor` 与 `panel.jump()` 优先复用 `visibleTextEditors` 中同文档实时编辑器实例及 `tabGroups` 实际 `viewColumn`，避免拖拽分屏后克隆重开旧栏位标签页；`panel.jump()` 立即推送光标前清理挂起 `cursorTimer`；`navigation.js` 在无文档时给出状态栏提示，并基于实时可见编辑器选区计算跳转目标。
+  - 整理与任务反馈：`t2sFile` 增加自增代数拦截旧预览关闭后再启新转换时的迟到确认写回，确认或放弃恢复文档后同步 `panel.lastEditor` 并触发刷新；大文件 `checkChapters` 后台期间校验文档版本变动；`jumpToEllipsisSingle` 定位后同步 `panel.lastEditor` 与 `panel.onCursor`；`panel.handle` 改为 `await` 转发 `run` 命令异常，点击「取消」后立即反馈取消中并暂禁按钮防连点，`_panelReporter` 消除 `cool18` 报错双发通知。
+  - 前端目录与校对交互：搜索框新增主题一致的清除按钮 `#searchClearBtn`，`Escape` 清空补充 `stopPropagation()`；无文档时重置 `cursorLine` 与 `lastRenderedDirty`；光标位于第一章之前点「定位当前章」不再误清搜索框；吸顶卷标题向上滚动采用 `pad=4` 贴顶避免双卷头叠留；点击校对卡片本体非按钮区可直接触发对应「下一处」跳转。
+- **朱墨工作台主题显示效果完善**：
+  - 拆分高对比度浅色（`vscode-high-contrast-light`）与深色（`vscode-high-contrast`）独立主题规则，修复浅色高对比度退化为深色配色的问题，并为当前章、暂停提示条、工具按钮与主按钮悬停补全对比边框。
+  - 精修「宣纸（浅色）」与「夜墨（深色）」色彩层次与小字对比度：顶栏/底栏采用独立 `--chrome` 书案边栏色，滚动条悬停加深；校对三卡补全 `warn` / `ok` / `paused` / `pending` / `inactive` 五态渐染与悬停反馈；整理区组标题延伸细线，工具按钮增加轻盈悬停微抬；吸顶卷标题改用 `--serif` 宋体与独立不透字 `--vol-bg` 底色，当前章增加淡朱砂内描边；Cookie 状态条随设置状态渐染呼应，线装书脊升级双线装订质感；任务栏补全四态状态点（绿就绪 / 琥珀呼吸运行中 / 琥珀警示取消或缺章 / 朱砂失败）。
+- **核心引擎与抓取服务修复**：
+  - `chapters.js`：`DEFAULT_CHAPTER_PATTERN` 与 `LOOSE_HEAD_RE` 原生支持带卷分部括号的同行卷+章长标题（如 `第一卷（上） 第一章 ...`）；`UNNUMBERED_HEAD_RE`、`CHAP_HEAD_NUM_RE`、`EN_HEAD_NUM_RE` 同步覆盖卷分部括号，修复 `第一卷（上） 番外 他在第三节车厢醒来` 误提副标题数字的问题。
+  - `transforms.js`：`quoteIssues` 豁免 `s’` 所有格后紧跟中文省略号或破折号；`mergeLines` 在英文标点/字母数字硬换行拼接处补空格。
+  - `zh-convert.js`：扩充书名号前放置/携带类动词（`放/摆/藏/带/夹/留/托/提/举/背/握/掀/借/买`），避免 `桌上放著《紅樓夢》` 等被误当作者署名漏转。
+  - `cool18/parse.js`：`parseSearchResults` 提取搜索链接前先剥除 HTML 注释、`<script>` 与 `<style>` 中的假 `tid=`。
+  - `pixiv/index.js` & `scrape.js`：`checkUpdates` 补全旧版无 `f.file` 记录对应的本地文件缺失自愈检测；单篇顺手抓全系列完成后点「打开输出目录」直达对应系列文件夹。
+
 ## 0.20.7
 
 - **全页面交互链路与编辑器联动修复**：

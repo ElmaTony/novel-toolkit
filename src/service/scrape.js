@@ -431,7 +431,7 @@ class ScrapeManager {
           vscode.window.showInformationMessage(r.msg);
         } else if (r && Array.isArray(r.saved)) {
           const donePick = await vscode.window.showInformationMessage(this.summarizePixiv(r), '打开输出目录', '查看日志');
-          if (donePick === '打开输出目录') this.openOutput('pixiv');
+          if (donePick === '打开输出目录') this.openSeriesOutput(prompt.seriesId);
           if (donePick === '查看日志') this.showLog();
         }
       }

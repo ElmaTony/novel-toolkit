@@ -96,17 +96,55 @@ function isTargetChapterLine(doc, target) {
   return chapters.chapterLines(slice, pattern).includes(localIndex);
 }
 
+function findTabViewColumn(uri) {
+  if (!uri || !vscode.window || !vscode.window.tabGroups || !Array.isArray(vscode.window.tabGroups.all)) {
+    return undefined;
+  }
+  const keyOf = (u) => {
+    if (!u) return '';
+    if (typeof u.toString === 'function') {
+      const s = u.toString();
+      if (s && s !== '[object Object]') return s;
+    }
+    return typeof u.fsPath === 'string' ? u.fsPath : '';
+  };
+  const target = keyOf(uri);
+  if (!target) return undefined;
+  for (const group of vscode.window.tabGroups.all) {
+    for (const tab of (group && group.tabs) || []) {
+      const inp = tab && tab.input;
+      if (!inp) continue;
+      if (keyOf(inp.uri) === target || keyOf(inp.original) === target || keyOf(inp.modified) === target) {
+        return group.viewColumn;
+      }
+    }
+  }
+  return undefined;
+}
+
 async function ensureVisibleEditor(editor, panel, preserveFocus = true) {
   if (!editor || !editor.document || editor.document.isClosed) {
     return null;
   }
-  if (!vscode.window || !Array.isArray(vscode.window.visibleTextEditors) || vscode.window.visibleTextEditors.includes(editor)) {
+  const visible = vscode.window && Array.isArray(vscode.window.visibleTextEditors)
+    ? vscode.window.visibleTextEditors
+    : null;
+  if (!visible || visible.includes(editor)) {
     return editor;
   }
+  const sameDoc = visible.find((ve) => ve && ve.document === editor.document && !ve.document.isClosed);
+  if (sameDoc) {
+    if (panel && isDocEditor(sameDoc)) {
+      panel.lastEditor = sameDoc;
+    }
+    return sameDoc;
+  }
   if (typeof vscode.window.showTextDocument === 'function') {
+    const tabColumn = findTabViewColumn(editor.document.uri);
+    const viewColumn = tabColumn !== undefined ? tabColumn : editor.viewColumn;
     try {
       const shown = await vscode.window.showTextDocument(editor.document, {
-        viewColumn: editor.viewColumn,
+        viewColumn,
         preserveFocus,
       });
       if (shown && shown.document && !shown.document.isClosed) {

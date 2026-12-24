@@ -238,6 +238,68 @@ async function main() {
     ghostMsgs.length = 0;
     await gp.update();
     eq(ghostMsgs.find((m) => m.type === 'update').chaptersFailed, true, '章节后台分析失败下发 chaptersFailed 标识');
+
+    // v0.20.8 宿主交互回归：jump 优先可见栏位与清定时器、取消中反馈、不双发报错、无文档重置、run 异常传播
+    const jumpOptsLog = [];
+    const movedDoc = {
+      uri: { scheme: 'file', toString: () => 'file:///moved.txt' },
+      version: 1, lineCount: 2, isClosed: false, isDirty: false, fileName: 'moved.txt',
+      lineAt: () => ({ text: '第一章', firstNonWhitespaceCharacterIndex: 0 }),
+    };
+    const movedEdLive = { document: movedDoc, viewColumn: 3, selection: { active: { line: 0 } }, revealRange() {} };
+    const staleMovedEd = { document: movedDoc, viewColumn: 1, selection: { active: { line: 0 } }, revealRange() {} };
+    const runErr = new Error('命令异步异常');
+    const host208Vs = {
+      window: {
+        activeTextEditor: undefined,
+        tabGroups: { all: [{ viewColumn: 3, tabs: [{ input: { uri: movedDoc.uri } }] }] },
+        visibleTextEditors: [movedEdLive],
+        createStatusBarItem: () => ({ show() {}, hide() {} }),
+        showTextDocument: async (_d, opts) => { jumpOptsLog.push(opts); return movedEdLive; },
+      },
+      workspace: { getConfiguration: () => ({ get: (_k, d) => d }) },
+      commands: { executeCommand: async (cmd) => { if (cmd === 'novelToolkit.check') throw runErr; } },
+      Position: function (l, c) { this.line = l; this.character = c; },
+      Range: function (a, b) { this.start = a; this.end = b; },
+      Selection: function (a, b) { this.anchor = a; this.active = b; },
+      TextEditorRevealType: { InCenterIfOutsideViewport: 2 },
+      StatusBarAlignment: { Right: 1 },
+    };
+    const { PanelManager: Pm208 } = load('src/ui/panel.js', {
+      vscode: host208Vs,
+      '../service/scrape': { parseCool18Entries, parsePixivInput },
+    });
+    const msgs208 = [];
+    const pm208 = new Pm208({ subscriptions: [] }, { canCheck: () => false, appliesTo: () => false }, {
+      busy: true, taskText: '原报错', onTask() {}, cancel: () => true, log() {}, snapshot: () => ({}), pixivCookie: async () => '',
+    });
+    pm208.panel = { webview: { postMessage: (m) => msgs208.push(m) } };
+    pm208.lastEditor = staleMovedEd;
+    pm208.cursorTimer = setTimeout(() => {}, 5000);
+    pm208.jump(1, { preserveFocus: true, doc: movedDoc });
+    await Promise.resolve();
+    eq(jumpOptsLog[0].viewColumn, 3, 'panel.jump 优先使用 visibleTextEditors 中实际栏位而非旧 lastEditor.viewColumn');
+    eq(pm208.cursorTimer, null, 'panel.jump 立即推送光标前清理挂起的 cursorTimer');
+
+    msgs208.length = 0;
+    await pm208.handle({ command: 'pixivCancel' });
+    eq(msgs208.some((m) => m.type === 'task' && m.running === true && m.text.includes('正在取消')), true, 'pixivCancel 成功请求取消时立即推送取消中状态');
+
+    msgs208.length = 0;
+    pm208.scrape.busy = false;
+    pm208._panelReporter().finish(null, '原报错');
+    eq(msgs208.length, 0, '_panelReporter 在 onTask 已同步相同 taskText 时不重复发送报错通知');
+
+    host208Vs.window.visibleTextEditors = [];
+    host208Vs.window.tabGroups.all = [];
+    pm208.lastEditor = null;
+    pm208.cursorLine = 10;
+    pm208.lastRenderedDirty = true;
+    await pm208.update();
+    eq([pm208.cursorLine, pm208.lastRenderedDirty], [-1, false], '无打开文档时 panel.update 重置 cursorLine 与 lastRenderedDirty');
+
+    await assert.rejects(() => pm208.handle({ command: 'run', name: 'check' }), /命令异步异常/);
+    passed++;
   }
 
   const pkg = require('../package.json');

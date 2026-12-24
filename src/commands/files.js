@@ -114,6 +114,9 @@ function registerFileCommands({ reg, panel, checker }) {
     }
     panel.lastEditor = shown;
     panel.scheduleUpdate();
+    if (checker && typeof checker.refreshStatusBar === 'function') {
+      checker.refreshStatusBar();
+    }
     vscode.window.showInformationMessage('已重命名为：' + clean);
   });
 }

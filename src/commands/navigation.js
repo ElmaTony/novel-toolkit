@@ -2,7 +2,7 @@
 
 // 检查与跳转命令：全文检查、空白/短行/引号/章节跳转、章节列表
 const vscode = require('vscode');
-const { jumpToLine, jumpToRange, leadingWhitespaceLength, ensureVisibleEditor, noDoc } = require('../core/editor');
+const { isDocEditor, jumpToLine, jumpToRange, leadingWhitespaceLength, ensureVisibleEditor, noDoc } = require('../core/editor');
 const chapters = require('../engine/chapters');
 
 function getCheckSwitches() {
@@ -104,11 +104,24 @@ function registerNavigationCommands({ reg, panel, checker }) {
     );
   });
 
+  const resolveLiveEditor = (editor) => {
+    if (!editor || !vscode.window || !Array.isArray(vscode.window.visibleTextEditors)) return editor;
+    if (vscode.window.visibleTextEditors.includes(editor)) return editor;
+    const liveEd = vscode.window.visibleTextEditors.find((ve) => ve && ve.document === editor.document && !ve.document.isClosed);
+    if (liveEd) {
+      if (panel && (!isDocEditor || isDocEditor(liveEd))) panel.lastEditor = liveEd;
+      return liveEd;
+    }
+    return editor;
+  };
+
   const makeJump = (keys, label, emptyMsg, backwards) => async () => {
-    const editor = panel.editor();
+    let editor = panel.editor();
     if (!editor) {
+      vscode.window.setStatusBarMessage('当前没有打开的文件', 3000);
       return;
     }
+    editor = resolveLiveEditor(editor);
     if (typeof checker.canCheck === 'function' && !checker.canCheck(editor.document)) {
       vscode.window.setStatusBarMessage('当前文件类型已排除检查', 4000);
       return;
@@ -217,10 +230,12 @@ function registerNavigationCommands({ reg, panel, checker }) {
   reg('prevQuote', makeJump('quote', '引号配对', '全文没有引号配对问题 ✓', true));
 
   const chapterJump = (backwards) => async () => {
-    const editor = panel.editor();
+    let editor = panel.editor();
     if (!editor) {
+      vscode.window.setStatusBarMessage('当前没有打开的文件', 3000);
       return;
     }
+    editor = resolveLiveEditor(editor);
     let entries;
     try {
       entries = await panel.chapterEntries(editor.document);
