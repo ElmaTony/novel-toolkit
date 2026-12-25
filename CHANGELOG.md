@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.20.11
+
+- **网络层局部重构与抓取可靠性修复**：
+  - 抽取公共底层 HTTP/HTTPS + `CONNECT` 代理传输层（`src/engine/http.js`），消除 `cool18/fetcher.js` 与 `pixiv/fetcher.js` 之间的百余行重复网络代码，统一墙钟超时、IPv4/IPv6 代理隧道、响应流安全解压与迟到 Socket 清理（并保留传输模块可注入接口以兼容离线单元测试）。
+  - `proxy.js` 新增 `parseRetryAfter`：同时支持纯数字秒与 RFC 7231 HTTP-date 两种 `Retry-After` 响应头格式，统一夹紧边界，并被 cool18（`429`）与 Pixiv（`429`/`412`）共同复用。
+  - `pixiv/fetcher.js`：修复并发排队等待期间取消信号无法打断 `_acquire()` 队列的隐患（中止时立即剔除排队句柄并 reject）；补充 HTTP `200` 返回 HTML 登录页或风控挑战页时的明确错误分类提示。
+- **cool18 解析与爬取边界修复**：
+  - `cool18/parse.js`：`extractThread` 与 `filterFollowupChapters` 统一校验有效非零 `uid`，杜绝 `uid='0'` 时将不同匿名回复误判为同楼主续更；`parseEntries` 过滤非 `cool18.com` / `6park.com` 域名的完整 `http(s)://` URL，防止外部站点 `?tid=` 被误吸（同时完整保留 `bbsX`、`6park.com`、裸 `tid=` 与纯数字 ID）。
+  - `cool18/core.js`：`seen` 与 `fetchedChildTrees` 升级为板块感知键（`board:tid`）避免跨板块撞车；从非主帖发现 `rootTid` 时改为 `unshift` 插队优先抓主帖获取权威信息，并新增 `filteredNonRoot` 状态避免多个非主帖对同一 `achildlist` 重复筛选与刷屏日志；移除 `scrape` 结束时重复执行的第二次 `findGaps`。
+- **Pixiv 核心、快照与 Cookie 安全修复**：
+  - `pixiv/index.js`：抽取带随机后缀防撞名的 `archiveFile` 供单篇与系列章节改名归档复用；修复两阶段重排失败回滚丢失 UTF-8 BOM 的缺陷；对大于 4KB 的已存章节跳过全量 `readFileSync` 空壳检测，显著降低长系列增量核查的磁盘 I/O。
+  - `service/scrape.js`：`snapshot()` 对 `0/N` 失败或中断系列正确输出 `0/N`，使工作台前端显示「待续传」微徽标。
+  - `commands/scrape.js`：`pixivSetCookie` 拦截含换行或控制字符的 Cookie 注入，并校验 `PHPSESSID=` 实际值满足长度与字符集要求。
+- **核心引擎修复与性能优化**：
+  - `chapters.js`：`chapterGaps` 为每组保留真实卷号 `volNum`，解决前文含无编号卷时次卷非第 1 章起始警告错报卷号的问题。
+  - `transforms.js`：`quoteIssues` 扩充豁免 `’00s`、`’10s` 与 `Rock ’n’ roll` 英文省略撇号，继续严格拦截中文孤立右单引号。
+  - `zh-convert.js`：`GAN_NEXT` 补充 `瘦爽躁饭`（修复 `乾瘦`/`乾爽`/`乾躁`/`乾飯` 漏转）；ICU `Intl.Segmenter` 分词改为惰性构建（仅进入 `覆`/`沈` 分支时触发），且 `strict` 模式跳过无意义的全文基调预扫描。
+- **共享文档层收敛、大文件后台整理与面板性能提升**：
+  - `src/core/doc.js` 收敛公共 `uriKey`、`findTabViewColumn` 与 `readDocLines`（优先单次 `getText().split(/\r\n|\n|\r/)`），消除 `doc.js`、`editor.js`、`panel.js` 与 `checker.js` 中的重复实现。
+  - `analysis-worker.js` 与 `commands/organize.js`：大文档「合并段内换行 (`merge`)」接入后台工作线程执行并校验文档版本变动；`service/batch.js` 为 `processFolder` 绑定取消监听，收到取消信号立即 `dispose()` 后台 Worker 实现瞬时取消且不计入错误。
+  - `extension.js`、`panel.js` 与 `panel-webview.js`：过滤非当前聚焦文档的编辑/保存触发的额外面板刷新；`PanelManager` 缓存预计算 `num` 的章节目录数组，避免重复解析；抓取结束后前端改发 `refresh({ scope: 'scrape' })` 局部刷新，不再重扫当前大文稿目录。
+
 ## 0.20.10
 
 - **cool18 抓取引擎修复与升级（基于线上页面实测）**：

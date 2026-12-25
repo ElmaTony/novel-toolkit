@@ -95,6 +95,19 @@ function decodePage(buf) {
 
 const ANCHOR_RE = /<a\b[^>]*?\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))[^>]*>((?:(?!<a\b)[\s\S])*?)<\/a>/gi;
 
+const isValidUid = (v) => /^[1-9]\d*$/.test(String(v || '').trim());
+
+function filterCool18Urls(line) {
+  return String(line || '').replace(/https?:\/\/[^\s"'<>，。；、）)】\]]+/gi, (rawUrl) => {
+    try {
+      const host = new URL(rawUrl).hostname.toLowerCase();
+      return /(?:^|\.)(?:cool18|6park)\.com$/.test(host) ? rawUrl : ' ';
+    } catch (_) {
+      return /(?:cool18|6park)\.com/i.test(rawUrl) ? rawUrl : ' ';
+    }
+  });
+}
+
 function extractThread(page, opts = {}) {
   let m = page.match(/<h1\b[^>]*class\s*=\s*["'][^"']*\bmain-title\b[^"']*["'][^>]*>([\s\S]*?)<\/h1>/i);
   const title = m ? cleanText(m[1]) : '未知标题';
@@ -133,8 +146,18 @@ function extractThread(page, opts = {}) {
   const rootInputM = page.match(/<input\b[^>]*name\s*=\s*["']?rootid["']?[^>]*value\s*=\s*["']?(\d+)["']?/i)
     || page.match(/<input\b[^>]*value\s*=\s*["']?(\d+)["']?[^>]*name\s*=\s*["']?rootid["']?/i);
   const rootTid = rootInputM ? Number(rootInputM[1]) : 0;
-  const uidM = page.match(/"uid"\s*:\s*"?(\d+)"?/i);
-  const uid = uidM ? String(uidM[1]) : '';
+  let uid = '';
+  const senderUidM = page.match(/送交者[:：][\s\S]{0,400}?uid[=:]\s*["']?([1-9]\d*)["']?/i);
+  if (senderUidM && isValidUid(senderUidM[1])) {
+    uid = senderUidM[1];
+  } else {
+    for (const um of page.matchAll(/"uid"\s*:\s*"?(\d+)"?/gi)) {
+      if (isValidUid(um[1])) {
+        uid = um[1];
+        break;
+      }
+    }
+  }
   const hasChildList = /<ul\b[^>]*class\s*=\s*["'][^"']*\bthread-list\b/i.test(page)
     || /<input\b[^>]*name\s*=\s*["']?rootid["']?/i.test(page)
     || /act=achildlist/i.test(page);
@@ -547,7 +570,8 @@ function filterFollowupChapters(rawList, rootInfo = {}) {
   }
   if (!Array.isArray(list)) return { links: [], filteredCount: 0 };
   const rootTid = String(rootInfo.tid || '');
-  const rootUid = rootInfo.uid ? String(rootInfo.uid) : '';
+  const rawRootUid = String(rootInfo.uid || '').trim();
+  const rootUid = isValidUid(rawRootUid) ? rawRootUid : '';
   const rootAuthor = rootInfo.author ? cleanText(rootInfo.author) : '';
   const rootBook = extractBookCore(rootInfo.title);
   const out = [];
@@ -568,7 +592,8 @@ function filterFollowupChapters(rawList, rootInfo = {}) {
       continue;
     }
     const size = Number(item.size) || 0;
-    const itemUid = item.uid ? String(item.uid) : '';
+    const rawItemUid = String(item.uid || '').trim();
+    const itemUid = isValidUid(rawItemUid) ? rawItemUid : '';
     const itemUser = item.username ? cleanText(item.username) : '';
     const samePoster = !!((rootUid && itemUid && itemUid === rootUid) || (rootAuthor && itemUser && itemUser === rootAuthor));
     const sameBook = rootBook.length >= 2 && subject.includes(rootBook);
@@ -693,14 +718,15 @@ function parseEntries(text, logFn = () => {}) {
     if (!s || s.startsWith('#')) {
       continue;
     }
-    const boardHits = [...s.matchAll(boardUrlRe)];
+    const scanLine = filterCool18Urls(s);
+    const boardHits = [...scanLine.matchAll(boardUrlRe)];
     if (boardHits.length) {
       const covered = boardHits.map((bh) => [bh.index, bh.index + bh[0].length]);
       for (const bh of boardHits) {
         pushTid(bh[1], bh[2]);
       }
       // 同一行可能还混有不带域名的裸 tid=...
-      for (const tm of s.matchAll(/tid=(\d+)/gi)) {
+      for (const tm of scanLine.matchAll(/tid=(\d+)/gi)) {
         const pos = tm.index;
         const inBoardHit = covered.some(([st, ed]) => pos >= st && pos < ed);
         if (!inBoardHit) {
@@ -709,14 +735,14 @@ function parseEntries(text, logFn = () => {}) {
       }
       continue;
     }
-    const tidMatches = [...s.matchAll(/tid=(\d+)/gi)];
+    const tidMatches = [...scanLine.matchAll(/tid=(\d+)/gi)];
     if (tidMatches.length) {
       for (const tm of tidMatches) {
         pushTid('bbs4', tm[1]);
       }
       continue;
     }
-    const m = s.match(/^(\d{6,})$/);
+    const m = scanLine.trim().match(/^(\d{6,})$/);
     if (!m) {
       if (/https?:\/\//i.test(s)) {
         logFn('[忽略] 链接里没有 tid: ' + raw.trim().slice(0, 70));

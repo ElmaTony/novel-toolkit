@@ -561,7 +561,7 @@ class ScrapeManager {
           .map(([id, e]) => {
             const savedLen = Array.isArray(e.files) ? e.files.length : 0;
             const totalLen = e.count || savedLen;
-            const count = (savedLen > 0 && totalLen > savedLen) ? (savedLen + '/' + totalLen) : totalLen;
+            const count = totalLen > savedLen ? (savedLen + '/' + totalLen) : totalLen;
             return { id, title: e.title || id, author: e.author || '', count };
           });
         novelCount = Object.keys((manifest && manifest.novels) || {}).length;

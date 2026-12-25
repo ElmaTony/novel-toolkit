@@ -4,16 +4,12 @@
 // 命令模块只依赖这里，不直接重复实现这些底层操作。
 
 const vscode = require('vscode');
-const { isDocEditor, leadingWhitespaceLength } = require('./doc');
+const { isDocEditor, leadingWhitespaceLength, findTabViewColumn, readDocLines } = require('./doc');
 const { firstSpaceIssueRange } = require('../engine/transforms');
 const chapters = require('../engine/chapters');
 
 function docLines(doc) {
-  const out = new Array(doc.lineCount);
-  for (let i = 0; i < doc.lineCount; i++) {
-    out[i] = doc.lineAt(i).text;
-  }
-  return out;
+  return readDocLines(doc);
 }
 
 function docText(doc) {
@@ -96,32 +92,6 @@ function isTargetChapterLine(doc, target) {
   return chapters.chapterLines(slice, pattern).includes(localIndex);
 }
 
-function findTabViewColumn(uri) {
-  if (!uri || !vscode.window || !vscode.window.tabGroups || !Array.isArray(vscode.window.tabGroups.all)) {
-    return undefined;
-  }
-  const keyOf = (u) => {
-    if (!u) return '';
-    if (typeof u.toString === 'function') {
-      const s = u.toString();
-      if (s && s !== '[object Object]') return s;
-    }
-    return typeof u.fsPath === 'string' ? u.fsPath : '';
-  };
-  const target = keyOf(uri);
-  if (!target) return undefined;
-  for (const group of vscode.window.tabGroups.all) {
-    for (const tab of (group && group.tabs) || []) {
-      const inp = tab && tab.input;
-      if (!inp) continue;
-      if (keyOf(inp.uri) === target || keyOf(inp.original) === target || keyOf(inp.modified) === target) {
-        return group.viewColumn;
-      }
-    }
-  }
-  return undefined;
-}
-
 async function ensureVisibleEditor(editor, panel, preserveFocus = true) {
   if (!editor || !editor.document || editor.document.isClosed) {
     return null;
@@ -140,7 +110,7 @@ async function ensureVisibleEditor(editor, panel, preserveFocus = true) {
     return sameDoc;
   }
   if (typeof vscode.window.showTextDocument === 'function') {
-    const tabColumn = findTabViewColumn(editor.document.uri);
+    const tabColumn = findTabViewColumn(editor.document.uri, vscode.window && vscode.window.tabGroups);
     const viewColumn = tabColumn !== undefined ? tabColumn : editor.viewColumn;
     try {
       const shown = await vscode.window.showTextDocument(editor.document, {

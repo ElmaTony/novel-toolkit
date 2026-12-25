@@ -291,4 +291,21 @@ function consumeResponseBuffer(res, maxBytes = 30 * 1024 * 1024) {
   });
 }
 
-module.exports = { parseProxy, connectHeaders, formatHostPort, isPrivateOrLocalHost, consumeResponseBuffer };
+function parseRetryAfter(headerValue, { minMs = 0, maxMs = Infinity } = {}) {
+  if (headerValue === undefined || headerValue === null) return null;
+  const s = String(headerValue).trim();
+  if (!s) return null;
+  let ms = NaN;
+  if (/^\d+$/.test(s)) {
+    ms = Number(s) * 1000;
+  } else {
+    const targetMs = Date.parse(s);
+    if (Number.isFinite(targetMs)) {
+      ms = targetMs - Date.now();
+    }
+  }
+  if (!Number.isFinite(ms) || ms <= 0) return null;
+  return Math.min(maxMs, Math.max(minMs, ms));
+}
+
+module.exports = { parseProxy, connectHeaders, formatHostPort, isPrivateOrLocalHost, consumeResponseBuffer, parseRetryAfter };

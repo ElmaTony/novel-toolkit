@@ -1,14 +1,13 @@
 'use strict';
 
-// HTTP 层：零依赖（node:https + 手动 CONNECT 代理隧道）
+// HTTP 层：零依赖，复用公共 HTTP/CONNECT 代理传输层
 // 直连为主（2026-10-11 实测本机直连 pixiv 可通），可配置代理兜底
-// 全局起步间隔限速 ±30% 抖动；网络错误自动换通道重试；429/412 按 15s/60s/300s 退避
+// 全局起步间隔限速 ±30% 抖动；网络错误自动换通道重试；429/412 按 Retry-After 或 15s/60s/300s 退避
 
 const https = require('https');
 const http = require('http');
-const net = require('net');
-const { URL } = require('url');
-const { parseProxy, connectHeaders, formatHostPort, consumeResponseBuffer } = require('../proxy');
+const { consumeResponseBuffer, parseRetryAfter } = require('../proxy');
+const { requestHttpBuffer } = require('../http');
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
 const BASE = 'https://www.pixiv.net';
@@ -75,13 +74,43 @@ class Fetcher {
   }
 
   _acquire() {
-    if (this._active < this.maxConcurrent) { this._active++; return Promise.resolve(); }
-    return new Promise((res) => this._queue.push(res));
+    if (this.signal && this.signal.aborted) {
+      return Promise.reject(new Error('已取消'));
+    }
+    if (this._active < this.maxConcurrent) {
+      this._active++;
+      return Promise.resolve();
+    }
+    const signal = this.signal;
+    return new Promise((resolve, reject) => {
+      const entry = {
+        grant: () => {
+          if (signal && typeof signal.removeEventListener === 'function') {
+            signal.removeEventListener('abort', onAbort);
+          }
+          resolve();
+        },
+      };
+      const onAbort = () => {
+        const idx = this._queue.indexOf(entry);
+        if (idx >= 0) this._queue.splice(idx, 1);
+        reject(new Error('已取消'));
+      };
+      if (signal && typeof signal.addEventListener === 'function') {
+        signal.addEventListener('abort', onAbort, { once: true });
+      }
+      this._queue.push(entry);
+    });
   }
 
   _release() {
     const next = this._queue.shift();
-    if (next) next(); else this._active--;
+    if (next) {
+      if (typeof next === 'function') next();
+      else next.grant();
+    } else {
+      this._active--;
+    }
   }
 
   // 相邻请求起步间隔 ≥ intervalMs ± 30%
@@ -127,8 +156,9 @@ class Fetcher {
         res = await this._request(url);
       } catch (e) {
         netErr = e;
+      } finally {
+        this._release();
       }
-      this._release();
 
       if (netErr || res.status >= 500) {
         if (this.signal && this.signal.aborted) {
@@ -152,11 +182,8 @@ class Fetcher {
         if (attempt >= this.maxRetries) {
           throw new PixivError('rate', `触发限速(HTTP ${res.status})`, { status: res.status, url });
         }
-        const retryAfterRaw = res.headers && res.headers['retry-after'];
-        const retrySecs = retryAfterRaw !== undefined ? Number.parseInt(String(retryAfterRaw).trim(), 10) : NaN;
-        const waitMs = Number.isFinite(retrySecs) && retrySecs > 0
-          ? Math.min(300000, Math.max(5000, retrySecs * 1000))
-          : [15000, 60000, 300000][Math.min(attempt, 2)];
+        const retryMs = res.headers ? parseRetryAfter(res.headers['retry-after'], { minMs: 5000, maxMs: 300000 }) : null;
+        const waitMs = retryMs !== null ? retryMs : [15000, 60000, 300000][Math.min(attempt, 2)];
         this.log(`限速(HTTP ${res.status})，等待 ${waitMs / 1000}s 后重试`);
         try { await sleep(waitMs, this.signal); }
         catch (_) { throw new PixivError('network', '已取消', { url }); }
@@ -170,6 +197,17 @@ class Fetcher {
         }
         return json.body;
       }
+      if (res.status === 200 && !json) {
+        const rawText = String(res.text || '');
+        if (/<(?:!doctype|html|head|body)\b/i.test(rawText)) {
+          const isAuthHint = /login|log\s?in|sign\s?in|登录|登入|ログイン/i.test(rawText);
+          throw new PixivError(
+            isAuthHint ? 'api' : 'blocked',
+            'Pixiv 返回了非 JSON 页面（可能触发风控挑战或需重新登录，HTTP 200）',
+            { status: 200, url }
+          );
+        }
+      }
       const kind = classify(res.status, json);
       throw new PixivError(kind, (json && json.message) ? String(json.message) : `HTTP ${res.status}`, { status: res.status, url });
     }
@@ -179,142 +217,49 @@ class Fetcher {
     return this._useProxy ? this._viaProxy(urlStr) : this._direct(urlStr);
   }
 
-  _direct(urlStr) {
-    return new Promise((resolve, reject) => {
-      let settled = false;
-      let totalTimer = null;
-      const done = (fn, val) => {
-        if (settled) return;
-        settled = true;
-        if (totalTimer) { clearTimeout(totalTimer); totalTimer = null; }
-        fn(val);
-      };
-      const u = new URL(urlStr);
-      const cleanHost = u.hostname.replace(/^\[|\]$/g, '');
-      const reqOpts = {
-        hostname: cleanHost,
-        port: Number(u.port) || 443,
-        path: u.pathname + u.search,
-        method: 'GET',
-        headers: this._headers(),
-        timeout: this.timeoutMs,
-        signal: this.signal || undefined,
-      };
-      if (net.isIP(cleanHost)) reqOpts.servername = '';
-      const req = https.request(reqOpts, (res) => {
-        if (settled) { if (res && typeof res.destroy === 'function') res.destroy(); return; }
-        this._consume(res).then((v) => done(resolve, v), (e) => done(reject, e));
-      });
-      if (this.timeoutMs > 0) {
-        totalTimer = setTimeout(() => {
-          const err = new Error('请求总耗时超时');
-          try { req.destroy(err); } catch (_) { /* ignore */ }
-          done(reject, err);
-        }, this.timeoutMs * 2);
-        if (totalTimer.unref) totalTimer.unref();
-      }
-      req.on('timeout', () => req.destroy(new Error('连接超时')));
-      req.on('error', (e) => done(reject, e));
-      req.end();
-    });
-  }
-
-  // 经 HTTP 代理 CONNECT 隧道访问 443
-  _viaProxy(urlStr) {
-    return new Promise((resolve, reject) => {
-      let settled = false;
-      let totalTimer = null;
-      let activeReq = null;
-      const done = (fn, val) => {
-        if (settled) return;
-        settled = true;
-        if (totalTimer) { clearTimeout(totalTimer); totalTimer = null; }
-        fn(val);
-      };
-      let u;
-      let p;
-      try {
-        u = new URL(urlStr);
-        p = parseProxy(this.proxy);
-      } catch (e) {
-        return done(reject, e);
-      }
-      if (!p) {
-        return this._direct(urlStr).then((v) => done(resolve, v), (e) => done(reject, e));
-      }
-      const cleanHost = u.hostname.replace(/^\[|\]$/g, '');
-      const targetHostPort = formatHostPort(cleanHost, Number(u.port) || 443);
-      const tunnel = http.request({
-        host: p.host,
-        port: p.port,
-        method: 'CONNECT',
-        path: targetHostPort,
-        headers: connectHeaders(targetHostPort, p),
-        timeout: this.timeoutMs,
-        signal: this.signal || undefined,
-      });
-      activeReq = tunnel;
-      if (this.timeoutMs > 0) {
-        totalTimer = setTimeout(() => {
-          const err = new Error('请求总耗时超时');
-          if (activeReq && typeof activeReq.destroy === 'function') {
-            try { activeReq.destroy(err); } catch (_) { /* ignore */ }
-          }
-          done(reject, err);
-        }, this.timeoutMs * 2);
-        if (totalTimer.unref) totalTimer.unref();
-      }
-      tunnel.on('connect', (res, socket, head) => {
-        if (settled) {
-          socket.destroy();
-          return;
-        }
-        if (typeof tunnel.setTimeout === 'function') tunnel.setTimeout(0);
-        if (res.statusCode !== 200) {
-          socket.destroy();
-          return done(reject, new Error(`代理 CONNECT 失败: HTTP ${res.statusCode}`));
-        }
-        if (this.signal && this.signal.aborted) {
-          socket.destroy();
-          return done(reject, new Error('已取消'));
-        }
-        if (head && head.length) socket.unshift(head);
-        const httpsOpts = {
-          hostname: cleanHost,
-          path: u.pathname + u.search,
-          method: 'GET',
-          headers: this._headers(),
-          socket,
-          agent: false,
-          timeout: this.timeoutMs,
-          signal: this.signal || undefined,
-        };
-        if (net.isIP(cleanHost)) httpsOpts.servername = '';
-        const req = https.request(httpsOpts, (r) => {
-          if (settled) { if (r && typeof r.destroy === 'function') r.destroy(); return; }
-          this._consume(r).then((v) => done(resolve, v), (e) => done(reject, e));
-        });
-        activeReq = req;
-        req.on('timeout', () => req.destroy(new Error('连接超时')));
-        req.on('error', (e) => done(reject, e));
-        req.end();
-      });
-      tunnel.on('timeout', () => tunnel.destroy(new Error('代理连接超时')));
-      tunnel.on('error', (e) => done(reject, e));
-      tunnel.end();
-    });
-  }
-
-  async _consume(res) {
-    const buf = await consumeResponseBuffer(res);
-    const text = buf.toString('utf8');
+  _parseBufferResponse(status, headers, buffer) {
+    const text = buffer.toString('utf8');
     const trimmed = text.trim();
     let json = null;
-    const ct = String(res.headers['content-type'] || '');
+    const ct = String((headers && headers['content-type']) || '');
     if (ct.includes('json') || trimmed.startsWith('{') || trimmed.startsWith('[')) {
       try { json = JSON.parse(trimmed); } catch (e) { json = null; }
     }
-    return { status: res.statusCode, headers: res.headers, text, json };
+    return { status, headers, text, json };
+  }
+
+  async _direct(urlStr) {
+    const res = await requestHttpBuffer(urlStr, {
+      proxy: '',
+      headers: this._headers(),
+      timeoutMs: this.timeoutMs,
+      signal: this.signal || undefined,
+      acceptRedirects: false,
+      consumeBodyOnError: true,
+      httpModule: http,
+      httpsModule: https,
+    });
+    return this._parseBufferResponse(res.status, res.headers, res.buffer);
+  }
+
+  // 经 HTTP 代理 CONNECT 隧道访问 443（代理为空时自动直连）
+  async _viaProxy(urlStr) {
+    const res = await requestHttpBuffer(urlStr, {
+      proxy: this.proxy,
+      headers: this._headers(),
+      timeoutMs: this.timeoutMs,
+      signal: this.signal || undefined,
+      acceptRedirects: false,
+      consumeBodyOnError: true,
+      httpModule: http,
+      httpsModule: https,
+    });
+    return this._parseBufferResponse(res.status, res.headers, res.buffer);
+  }
+
+  async _consume(res) {
+    const buffer = await consumeResponseBuffer(res);
+    return this._parseBufferResponse(res.statusCode, res.headers, buffer);
   }
 }
 

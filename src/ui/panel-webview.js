@@ -586,7 +586,7 @@ window.addEventListener('message', (event) => {
       taskConfirmed = false;
       canceling = false;
       renderTask();
-      post({ command: 'refresh' });
+      post({ command: 'refresh', scope: 'scrape' });
       return;
     } else {
       canceling = false;

@@ -193,11 +193,24 @@ class BatchProcessor {
         })
       : files;
     const analysis = new AnalysisWorker();
+    const signal = opts.signal;
+    const onCancel = () => {
+      this.cancelled = true;
+      analysis.dispose();
+    };
+    let cancelLink = null;
+    if (signal) {
+      if (typeof signal.onCancellationRequested === 'function') {
+        cancelLink = signal.onCancellationRequested(onCancel);
+      } else if (typeof signal.addEventListener === 'function') {
+        signal.addEventListener('abort', onCancel, { once: true });
+      }
+    }
     let processed = 0;
     try {
     for (const file of runnableFiles) {
       await yieldToHost();
-      if (this.cancelled || isCancelled(opts.signal)) {
+      if (this.cancelled || isCancelled(signal)) {
         results.cancelled = true;
         break;
       }
@@ -216,7 +229,7 @@ class BatchProcessor {
             const workerOptions = {};
             for (const key of ['indentStartsParagraph', 'smartParagraphs', 'keepBlankLines', 'indentString', 'skipChapterTitles', 'normalizeExisting', 'chapterPattern']) { if (opts[key] !== undefined) workerOptions[key] = opts[key]; }
             const result = await analysis.run('batch', { text: det.text, options: workerOptions });
-            if (this.cancelled || isCancelled(opts.signal)) { results.cancelled = true; break; }
+            if (this.cancelled || isCancelled(signal)) { results.cancelled = true; break; }
             const statAfter = await fs.promises.lstat(file);
             if (statAfter.isSymbolicLink()) throw new Error('处理期间文件变为符号链接，跳过写入');
             if (statAfter.size !== statBefore.size || statAfter.mtimeMs !== statBefore.mtimeMs) throw new Error('处理期间文件已修改，跳过写入');
@@ -231,7 +244,7 @@ class BatchProcessor {
         processed++;
         if (opts.onProgress) opts.onProgress(file, r, processed, runnableFiles.length);
       } catch (e) {
-        if (this.cancelled || isCancelled(opts.signal)) {
+        if (this.cancelled || isCancelled(signal)) {
           results.cancelled = true;
           break;
         }
@@ -240,7 +253,14 @@ class BatchProcessor {
         if (opts.onProgress) opts.onProgress(file, { file, changed: false, error: e.message }, processed, runnableFiles.length);
       }
     }
-    } finally { analysis.dispose(); }
+    } finally {
+      if (cancelLink && typeof cancelLink.dispose === 'function') {
+        cancelLink.dispose();
+      } else if (signal && typeof signal.removeEventListener === 'function') {
+        signal.removeEventListener('abort', onCancel);
+      }
+      analysis.dispose();
+    }
     return results;
   }
 

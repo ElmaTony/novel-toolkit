@@ -267,13 +267,17 @@ function registerScrapeCommands({ reg, panel, scrape }) {
       vscode.window.showWarningMessage('未输入内容，Cookie 未更改（若需清除请输入 CLEAR）');
       return;
     }
+    if (/[\r\n\x00-\x1f]/.test(trimmed)) {
+      return vscode.window.showErrorMessage('Cookie 不能包含换行或控制字符，请只粘贴单行 PHPSESSID 或 Cookie 内容');
+    }
     if (trimmed.toUpperCase() === 'CLEAR') {
       await scrape.setCookie('');
       vscode.window.showInformationMessage('已清除私密存储中的 Pixiv Cookie');
       panel.postScrapeState();
       return;
     }
-    const hasValidSession = /(?:^|[;\s])PHPSESSID=([^;\s]+)/i.test(trimmed);
+    const sessionMatch = trimmed.match(/(?:^|[;\s])PHPSESSID=([^;\s]+)/i);
+    const hasValidSession = !!(sessionMatch && /^[0-9A-Za-z_%.\-+~]{16,}$/.test(sessionMatch[1]));
     if (!hasValidSession) {
       if (/^uids=/i.test(trimmed) || /^eyJ/.test(trimmed)) {
         return vscode.window.showErrorMessage(

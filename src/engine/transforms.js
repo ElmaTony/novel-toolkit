@@ -77,12 +77,14 @@ const QUOTE_PAIRS = [
   ['‘', '’'],
 ];
 const EN_APOSTROPHE_RE = /([A-Za-z])’(?=[A-Za-z])/g;
-const EN_LEADING_APOS_RE = /(^|[^A-Za-z0-9’])’(?=(?:90s|80s|70s|60s|50s|40s|30s|20s|cause|em|tis|twas|til|bout|round)(?![A-Za-z]))/gi;
+const EN_N_APOS_RE = /([A-Za-z]\s+)’n’(?=\s+[A-Za-z])/gi;
+const EN_LEADING_APOS_RE = /(^|[^A-Za-z0-9’])’(?=(?:00s|10s|20s|30s|40s|50s|60s|70s|80s|90s|cause|em|tis|twas|til|bout|round|n’)(?![A-Za-z]))/gi;
 const POSSESSIVE_END_NEXT_RE = /^[\s,.;:!?，。！？；：、）)\]】”」』…⋯—–~～]/;
 
 function quoteIssues(line) {
   const cleaned = String(line || '')
     .replace(EN_APOSTROPHE_RE, "$1'")
+    .replace(EN_N_APOS_RE, "$1'n'")
     .replace(EN_LEADING_APOS_RE, "$1'");
   const problems = [];
   for (const [open, close] of QUOTE_PAIRS) {

@@ -54,4 +54,38 @@ function isUriOpenInTabs(uri, tabGroups, visibleEditors) {
   return false;
 }
 
-module.exports = { isDocEditor, leadingWhitespaceLength, isUriOpenInTabs };
+function findTabViewColumn(uri, tabGroups) {
+  if (!uri || !tabGroups || !Array.isArray(tabGroups.all)) {
+    return undefined;
+  }
+  const target = uriKey(uri);
+  if (!target) return undefined;
+  for (const group of tabGroups.all) {
+    for (const tab of (group && group.tabs) || []) {
+      const inp = tab && tab.input;
+      if (!inp) continue;
+      if (
+        uriKey(inp.uri) === target ||
+        uriKey(inp.original) === target ||
+        uriKey(inp.modified) === target
+      ) {
+        return group.viewColumn;
+      }
+    }
+  }
+  return undefined;
+}
+
+function readDocLines(doc) {
+  if (!doc || doc.lineCount <= 0) return [];
+  if (typeof doc.getText === 'function') {
+    return doc.getText().split(/\r\n|\n|\r/);
+  }
+  const out = new Array(doc.lineCount);
+  for (let i = 0; i < doc.lineCount; i++) {
+    out[i] = doc.lineAt(i).text;
+  }
+  return out;
+}
+
+module.exports = { isDocEditor, leadingWhitespaceLength, uriKey, isUriOpenInTabs, findTabViewColumn, readDocLines };

@@ -7,7 +7,7 @@ const { parseEntries: parseCool18Entries } = require('../engine/cool18/parse');
 const { parseInput: parsePixivInput } = require('../engine/pixiv/parseInput');
 const { RUNNABLE, HOST_COMMANDS } = require('./messages');
 const { AnalysisWorker, isLargeDocument } = require('../engine/analysis-worker');
-const { isDocEditor, leadingWhitespaceLength, isUriOpenInTabs } = require('../core/doc');
+const { isDocEditor, leadingWhitespaceLength, isUriOpenInTabs, findTabViewColumn, readDocLines } = require('../core/doc');
 
 // RUNNABLE / HOST_COMMANDS 集中定义在 ./messages
 
@@ -182,7 +182,9 @@ class PanelManager {
       return;
     }
     if (msg.command === 'refresh') {
-      this.update().catch(error => this.scrape.log('面板更新失败: ' + error.message));
+      if (msg.scope !== 'scrape') {
+        this.update().catch(error => this.scrape.log('面板更新失败: ' + error.message));
+      }
       this.postScrapeState();
       return;
     }
@@ -336,29 +338,8 @@ class PanelManager {
         const match = vscode.window.visibleTextEditors.find((ve) => ve && ve.document === doc);
         if (match && match.viewColumn !== undefined) viewColumn = match.viewColumn;
       }
-      if (viewColumn === undefined && doc.uri && vscode.window.tabGroups && Array.isArray(vscode.window.tabGroups.all)) {
-        const keyOf = (u) => {
-          if (!u) return '';
-          if (typeof u.toString === 'function') {
-            const s = u.toString();
-            if (s && s !== '[object Object]') return s;
-          }
-          return typeof u.fsPath === 'string' ? u.fsPath : '';
-        };
-        const target = keyOf(doc.uri);
-        if (target) {
-          for (const group of vscode.window.tabGroups.all) {
-            for (const tab of (group && group.tabs) || []) {
-              const inp = tab && tab.input;
-              if (!inp) continue;
-              if (keyOf(inp.uri) === target || keyOf(inp.original) === target || keyOf(inp.modified) === target) {
-                viewColumn = group.viewColumn;
-                break;
-              }
-            }
-            if (viewColumn !== undefined) break;
-          }
-        }
+      if (viewColumn === undefined && doc.uri && vscode.window.tabGroups) {
+        viewColumn = findTabViewColumn(doc.uri, vscode.window.tabGroups);
       }
       if (viewColumn === undefined && ed && ed.document === doc) {
         viewColumn = ed.viewColumn;
@@ -404,11 +385,9 @@ class PanelManager {
         throw error;
       });
     } else {
-      const lines = [];
-      for (let i = 0; i < doc.lineCount; i++) lines.push(doc.lineAt(i).text);
-      entries = chapters.chapterEntries(lines, pattern);
+      entries = chapters.chapterEntries(readDocLines(doc), pattern);
     }
-    if (version !== undefined) this.chapterCache.set(doc, { version, pattern, entries });
+    if (version !== undefined) this.chapterCache.set(doc, { version, pattern, entries, enriched: null });
     return entries;
   }
 
@@ -464,12 +443,25 @@ class PanelManager {
     }
     if (doc.isClosed || doc.version !== version || this.editor() !== ed) return;
     this.cursorLine = ed.selection.active.line;
-    const chs = entries.map(e => ({
-      line: e.line,
-      title: e.title,
-      kind: e.kind,
-      num: e.kind === 'volume' ? null : chapters.chapterNumber(e.title),
-    }));
+    const pattern = vscode.workspace.getConfiguration('novelToolkit').get('chapterPattern');
+    const cached = version !== undefined ? this.chapterCache.get(doc) : null;
+    let chs;
+    if (cached && cached.version === version && cached.pattern === pattern && Array.isArray(cached.enriched)) {
+      chs = cached.enriched;
+    } else {
+      chs = entries.map(e => ({
+        line: e.line,
+        title: e.title,
+        kind: e.kind,
+        num: e.kind === 'volume' ? null : chapters.chapterNumber(e.title),
+      }));
+      if (version !== undefined) {
+        const curCache = this.chapterCache.get(doc);
+        if (curCache && curCache.version === version && curCache.pattern === pattern) {
+          curCache.enriched = chs;
+        }
+      }
+    }
     let fileName;
     if (doc.isUntitled) {
       fileName = '未保存文件';

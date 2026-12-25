@@ -87,7 +87,10 @@ function activate(context) {
       }
       // 小文件 100ms 轻量防抖（避开输入法连续组词过程），大文件 250ms 防抖
       checker.schedule(e.document, isLargeDocument(e.document) ? 250 : 100);
-      panel.scheduleUpdate();
+      const curEd = panel.editor();
+      if (curEd && curEd.document === e.document) {
+        panel.scheduleUpdate();
+      }
     }),
     vscode.workspace.onDidSaveTextDocument((doc) => {
       const scheme = doc && doc.uri && doc.uri.scheme;
@@ -98,7 +101,10 @@ function activate(context) {
       } else {
         checker.checkDocument(doc, true);
       }
-      panel.scheduleUpdate();
+      const curEd = panel.editor();
+      if (curEd && curEd.document === doc) {
+        panel.scheduleUpdate();
+      }
     }),
     vscode.window.onDidChangeActiveTextEditor((e) => {
       if (isDocEditor(e)) {

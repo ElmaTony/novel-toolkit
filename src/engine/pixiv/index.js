@@ -5,6 +5,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const { Fetcher, PixivError } = require('./fetcher');
 const { Api } = require('./api');
 const { renderContent } = require('./render');
@@ -17,6 +18,21 @@ const seriesUrl = (id) => `https://www.pixiv.net/novel/series/${id}`;
 const sameFsPath = (a, b) => (process.platform === 'win32'
   ? path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase()
   : path.resolve(a) === path.resolve(b));
+
+function archiveFile(filePath) {
+  if (!filePath || !fs.existsSync(filePath)) return false;
+  for (let i = 0; i < 5; i++) {
+    const bak = filePath + '.' + Date.now() + '-' + crypto.randomBytes(4).toString('hex') + '.bak';
+    if (fs.existsSync(bak)) continue;
+    try {
+      fs.renameSync(filePath, bak);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+  return false;
+}
 
 function emptyContentHint(novel) {
   const flags = [];
@@ -93,12 +109,11 @@ class PixivCore {
       try {
         const oldFile = this.writer.safePath(prevRecord.file);
         if (!sameFsPath(oldFile, file) && fs.existsSync(oldFile)) {
-          const stamp = Date.now();
-          try { fs.renameSync(oldFile, oldFile + '.' + stamp + '.bak'); } catch (_) { /* ignore */ }
+          archiveFile(oldFile);
           const oldMeta = oldFile.replace(/\.txt$/i, '') + '.meta.json';
           const newMeta = file.replace(/\.txt$/i, '') + '.meta.json';
           if (!sameFsPath(oldMeta, newMeta) && fs.existsSync(oldMeta)) {
-            try { fs.renameSync(oldMeta, oldMeta + '.' + stamp + '.bak'); } catch (_) { /* ignore */ }
+            archiveFile(oldMeta);
           }
         }
       } catch (_) { /* ignore invalid legacy path */ }
@@ -260,12 +275,13 @@ class PixivCore {
               }
               const oldHead = chapterTitleLine(st.oldOrder, st.known.title);
               const newHead = chapterTitleLine(st.newOrder, st.known.title);
-              const rec = { st, newMeta: null, oldHead, headChanged: false, textCommitted: false, metaCommitted: false };
+              const rec = { st, newMeta: null, oldHead, hasBom: false, headChanged: false, textCommitted: false, metaCommitted: false };
               committed.push(rec);
               let headChanged = false;
               if (oldHead !== newHead) {
                 const rawTxt = fs.readFileSync(st.tmpPath, 'utf8');
                 const hasBom = rawTxt.charCodeAt(0) === 0xFEFF;
+                rec.hasBom = hasBom;
                 const lines = (hasBom ? rawTxt.slice(1) : rawTxt).replace(/\r\n?/g, '\n').split('\n');
                 if (lines[0] === oldHead) {
                   lines[0] = newHead;
@@ -320,9 +336,9 @@ class PixivCore {
                 if (cm.textCommitted && fs.existsSync(st.newPath)) {
                   if (cm.headChanged) {
                     const rawBack = fs.readFileSync(st.newPath, 'utf8');
-                    const linesBack = rawBack.replace(/\r\n?/g, '\n').split('\n');
+                    const linesBack = (cm.hasBom ? rawBack.replace(/^\uFEFF/, '') : rawBack).replace(/\r\n?/g, '\n').split('\n');
                     linesBack[0] = cm.oldHead;
-                    this.writer.saveText(st.tmpPath, linesBack.join('\n'), { overwrite: true });
+                    this.writer.saveText(st.tmpPath, (cm.hasBom ? '\ufeff' : '') + linesBack.join('\n'), { overwrite: true });
                     fs.unlinkSync(st.newPath);
                   } else {
                     fs.renameSync(st.newPath, st.tmpPath);
@@ -376,8 +392,11 @@ class PixivCore {
         if (fs.existsSync(knownPath)) {
           let shellOnly = false;
           try {
-            const txt = fs.readFileSync(knownPath, 'utf8');
-            if (txt.split(/\r?\n/).slice(1).join('').trim().length === 0) shellOnly = true;
+            const st = fs.statSync(knownPath);
+            if (st.size <= 4096) {
+              const txt = fs.readFileSync(knownPath, 'utf8');
+              if (txt.split(/\r?\n/).slice(1).join('').trim().length === 0) shellOnly = true;
+            }
           } catch (e) { /* 读取失败 → 当作正常存在 */ }
           if (shellOnly) {
             this.log(`章节 ${ch.id} 文件只有标题行（空壳），重新下载`);
@@ -415,12 +434,11 @@ class PixivCore {
           saved++;
           // 章节标题改名且重抓成功时，将旧路径文件（及伴随 .meta.json）归档为 .bak，避免目录残留两份同序号章节
           if (oldKnownPath && !sameFsPath(oldKnownPath, file) && fs.existsSync(oldKnownPath)) {
-            const stamp = Date.now();
-            try { fs.renameSync(oldKnownPath, oldKnownPath + '.' + stamp + '.bak'); } catch (_) { /* ignore */ }
+            archiveFile(oldKnownPath);
             const oldMeta = oldKnownPath.replace(/\.txt$/i, '') + '.meta.json';
             const newMeta = file.replace(/\.txt$/i, '') + '.meta.json';
             if (!sameFsPath(oldMeta, newMeta) && fs.existsSync(oldMeta)) {
-              try { fs.renameSync(oldMeta, oldMeta + '.' + stamp + '.bak'); } catch (_) { /* ignore */ }
+              archiveFile(oldMeta);
             }
           }
         }

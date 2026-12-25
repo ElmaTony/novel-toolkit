@@ -3,6 +3,7 @@
 const vscode = require('vscode');
 const transforms = require('../engine/transforms');
 const { AnalysisWorker, isLargeDocument } = require('../engine/analysis-worker');
+const { readDocLines } = require('../core/doc');
 
 const SOURCE = 'NovelToolkit';
 
@@ -115,9 +116,7 @@ class Checker {
       return publish(cached.result);
     }
     if (!isLargeDocument(doc)) {
-      const lines = [];
-      for (let i = 0; i < doc.lineCount; i++) lines.push(doc.lineAt(i).text);
-      return publish(transforms.scanLines(lines, options));
+      return publish(transforms.scanLines(readDocLines(doc), options));
     }
     const existingJob = this.scanJobs.get(doc);
     const epoch = this.scanEpoch;

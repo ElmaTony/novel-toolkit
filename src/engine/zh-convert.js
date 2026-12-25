@@ -147,7 +147,7 @@ const ZHENG_NEXT = new Set([...'兆象候兵募召收用集聘求询讨伐战税
 // ⑧ 乾
 const QIAN_NEXT = new Set([...'坤隆嘉道元阳天罡卦象爻宅造旦州县陵帝皇王后妃朝国宗门派教宫殿清盛世闼连']);
 const QIAN_PREV_CHECK = new Set([...'大康北南后']);
-const GAN_NEXT = new Set([...'净燥涸旱裂渴涩瘪巴枯脆杯粮果货菜肉鱼贝丝片粉面冰尸柴草花叶洗呕咳笑哭嚎瞪急着等坐看站靠吃拿领股红白酪爹娘妈爸亲']);
+const GAN_NEXT = new Set([...'净燥涸旱裂渴涩瘪巴枯脆杯粮果货菜肉鱼贝丝片粉面冰尸柴草花叶洗呕咳笑哭嚎瞪急着等坐看站靠吃拿领股红白酪爹娘妈爸亲瘦爽躁饭']);
 const GAN_PREFIX_KIN = ['乾儿子', '乾女儿', '乾妹妹', '乾姐姐', '乾哥哥', '乾弟弟', '乾断食'];
 const GAN_PREV_FOOD = new Set([...'饼肉豆鱼果菜笋梅虾茶木']);
 const GAN_FOUR_WORDS = new Set(['外强中乾', '乳臭未乾', '口乾舌燥', '唇乾口燥', '精血枯乾', '天乾物燥', '外乾内湿']);
@@ -214,10 +214,11 @@ const HUA_PLAN_PREV = new Set([...'计筹企规策']);
 const HUA_DRAW_NEXT = new Set([...'面家作廊师卷像册页展板笔风皮舫栋梁眉饼符']);
 
 // ── 12 类分化字判定 ──
-function decideAmbiguous(ch, i, s1, raw, tone, tokenAt) {
+function decideAmbiguous(ch, i, s1, raw, tone, getTokenAt) {
   const n = s1.length;
   const prev = i > 0 ? s1[i - 1] : '';
   const next = i + 1 < n ? s1[i + 1] : '';
+  const resolveTokenAt = () => (typeof getTokenAt === 'function' ? getTokenAt() : getTokenAt);
 
   switch (ch) {
     case '麽': {
@@ -253,7 +254,7 @@ function decideAmbiguous(ch, i, s1, raw, tone, tokenAt) {
       }
       const pair = prev + '覆';
       if (FU_PHRASES.has(pair)) {
-        const tok = tokenAt[i];
+        const tok = resolveTokenAt()[i];
         if (!tok || tok.text.length <= 2 || tok.text.includes(pair)) return '复';
       }
       return '覆';
@@ -407,7 +408,7 @@ function decideAmbiguous(ch, i, s1, raw, tone, tokenAt) {
       if (SHEN_HEAD_CERTAIN_NEXT.has(next) && !SHEN_TITLE_FOLLOW_RE.test(s1.slice(i + 2))) return '沉';
 
       const afterWord = i + 2 < n ? s1[i + 2] : '';
-      const tokAfter = afterWord ? tokenAt[i + 2] : null;
+      const tokAfter = afterWord ? resolveTokenAt()[i + 2] : null;
       const isMultiCharNextWord = !!(
         tokAfter &&
         tokAfter.start === i + 2 &&
@@ -476,7 +477,8 @@ function convertLine(line, options = {}, docCtx = null) {
   // 第 2 阶段: 语境智能判定与纯繁一繁多简分流（下标 1:1 对齐扫描，绝不重复计数）
   const isStrictMode = mode === MODES.STRICT;
   const tone = isStrictMode ? null : computeTone(line, docCtx);
-  const tokenAt = isStrictMode ? null : buildTokenMap(s1);
+  let tokenAt = null;
+  const getTokenAt = isStrictMode ? null : () => (tokenAt || (tokenAt = buildTokenMap(s1)));
   const changes = collect ? [] : null;
   let out = '';
   let i = 0;
@@ -544,7 +546,7 @@ function convertLine(line, options = {}, docCtx = null) {
     // 3. 简繁共用分化字（strict 模式一律原样保留，smart 模式按语境分流）
     const keyCh = rawCh === '徴' ? '徵' : c1;
     if (!isStrictMode && ((AMBIGUOUS_SET.has(c1) && RAW_AMBIGUOUS_SET.has(rawCh)) || rawCh === '徴')) {
-      const c2 = decideAmbiguous(keyCh, i, s1, line, tone, tokenAt);
+      const c2 = decideAmbiguous(keyCh, i, s1, line, tone, getTokenAt);
       const finalCh = rawCh === '徴' && c2 === '徵' ? '徴' : c2;
       out += finalCh;
       if (collect) {
@@ -574,18 +576,18 @@ function t2s(text, options = {}) {
   }
   const eol = text.includes('\r\n') ? '\r\n' : '\n';
   const lines = text.replace(/\r\n?/g, '\n').split('\n');
-  const docCtx = analyzeLinesContext(lines);
+  const docCtx = options.mode === MODES.STRICT ? null : analyzeLinesContext(lines);
   return lines.map((l) => convertLine(l, { ...options, collect: false }, docCtx).output).join(eol);
 }
 
 function t2sDetail(text, options = {}) {
   if (!text) return { output: text, changes: [] };
-  if (!text.includes('\n') && !text.includes('\r')) {
+  if (!text.includes('\r') && !text.includes('\n')) {
     return convertLine(text, { ...options, collect: true }, null);
   }
   const eol = text.includes('\r\n') ? '\r\n' : '\n';
   const lines = text.replace(/\r\n?/g, '\n').split('\n');
-  const docCtx = analyzeLinesContext(lines);
+  const docCtx = options.mode === MODES.STRICT ? null : analyzeLinesContext(lines);
   const outLines = [];
   const allChanges = [];
   for (const l of lines) {
@@ -598,7 +600,7 @@ function t2sDetail(text, options = {}) {
 
 function convertLines(lines, options = {}) {
   const mode = options.mode === MODES.STRICT ? MODES.STRICT : MODES.SMART;
-  const docCtx = analyzeLinesContext(lines);
+  const docCtx = mode === MODES.STRICT ? null : analyzeLinesContext(lines);
   const summary = createChangeSummary();
   const outLines = new Array(lines.length);
   for (let i = 0; i < lines.length; i++) {

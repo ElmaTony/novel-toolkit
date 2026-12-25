@@ -152,13 +152,35 @@ function registerOrganizeCommands({ reg, panel, checker, cfg }) {
     if (!editor) {
       return noDoc();
     }
-    const srcLines = docLines(editor.document);
-    const r = transforms.mergeLines(srcLines, {
+    const doc = editor.document;
+    const options = {
       indentStartsParagraph: cfg().get('indentStartsParagraph', true),
       smartParagraphs: cfg().get('smartParagraphs', true),
       keepBlankLines: cfg().get('keepBlankLines', true),
       chapterPattern: cfg().get('chapterPattern')
-    });
+    };
+    let srcLines;
+    let r;
+    if (isLargeDocument(doc)) {
+      const startVersion = doc.version;
+      const text = typeof docText === 'function' ? docText(doc) : docLines(doc).join('\n');
+      srcLines = text.replace(/\r\n?/g, '\n').split('\n');
+      const runMerge = () => organizeWorker().run('merge', { text, options });
+      try {
+        r = typeof vscode.window.withProgress === 'function'
+          ? await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: '合并段内换行（大文件后台处理中…）' }, runMerge)
+          : await runMerge();
+      } catch (err) {
+        return vscode.window.showErrorMessage('合并段内换行失败：' + ((err && err.message) || err));
+      }
+      if (doc.isClosed) return noDoc();
+      if (startVersion !== undefined && doc.version !== startVersion) {
+        return vscode.window.showWarningMessage('合并期间文档内容已变化，请重新运行合并段内换行');
+      }
+    } else {
+      srcLines = docLines(doc);
+      r = transforms.mergeLines(srcLines, options);
+    }
     const nextLines = r.lines.length ? r.lines : [''];
     if (nextLines.length === srcLines.length && nextLines.every((l, idx) => l === srcLines[idx])) {
       const hint = r.indentParagraphs > 0

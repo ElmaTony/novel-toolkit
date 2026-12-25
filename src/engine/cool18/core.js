@@ -223,10 +223,11 @@ class Cool18Core {
     return parseSearchResults(page);
   }
 
-  // 返回 { count, outDir, files, aborted }
+  // 返回 { count, outDir, files, aborted, missing, failed }
   async scrape(entries, { deep = false, signal = null, onProgress = () => {} } = {}) {
     const items = [];
     const failed = [];
+    let missing = [];
     if (deep) {
       if (entries.length > 1) {
         this.log('提示: 爬全本模式仅从第 1 个链接出发自动跟随章节链接（共传入 ' + entries.length + ' 条，其余请用“按列表批量”）');
@@ -239,61 +240,65 @@ class Cool18Core {
         const bm = String(u || '').match(/cool18\.com\/(bbs\d+)\//i);
         return bm ? bm[1].toLowerCase() : 'bbs4';
       };
+      const tidKey = (board, tid) => board + ':' + String(tid);
       const collectChildLinks = async (thread, currentTid, currentUrl) => {
         const merged = [];
         const added = new Set();
         const board = boardOf(currentUrl);
         const pushUnique = (lk) => {
           const tidStr = String(lk.tid);
-          if (!tidStr || added.has(tidStr) || seen.has(tidStr)) return;
-          added.add(tidStr);
+          const key = tidKey(board, tidStr);
+          if (!tidStr || added.has(key) || seen.has(key)) return;
+          added.add(key);
           merged.push(lk);
         };
         for (const lk of thread.links || []) pushUnique(lk);
         const treeTid = thread.rootTid || currentTid;
-        const treeKey = treeTid ? String(treeTid) : '';
-        const isRootPost = !!(treeKey && currentTid && String(currentTid) === treeKey);
+        const treeKey = treeTid ? tidKey(board, treeTid) : '';
+        const isRootPost = !!(treeTid && currentTid && String(currentTid) === String(treeTid));
         if (thread.rootTid && currentTid && !isRootPost && !seen.has(treeKey)) {
-          queue.push({ url: boardBase(board) + thread.rootTid, via: '', base: null, offset: 0, span: 1, vol: 0 });
+          const rootUrl = boardBase(board) + thread.rootTid;
+          if (!queue.some((q) => q.url === rootUrl)) {
+            queue.unshift({ url: rootUrl, via: '', base: null, offset: 0, span: 1, vol: 0 });
+          }
         }
         if (thread.hasChildList && treeKey) {
           let cached = fetchedChildTrees.get(treeKey);
           if (!cached) {
             try {
-              const rawTree = await this.fetchPage(boardChildListBase(board) + treeKey, {
+              const rawTree = await this.fetchPage(boardChildListBase(board) + treeTid, {
                 proxy: this.proxy,
                 retries: Math.min(2, this.maxRetries),
                 signal,
                 log: this.log,
                 referer: currentUrl,
               });
-              cached = { rawTree, filteredByRoot: false };
+              cached = { rawTree, filteredByRoot: false, filteredNonRoot: false };
               fetchedChildTrees.set(treeKey, cached);
             } catch (childErr) {
               if ((signal && signal.aborted) || /已取消/.test(childErr.message)) {
                 throw childErr;
               }
-              this.log('[跟帖续章] 获取失败(tid=' + treeKey + '): ' + childErr.message);
+              this.log('[跟帖续章] 获取失败(tid=' + treeTid + '): ' + childErr.message);
             }
           }
-          if (cached && (!cached.filteredByRoot || !isRootPost)) {
-            const wasFilteredByRoot = cached.filteredByRoot;
-            if (!wasFilteredByRoot) {
-              const filtered = filterFollowupChapters(cached.rawTree, {
-                tid: currentTid,
-                rootTid: thread.rootTid,
-                title: thread.title,
-                author: thread.author,
-                uid: thread.uid,
-              });
-              if (isRootPost) cached.filteredByRoot = true;
-              if (filtered.links.length) {
-                this.log(isRootPost
-                  ? '[跟帖续章] 按主帖信息筛选出 ' + filtered.links.length + ' 个续更子帖（已过滤 ' + filtered.filteredCount + ' 条普通回复）'
-                  : '[跟帖续章] 发现 ' + filtered.links.length + ' 个续更子帖（已过滤 ' + filtered.filteredCount + ' 条普通回复）');
-              }
-              for (const lk of filtered.links) pushUnique(lk);
+          const needFilter = cached && (isRootPost ? !cached.filteredByRoot : (!cached.filteredByRoot && !cached.filteredNonRoot));
+          if (needFilter) {
+            const filtered = filterFollowupChapters(cached.rawTree, {
+              tid: currentTid,
+              rootTid: thread.rootTid,
+              title: thread.title,
+              author: thread.author,
+              uid: thread.uid,
+            });
+            if (isRootPost) cached.filteredByRoot = true;
+            else cached.filteredNonRoot = true;
+            if (filtered.links.length) {
+              this.log(isRootPost
+                ? '[跟帖续章] 按主帖信息筛选出 ' + filtered.links.length + ' 个续更子帖（已过滤 ' + filtered.filteredCount + ' 条普通回复）'
+                : '[跟帖续章] 发现 ' + filtered.links.length + ' 个续更子帖（已过滤 ' + filtered.filteredCount + ' 条普通回复）');
             }
+            for (const lk of filtered.links) pushUnique(lk);
           }
         }
         return merged;
@@ -306,12 +311,14 @@ class Cool18Core {
         const item = queue.shift();
         const url = item.url;
         const via = item.via || '';
+        const curBoard = boardOf(url);
         const tm = url.match(/tid=(\d+)/i);
-        if (tm && seen.has(tm[1])) {
+        const curKey = tm ? tidKey(curBoard, tm[1]) : '';
+        if (curKey && seen.has(curKey)) {
           continue;
         }
-        if (tm) {
-          seen.add(tm[1]);
+        if (curKey) {
+          seen.add(curKey);
         }
         let t;
         visitedPages++;
@@ -327,7 +334,7 @@ class Cool18Core {
           if (!e.noRetry && retry <= 2) {
             // 单页 fetch 内部已重试过；失败重排队再试两轮，缓解瞬时抽风造成的缺章
             this.log('[重试排队 ' + retry + '/2] ' + url + ': ' + e.message);
-            if (tm) { seen.delete(tm[1]); }
+            if (curKey) { seen.delete(curKey); }
             queue.push(Object.assign({}, item, { retry }));
             if (!(await waitNext(this._nextDelay(), signal))) {
               this.log('[停止] 用户中断');
@@ -377,10 +384,9 @@ class Cool18Core {
               this.log('[跳过] 第 ' + vol + ':' + chapStart + ' 章的重复帖: ' + t.title.slice(0, 30));
             }
             prev.childCount = Math.max(prev.childCount || 0, allLinks.length);
-            const curBoard = boardOf(url);
             const dupSpan = 1 / (allLinks.length + 1);
             allLinks.forEach((link, index) => {
-              if (!seen.has(String(link.tid))) {
+              if (!seen.has(tidKey(curBoard, link.tid))) {
                 queue.push({ url: boardBase(curBoard) + link.tid, via: link.text, base: chapEnd, offset: dupSpan * (index + 1), span: dupSpan, vol });
               }
             });
@@ -403,7 +409,6 @@ class Cool18Core {
         onProgress('[' + items.length + '] ' + t.title + '（正文 ' + t.body.length + ' 字，帖内/跟帖链接 ' + allLinks.length + ' 条）');
         this.log('[' + items.length + '] ' + t.title + '  (正文 ' + t.body.length + ' 字, 帖内/跟帖链接 ' + allLinks.length + ' 条)');
         // 子链接继承位置: 父帖卷号 + 排序位置 + 按当前槽宽均分偏移，保证任意层深恒小于下一章
-        const curBoard = boardOf(url);
         const linkCount = allLinks.length;
         const parentSpan = numbered ? 1 : (item.span || 1);
         const childSpan = parentSpan / (linkCount + 1);
@@ -411,7 +416,7 @@ class Cool18Core {
         const childVol = numbered ? vol : itemVol;
         for (let li = 0; li < linkCount; li++) {
           const lk = allLinks[li];
-          if (!seen.has(String(lk.tid))) {
+          if (!seen.has(tidKey(curBoard, lk.tid))) {
             queue.push({
               url: boardBase(curBoard) + lk.tid,
               via: lk.text,
@@ -433,7 +438,7 @@ class Cool18Core {
       items.sort((a, b) =>
         (a.key[0] - b.key[0]) || (a.key[1] - b.key[1]) || (a.key[2] - b.key[2]) || (a.key[3] - b.key[3]) || (a.key[4] - b.key[4]));
       // 缺章检测: 按卷检查章号覆盖, 卷与章的缺口都大声报告
-      const missing = findGaps(items);
+      missing = findGaps(items);
       if (missing.length) {
         this.log('⚠ 缺章检测: ' + missing.join('；') + ' —— 可能是源帖之间没有互相链接该章、或当时抓取失败。重跑一次抓取可尝试补齐（已抓章节会跳过）。');
       }
@@ -498,7 +503,7 @@ class Cool18Core {
       writeMergedCool18(out, mergedName, merged.join('\n\n') + '\n', (m) => this.log(m));
     }
     this.log('完成: 共 ' + items.length + ' 帖 -> ' + out + (aborted ? '（已中断，仅保存已抓部分）' : ''));
-    return { count: items.length, outDir: out, files, aborted, missing: findGaps(items), failed };
+    return { count: items.length, outDir: out, files, aborted, missing, failed };
   }
 }
 

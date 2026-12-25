@@ -3195,6 +3195,350 @@ async function main() {
     eq(t2s('晾乾的衣服放在烘乾机旁，他怀揣著《秘笈》，李白著《蜀道难》'), '晾干的衣服放在烘干机旁，他怀揣着《秘笈》，李白著《蜀道难》', 'zh-convert 晾乾的/烘乾机/怀揣著转正确且保留李白著');
   }
 
+  // ── 17. v0.20.11 公共 HTTP 层、抓取缺陷修复、引擎边界与性能优化回归 ──
+  {
+    const { parseRetryAfter } = require('../src/engine/proxy');
+    const { requestHttpBuffer } = require('../src/engine/http');
+    const { Fetcher: PxFetcher } = require('../src/engine/pixiv/fetcher');
+    const { extractThread: extC18, filterFollowupChapters: filterC18, parseEntries: parseC18 } = require('../src/engine/cool18/parse');
+    const { Cool18Core: C18Core } = require('../src/engine/cool18/core');
+    const { PixivCore: PxCore17 } = require('../src/engine/pixiv/index');
+    const { readDocLines, findTabViewColumn } = require('../src/core/doc');
+    const { MODES, t2s: t2s17, convertLines: conv17 } = require('../src/engine/zh-convert');
+    const { BatchProcessor: Batch17 } = require('../src/service/batch');
+
+    // 17.1 parseRetryAfter 支持纯数字秒与 RFC HTTP-date，并正确夹紧边界与拒绝非法值
+    eq(parseRetryAfter('10', { minMs: 2000, maxMs: 60000 }), 10000, 'parseRetryAfter 整数秒解析');
+    eq(parseRetryAfter('1', { minMs: 5000, maxMs: 60000 }), 5000, 'parseRetryAfter 低于 minMs 自动抬升');
+    eq(parseRetryAfter('999', { minMs: 2000, maxMs: 60000 }), 60000, 'parseRetryAfter 超出 maxMs 自动截断');
+    eq(parseRetryAfter('0'), null, 'parseRetryAfter 0 秒返回 null');
+    eq(parseRetryAfter('invalid-date'), null, 'parseRetryAfter 非法文本返回 null');
+    const futureDate = new Date(Date.now() + 12000).toUTCString();
+    const parsedFuture = parseRetryAfter(futureDate, { minMs: 2000, maxMs: 60000 });
+    eq(parsedFuture >= 8000 && parsedFuture <= 13000, true, 'parseRetryAfter 支持 RFC HTTP-date 格式');
+    eq(parseRetryAfter(new Date(Date.now() - 5000).toUTCString()), null, 'parseRetryAfter 过期 HTTP-date 返回 null');
+
+    // 17.2 requestHttpBuffer 直连与 302 透传
+    const httpMod = require('http');
+    const srv17 = httpMod.createServer((req, res) => {
+      if (req.url === '/redir') {
+        res.writeHead(302, { Location: '/ok' });
+        res.end('redirect body');
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'text/plain' });
+      res.end('hello-http');
+    });
+    await new Promise((r) => srv17.listen(0, '127.0.0.1', r));
+    const port17 = srv17.address().port;
+    try {
+      const redirRes = await requestHttpBuffer('http://127.0.0.1:' + port17 + '/redir', { acceptRedirects: true });
+      eq([redirRes.status, redirRes.location, redirRes.buffer.length], [302, '/ok', 0], 'requestHttpBuffer acceptRedirects 立即返回跳转且不读正文');
+      const okRes = await requestHttpBuffer('http://127.0.0.1:' + port17 + '/ok', {});
+      eq([okRes.status, okRes.buffer.toString('utf8')], [200, 'hello-http'], 'requestHttpBuffer 正常直连读取正文');
+    } finally {
+      await new Promise((r) => srv17.close(r));
+    }
+
+    // 17.3 Pixiv Fetcher: 并发排队响应取消 + HTTP 200 非 JSON HTML 分类提示
+    const qf = new PxFetcher({ concurrency: 1, intervalMs: 200 });
+    const ac17 = new AbortController();
+    qf._active = 1;
+    qf.signal = ac17.signal;
+    const waitAcq = qf._acquire();
+    eq(qf._queue.length, 1, 'Pixiv Fetcher 满并发时进入等待队列');
+    ac17.abort();
+    await assert.rejects(waitAcq, /已取消/); pass++;
+    eq(qf._queue.length, 0, 'Pixiv Fetcher 取消后从等待队列移出句柄');
+
+    const hf = new PxFetcher({ maxRetries: 0 });
+    hf._request = async () => ({ status: 200, headers: { 'content-type': 'text/html' }, text: '<html><body>Challenge</body></html>', json: null });
+    await assert.rejects(() => hf.getJson('https://www.pixiv.net/ajax/novel/1'), (e) => e.kind === 'blocked' && /非 JSON 页面/.test(e.message)); pass++;
+    hf._request = async () => ({ status: 200, headers: { 'content-type': 'text/html' }, text: '<html><body>Please login</body></html>', json: null });
+    await assert.rejects(() => hf.getJson('https://www.pixiv.net/ajax/novel/1'), (e) => e.kind === 'api' && /非 JSON 页面/.test(e.message)); pass++;
+
+    // 17.4 cool18: uid='0' 匿名回复不误判同楼主 + 跨站 URL 过滤 + 非主帖反查主帖插队与跟帖树去重筛选
+    const anonThread = extC18('<html><h1 class="main-title">【匿名书】第1章</h1><div class="sender">送交者: <a>路人甲</a></div><pre>　　正文。</pre><script>var info={"uid":"0"};</script></html>');
+    eq(anonThread.uid, '', 'cool18 extractThread 过滤无效 uid=0');
+    const validThread = extC18('<html><h1 class="main-title">【实名书】第1章</h1><div class="sender">送交者: <a href="?uid=8899">作者乙</a></div><pre>　　正文。</pre></html>');
+    eq(validThread.uid, '8899', 'cool18 extractThread 提取有效非零发帖者 uid');
+    const filteredAnon = filterC18([
+      { tid: 2, uid: '0', username: '匿名网友', subject: '水贴回复', size: 800 },
+      { tid: 3, uid: '0', username: '另一匿名', subject: '【匿名书】第2章', size: 2000 },
+    ], { tid: 1, uid: '0', author: '路人甲', title: '【匿名书】第1章' });
+    eq(filteredAnon.links.map((x) => x.tid), [3], 'cool18 filterFollowupChapters 不把 uid=0 互判为同楼主');
+
+    const ignoredLogs = [];
+    const c18Entries = parseC18([
+      'https://example.com/forum?tid=123456',
+      'https://www.cool18.com/bbs4/index.php?app=forum&act=threadview&tid=222222',
+      'https://www.6park.com/news/index.php?tid=333333',
+      'tid=444444',
+    ].join('\n'), (m) => ignoredLogs.push(m));
+    eq(c18Entries.map((u) => u.match(/tid=(\d+)/)[1]), ['222222', '333333', '444444'], 'cool18 parseEntries 屏蔽外部站点 tid 并保留 cool18/6park/裸 tid');
+    eq(ignoredLogs.some((l) => l.includes('[忽略]')), true, 'cool18 parseEntries 记录被忽略的外部链接');
+
+    const c18Order = [];
+    const c18Log = [];
+    const c18RootHtml = '<html><h1 class="main-title">【主帖书】(1-1)</h1><div>送交者: <a>楼主X</a></div><div id="content-section"><pre>　　第一章正文。</pre></div><ul class="thread-list"></ul></html>';
+    const c18Sub1Html = '<html><h1 class="main-title">续篇一</h1><div>送交者: <a>热心人A</a></div><div id="content-section"><pre>　　子帖一。</pre></div><input name="rootid" value="500"><ul class="thread-list"></ul></html>';
+    const c18Sub2Html = '<html><h1 class="main-title">续篇二</h1><div>送交者: <a>热心人B</a></div><div id="content-section"><pre>　　子帖二。</pre></div><input name="rootid" value="500"><ul class="thread-list"></ul></html>';
+    const c18Sub3Html = '<html><h1 class="main-title">【主帖书】第2章</h1><div>送交者: <a>楼主X</a></div><div id="content-section"><pre>　　第二章正文。</pre></div><input name="rootid" value="500"><ul class="thread-list"></ul></html>';
+    const c18Tree = JSON.stringify([
+      { tid: 501, uid: '11', username: '热心人A', subject: '续篇一', size: 1600 },
+      { tid: 502, uid: '12', username: '热心人B', subject: '续篇二', size: 1600 },
+      { tid: 503, uid: '99', username: '楼主X', subject: '【主帖书】第2章', size: 1600 },
+    ]);
+    const c18Core17 = new C18Core({
+      outputRoot: folder('c18-v17'),
+      delayMs: 0,
+      log: (m) => c18Log.push(m),
+      fetchPage: async (url) => {
+        if (url.includes('act=achildlist&tid=500')) return c18Tree;
+        const tid = url.match(/tid=(\d+)/)[1];
+        c18Order.push(tid);
+        if (tid === '500') return c18RootHtml;
+        if (tid === '501') return c18Sub1Html;
+        if (tid === '502') return c18Sub2Html;
+        return c18Sub3Html;
+      },
+    });
+    const c18Res17 = await c18Core17.scrape(['https://www.cool18.com/bbs4/index.php?app=forum&act=threadview&tid=501'], { deep: true });
+    eq(c18Order[0] + ',' + c18Order[1], '501,500', 'cool18 非主帖发现 rootTid 后立即插队优先抓取主帖');
+    eq(c18Res17.count >= 2, true, 'cool18 非主帖反查主帖正常抓回后续章节');
+    eq(c18Log.filter((m) => m.includes('发现 ')).length <= 1, true, 'cool18 跟帖树对非主帖仅筛选一次不刷屏');
+
+    // 17.5 PixivCore: 强制标记 API 异常保留供重试、归档防撞名 + 重排失败回滚保留 BOM + >4KB 跳过空壳读盘
+    const pxForceRoot = folder('px17-force');
+    const pxForceCore = new PxCore17({ outputRoot: pxForceRoot, saveUrlNote: false });
+    pxForceCore.api = {
+      async novel() { throw new Error('网络中断'); },
+      async seriesAll() { throw new Error('接口失败'); },
+    };
+    pxForceCore.clearNovel('101');
+    pxForceCore.clearSeries('202');
+    await assert.rejects(() => pxForceCore.downloadNovel('101'), /网络中断/); pass++;
+    await assert.rejects(() => pxForceCore.downloadSeries('202'), /接口失败/); pass++;
+    eq([pxForceCore.forceNovels.has('101'), pxForceCore.forceSeries.has('202')], [true, true], 'PixivCore API 断网时保留强制重抓标记以便重试生效');
+    pxForceCore.api = {
+      async novel() { return { id: '101', title: '单篇', userId: '1', userName: '作者', content: '新内容', tags: [] }; },
+      async seriesAll() { return { meta: { id: '202', title: '系列', userId: '1', userName: '作者', publishedContentCount: 0 }, chapters: [] }; },
+    };
+    await pxForceCore.downloadNovel('101');
+    await pxForceCore.downloadSeries('202');
+    eq([pxForceCore.forceNovels.has('101'), pxForceCore.forceSeries.has('202')], [false, false], 'PixivCore 进入写盘阶段后清理强制重抓标记');
+
+    const pxBomRoot = folder('px17-bom-rollback');
+    const pxBomCore = new PxCore17({ outputRoot: pxBomRoot, saveUrlNote: false });
+    const pxBomDir = pxBomCore.writer.seriesDir('作者', '1', '回滚系列', '303');
+    const ch1Bom = pxBomCore.writer.chapterPathInDir(pxBomDir, 1, '甲');
+    fs.writeFileSync(ch1Bom, '\uFEFF第1话 甲\r\n\r\n正文甲。\r\n', 'utf8');
+    fs.writeFileSync(ch1Bom.replace(/\.txt$/i, '.meta.json'), '{"series":{"order":1}}', 'utf8');
+    pxBomCore.writer.manifest.series['303'] = {
+      title: '回滚系列', author: '作者', userId: '1', dir: pxBomCore.writer.relative(pxBomDir), count: 1,
+      files: [{ id: '1', order: 1, title: '甲', file: pxBomCore.writer.relative(ch1Bom) }],
+    };
+    pxBomCore.api = {
+      async seriesAll() { return { meta: { id: '303', title: '回滚系列', userId: '1', userName: '作者', publishedContentCount: 2 }, chapters: [{ id: '9', order: 1 }, { id: '1', order: 2 }] }; },
+      async novel() { return { id: '9', title: '序', userId: '1', userName: '作者', content: '新内容', tags: [] }; },
+    };
+    // 注入 saveText 第二次（写 .meta.json）抛错，触发回滚
+    const origSaveText = pxBomCore.writer.saveText.bind(pxBomCore.writer);
+    let saveCalls = 0;
+    pxBomCore.writer.saveText = (f, t, opts) => {
+      if (String(f).endsWith('.meta.json')) {
+        saveCalls++;
+        if (saveCalls === 1) throw new Error('模拟 meta 写入失败');
+      }
+      return origSaveText(f, t, opts);
+    };
+    await pxBomCore.downloadSeries('303');
+    const restoredContent = fs.readFileSync(ch1Bom, 'utf8');
+    eq(restoredContent.charCodeAt(0) === 0xFEFF && restoredContent.includes('第1话 甲'), true, 'downloadSeries 重排失败回滚保留 UTF-8 BOM');
+
+    // >4KB 已存章节跳过 readFileSync 空壳检测
+    const pxBigRoot = folder('px17-skip-read');
+    const pxBigCore = new PxCore17({ outputRoot: pxBigRoot, saveUrlNote: false });
+    const pxBigDir = pxBigCore.writer.seriesDir('作者', '1', '长系列', '404');
+    const bigChPath = pxBigCore.writer.chapterPathInDir(pxBigDir, 1, '长章');
+    const bigMergedPath = path.join(pxBigDir, '_合并.txt');
+    fs.writeFileSync(bigChPath, '第1话 长章\r\n\r\n' + '正文'.repeat(2500), 'utf8');
+    fs.writeFileSync(bigMergedPath, '已合并\r\n', 'utf8');
+    pxBigCore.writer.manifest.series['404'] = {
+      title: '长系列', author: '作者', userId: '1', dir: pxBigCore.writer.relative(pxBigDir), count: 1,
+      mergedFile: pxBigCore.writer.relative(bigMergedPath),
+      files: [{ id: '1', order: 1, title: '长章', file: pxBigCore.writer.relative(bigChPath) }],
+    };
+    pxBigCore.api = {
+      async seriesAll() { return { meta: { id: '404', title: '长系列', userId: '1', userName: '作者', publishedContentCount: 1 }, chapters: [{ id: '1', order: 1 }] }; },
+      async novel() { throw new Error('不应重下已有长章'); },
+    };
+    const origReadFileSync = fs.readFileSync;
+    let bigChReads = 0;
+    fs.readFileSync = function (p, ...rest) {
+      if (String(p) === bigChPath) bigChReads++;
+      return origReadFileSync.call(this, p, ...rest);
+    };
+    try {
+      const bigRes = await pxBigCore.downloadSeries('404');
+      eq([bigRes.skipped, bigChReads], [1, 0], 'downloadSeries >4KB 已存章节跳过空壳 readFileSync');
+    } finally {
+      fs.readFileSync = origReadFileSync;
+    }
+
+    // 17.6 ScrapeManager.snapshot 0/N 显示 + pixivSetCookie 拦截换行与过短 PHPSESSID
+    const snapRoot = folder('px17-snap');
+    fs.writeFileSync(path.join(snapRoot, 'pixiv-manifest.json'), JSON.stringify({
+      novels: {},
+      series: { '1': { title: '失败系列', author: 'A', count: 10, files: [] } },
+    }), 'utf8');
+    const { ScrapeManager: SM17 } = load('src/service/scrape.js', {
+      vscode: {
+        workspace: { getConfiguration: () => ({ get: (_k, d) => d, inspect: () => undefined }) },
+        window: { createOutputChannel: () => ({ appendLine() {}, show() {}, dispose() {} }) },
+      },
+    });
+    const sm17 = new SM17({ subscriptions: [], globalState: { get: () => [], update: async () => {} } });
+    sm17.pixivOutputRoot = () => snapRoot;
+    sm17.cool18OutputRoot = () => snapRoot;
+    eq(sm17.snapshot().series[0].count, '0/10', 'ScrapeManager.snapshot 对 0/N 未抓完系列保留进度格式');
+
+    const ckErrors = [];
+    let ckInput = 'PHPSESSID=1234567890abcdef\r\nevil=1';
+    const ckCmds = {};
+    load('src/commands/scrape.js', {
+      vscode: {
+        window: { showInputBox: async () => ckInput, showErrorMessage: async (m) => ckErrors.push(m), showWarningMessage: async () => {}, showInformationMessage: async () => {} },
+      },
+      '../service/scrape': {},
+    }).registerScrapeCommands({ reg: (n, fn) => { ckCmds[n] = fn; }, panel: { postScrapeState() {} }, scrape: { setCookie: async () => { throw new Error('不应保存非法 Cookie'); } } });
+    await ckCmds.pixivSetCookie();
+    eq(ckErrors.some((m) => /换行或控制字符/.test(m)), true, 'pixivSetCookie 拦截换行注入');
+    ckErrors.length = 0;
+    ckInput = 'PHPSESSID=short123';
+    await ckCmds.pixivSetCookie();
+    eq(ckErrors.some((m) => /不像 PHPSESSID/.test(m)), true, 'pixivSetCookie 拦截过短 PHPSESSID 值');
+
+    // 17.7 chapters.js 真实卷号警告 + transforms.js ’00s/’n’ 豁免 + zh-convert 乾瘦/乾爽/乾躁/乾飯
+    const realVolWarn = chapters.chapterGaps(['序卷', '第一章', '第二章', '第一卷', '第一章', '第二章', '第三章', '第三卷', '第二章']);
+    eq(realVolWarn.warnings.some((w) => w.includes('第3卷从第2章起')), true, 'chapterGaps 无编号卷后的次卷警告使用真实卷号');
+    eq(transforms.quoteIssues('In the ’00s and ’10s, Rock ’n’ roll thrived.'), [], 'quoteIssues 豁免 ’00s/’10s 与 Rock ’n’ roll');
+    eq(t2s17('他显得乾瘦，天气乾爽，皮肤乾躁，桌上有一碗乾飯。'), '他显得干瘦，天气干爽，皮肤干躁，桌上有一碗干饭。', 'zh-convert 正确转换 乾瘦/乾爽/乾躁/乾飯');
+    eq(conv17(['著書乾坤'], { mode: MODES.STRICT }).lines[0], '著书乾坤', 'zh-convert strict 模式跳过全文基调预扫描后仍精确转换');
+
+    // 17.8 readDocLines / findTabViewColumn / 大文件 merge 后台 + 版本变动拦截 / Batch 即时取消 / Panel refresh scope
+    eq(readDocLines({ lineCount: 0, getText: () => { throw new Error('不应读取'); } }), [], 'readDocLines 空文档直接返回 []');
+    eq(readDocLines({ lineCount: 3, getText: () => 'a\r\nb\rc' }), ['a', 'b', 'c'], 'readDocLines 优先 getText 单次切分兼容 CRLF/CR');
+    eq(findTabViewColumn({ toString: () => 'file:///t.txt' }, { all: [{ viewColumn: 2, tabs: [{ input: { uri: { toString: () => 'file:///t.txt' } } }] }] }), 2, 'doc.findTabViewColumn 精准返回标签所在栏位');
+
+    const orgCmds17 = {};
+    const orgWarns17 = [];
+    const bigMergeDoc = {
+      uri: { scheme: 'file', toString: () => 'file:///bigmerge.txt' },
+      eol: 1, version: 1, isClosed: false, lineCount: 9000,
+      getText: () => Array(9000).fill('  正文').join('\n'),
+      lineAt: () => ({ text: '  正文' }),
+    };
+    const orgLoaded17 = load('src/commands/organize.js', {
+      vscode: {
+        EndOfLine: { CRLF: 2, LF: 1 },
+        ProgressLocation: { Notification: 1 },
+        window: {
+          withProgress: async (_o, fn) => fn(),
+          showWarningMessage: async (m) => orgWarns17.push(m),
+          showErrorMessage: async (m) => orgWarns17.push(m),
+          showInformationMessage: async () => {},
+        },
+        workspace: { applyEdit: async () => true },
+        WorkspaceEdit: function () { this.replace = () => {}; },
+        Range: function () {},
+      },
+      '../core/editor': {
+        isDocEditor: () => true,
+        docLines: (d) => d.getText().split(/\r\n|\n|\r/),
+        docText: (d) => d.getText(),
+        eolOf: () => '\n',
+        applyLines: async () => true,
+        noDoc: () => {},
+      },
+      '../engine/analysis-worker': {
+        isLargeDocument: () => true,
+        AnalysisWorker: function () {
+          this.run = async (kind) => {
+            eq(kind, 'merge', '大文件 merge 走后台 AnalysisWorker');
+            bigMergeDoc.version = 2; // 模拟后台执行期间文档被编辑
+            return { lines: ['  正文'], merged: 1, paragraphs: 1, indentParagraphs: 1 };
+          };
+          this.dispose = () => {};
+        },
+      },
+    });
+    orgLoaded17.registerOrganizeCommands({
+      reg: (n, fn) => { orgCmds17[n] = fn; },
+      panel: { editor: () => ({ document: bigMergeDoc }) },
+      checker: {},
+      cfg: () => ({ get: (_k, d) => d }),
+    });
+    await orgCmds17.merge();
+    eq(orgWarns17.some((m) => /文档内容已变化/.test(m)), true, '大文件 merge 后台期间版本变动中止写回');
+    orgLoaded17.disposeOrganize();
+
+    // BatchProcessor 大文件取消立即 dispose worker
+    const bDir17 = folder('batch17-cancel');
+    fs.writeFileSync(path.join(bDir17, 'huge.txt'), 'a'.repeat(520000), 'utf8');
+    let workerDisposed = false;
+    const { BatchProcessor: MockBatch17 } = load('src/service/batch.js', {
+      '../engine/analysis-worker': {
+        AnalysisWorker: function () {
+          let rejPending;
+          this.run = () => new Promise((_res, rej) => { rejPending = rej; });
+          this.dispose = () => {
+            workerDisposed = true;
+            if (rejPending) rejPending(new Error('分析器已关闭'));
+          };
+        },
+      },
+    });
+    const bAc17 = new AbortController();
+    const bp17 = new MockBatch17();
+    const bPromise = bp17.processFolder(bDir17, { signal: bAc17.signal });
+    setTimeout(() => bAc17.abort(), 30);
+    const bRes17 = await bPromise;
+    eq([workerDisposed, !!bRes17.cancelled, bRes17.errors.length], [true, true, 0], 'BatchProcessor 取消大文件任务时立即 dispose worker 且不计入错误');
+
+    // PanelManager: refresh({ scope: 'scrape' }) 不重扫目录，且 update 复用缓存 enriched num
+    let updateCalls17 = 0;
+    let scrapeCalls17 = 0;
+    const pDoc17 = { version: 1, lineCount: 2, isClosed: false, fileName: 'a.txt', isDirty: false, uri: { toString: () => 'file:///a.txt' }, getText: () => '第一章 始\n正文' };
+    const pEd17 = { document: pDoc17, selection: { active: { line: 0 } } };
+    const pMsgs17 = [];
+    const { PanelManager: PM17 } = load('src/ui/panel.js', {
+      vscode: {
+        window: {
+          activeTextEditor: pEd17,
+          createStatusBarItem: () => ({ show() {}, hide() {} }),
+          createOutputChannel: () => ({ appendLine() {}, show() {} }),
+        },
+        workspace: { getConfiguration: () => ({ get: (_k, d) => d }) },
+        commands: { executeCommand: async () => {} },
+        StatusBarAlignment: { Right: 1 },
+      },
+      '../service/scrape': { parseCool18Entries: () => [], parsePixivInput: () => [] },
+    });
+    const pm17 = new PM17({ subscriptions: [] }, { appliesTo: () => true, counts: () => ({ ws: 0, mid: 0, short: 0, quote: 0, ready: true }) }, { log() {} });
+    pm17.panel = { webview: { postMessage: (m) => pMsgs17.push(m) } };
+    pm17.postScrapeState = () => { scrapeCalls17++; };
+    await pm17.update();
+    const cached17 = pm17.chapterCache.get(pDoc17);
+    eq(Array.isArray(cached17 && cached17.enriched) && cached17.enriched[0].num === 1, true, 'PanelManager update 缓存预计算章节编号 num');
+    const origUpdate17 = pm17.update.bind(pm17);
+    pm17.update = async () => { updateCalls17++; return origUpdate17(); };
+    await pm17.handle({ command: 'refresh', scope: 'scrape' });
+    eq([updateCalls17, scrapeCalls17], [0, 1], 'PanelManager refresh(scope=scrape) 仅刷新抓取状态不重扫目录');
+    await pm17.handle({ command: 'refresh' });
+    eq([updateCalls17, scrapeCalls17], [1, 2], 'PanelManager 无 scope refresh 仍全量刷新');
+  }
+
   console.log('===== 审查回归：通过 ' + pass + '，失败 0 =====');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

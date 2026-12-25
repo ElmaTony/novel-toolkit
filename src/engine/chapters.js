@@ -303,27 +303,30 @@ function chapterNumber(title) {
 // 分卷检查编号连续性: 每卷内提取编号, 找 [min,max] 间缺失; 无编号章不计入
 function chapterGaps(lines, pattern) {
   const entries = chapterEntries(lines, pattern);
-  const rawGroups = [[]];
+  const rawGroups = [{ entries: [], volNum: null }];
   let groupVol = null;
   let groupHasNumbered = false;
   for (const e of entries) {
     if (e.kind === 'volume') {
-      rawGroups.push([]);
       const hit = extractLeadingVolume(e.title);
-      groupVol = hit ? hit.vol : null;
+      const vol = hit ? hit.vol : null;
+      rawGroups.push({ entries: [], volNum: vol });
+      groupVol = vol;
       groupHasNumbered = false;
     } else {
       const hit = extractLeadingVolume(e.title);
       const lineVol = hit ? hit.vol : null;
       if (lineVol !== null) {
         const cur = rawGroups[rawGroups.length - 1];
-        if (cur.length && ((groupVol !== null && lineVol !== groupVol) || (groupVol === null && groupHasNumbered))) {
-          rawGroups.push([]);
+        if (cur.entries.length && ((groupVol !== null && lineVol !== groupVol) || (groupVol === null && groupHasNumbered))) {
+          rawGroups.push({ entries: [], volNum: lineVol });
           groupHasNumbered = false;
+        } else if (cur.volNum === null) {
+          cur.volNum = lineVol;
         }
         groupVol = lineVol;
       }
-      rawGroups[rawGroups.length - 1].push(e);
+      rawGroups[rawGroups.length - 1].entries.push(e);
       const num = chapterNumber(e.title);
       if (num !== null && num > 0) {
         groupHasNumbered = true;
@@ -345,13 +348,14 @@ function chapterGaps(lines, pattern) {
   let prevMax = 0;
   let prevLastEntry = null;
   for (const g of rawGroups) {
-    if (!g.length) { continue; }
+    const groupEntries = g.entries;
+    if (!groupEntries.length) { continue; }
     const numbers = [];
     const byNumber = new Map();
     const outOfOrder = [];
     let unparsed = 0;
     let prevNumInOrder = null;
-    for (const e of g) {
+    for (const e of groupEntries) {
       const n = chapterNumber(e.title);
       if (n === null || n <= 0) {
         unparsed++;
@@ -424,7 +428,7 @@ function chapterGaps(lines, pattern) {
           line: firstEntry.line,
         });
       } else if (numberedGroupIdx > 0 && min > 1 && min <= 20 && min < prevMax && firstEntry) {
-        const volNumLabel = numberedGroupIdx + 1;
+        const volNumLabel = g.volNum || (numberedGroupIdx + 1);
         const warnLabel = '第' + volNumLabel + '卷从第' + min + '章起';
         warnings.push(warnLabel);
         warningIssues.push({
@@ -462,10 +466,10 @@ function chapterGaps(lines, pattern) {
         }
       }
     }
-    totalChapters += g.length;
+    totalChapters += groupEntries.length;
 
     totalUnparsed += unparsed;
-    groups.push({ count: g.length, numbered: numbers.length, unparsed, min, max, missing, duplicates: [...new Set(dup)], outOfOrder });
+    groups.push({ count: groupEntries.length, numbered: numbers.length, unparsed, min, max, missing, duplicates: [...new Set(dup)], outOfOrder });
   }
   return { totalChapters, totalMissing, totalUnparsed, totalDuplicates, totalOutOfOrder, duplicateSamples, outOfOrderSamples, groups, issues, warnings, warningIssues };
 }

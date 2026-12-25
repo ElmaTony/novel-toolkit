@@ -33,6 +33,7 @@ if (!isMainThread) {
       } else {
         const lines = payload.text.replace(/\r\n?/g, '\n').split('\n');
         if (kind === 'scan') result = require('./transforms').scanLines(lines, payload.options);
+        else if (kind === 'merge') result = require('./transforms').mergeLines(lines, payload.options);
         else if (kind === 'chapters') result = require('./chapters').chapterEntries(lines, payload.pattern);
         else if (kind === 'chapterGaps') result = require('./chapters').chapterGaps(lines, payload.pattern);
         else if (kind === 't2s') {
