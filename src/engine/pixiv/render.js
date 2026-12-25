@@ -12,9 +12,9 @@ function renderContent(raw, opts = {}) {
   // 顺序：先处理双方括号与带标签内容的，最后处理结构类，避免嵌套干扰（> 分隔符先于 : 分隔符，避免 URL 里的 https: 被当成标签分隔）
   const embeddedImages = (opts && opts.embeddedImages && typeof opts.embeddedImages === 'object') ? opts.embeddedImages : null;
   text = text.replace(/\[\[jumpuri:([^\[\]>]+?)\s*>\s*([^\[\]\s]+)\s*\]\]/gi, (m, label, url) => `${label.trim()}（${url.trim()}）`);
-  text = text.replace(/\[\[jumpuri:([^\[\]:]+):([^\[\]]+)\]\]/gi, (m, label, url) => `${label.trim()}（${url.trim()}）`);
+  text = text.replace(/\[\[jumpuri:([^\[\]:>]+):([^\[\]>]+)\]\]/gi, (m, label, url) => `${label.trim()}（${url.trim()}）`);
   text = text.replace(/\[jumpuri:([^\[\]>]+?)\s*>\s*([^\[\]\s]+)\s*\]/gi, (m, label, url) => `${label.trim()}（${url.trim()}）`);
-  text = text.replace(/\[jumpuri:([^\[\]:]+):([^\[\]]+)\]/gi, (m, label, url) => `${label.trim()}（${url.trim()}）`);
+  text = text.replace(/\[jumpuri:([^\[\]:>]+):([^\[\]>]+)\]/gi, (m, label, url) => `${label.trim()}（${url.trim()}）`);
   text = text.replace(/\[pixivimage:(\d+)(?:-(\d+))?\]/gi, (m, id, page) => `［插图］https://www.pixiv.net/artworks/${id}${page ? '（P' + page + '）' : ''}`);
   text = text.replace(/\[uploadedimage:(\d+)(?:-\d+)?\]/gi, (m, id) => {
     const entry = embeddedImages && embeddedImages[id];
@@ -29,15 +29,16 @@ function renderContent(raw, opts = {}) {
     );
     return url ? `［内嵌插图］${url}` : '［内嵌插图］';
   });
-  // 先剥离一轮 [b:]/[i:]，再处理 rb/emphasismark，最后循环剥离，兼容双向嵌套
-  text = text.replace(/\[(?:b|i):([^\[\]\n]+)\]/gi, '$1');
+  // 先剥离一轮 [b:]/[i:]，再处理 rb/emphasismark，最后循环剥离，兼容双向嵌套与单层普通方括号
+  const INLINE_BI_RE = /\[(?:b|i):((?:[^\[\]\n]|\[(?![a-zA-Z][a-zA-Z0-9_]*:)[^\[\]\n]*\])+)\]/gi;
+  text = text.replace(INLINE_BI_RE, '$1');
   text = text.replace(/\[\[rb:([^>\[\]]+)>([^\[\]]+)\]\]/gi, (m, base, ruby) => (rubyKeep ? `${base.trim()}（${ruby.trim()}）` : base.trim()));
   text = text.replace(/\[rb:([^>\[\]]+)>([^\[\]]+)\]/gi, (m, base, ruby) => (rubyKeep ? `${base.trim()}（${ruby.trim()}）` : base.trim()));
   text = text.replace(/\[\[emphasismark:([^>\[\]\n]+?)>([^\[\]\n]+?)\]\]/gi, (m, base) => base.trim());
   text = text.replace(/\[emphasismark:([^>\[\]\n]+?)>([^\[\]\n]+?)\]/gi, (m, base) => base.trim());
   for (let pass = 0; pass < 5; pass++) {
     const next = text
-      .replace(/\[(?:b|i):([^\[\]\n]+)\]/gi, '$1')
+      .replace(INLINE_BI_RE, '$1')
       .replace(/\[(?:b|i):((?:(?!\[newpage\])[^\[\]]){1,500})\]/gi, '$1');
     if (next === text) break;
     text = next;

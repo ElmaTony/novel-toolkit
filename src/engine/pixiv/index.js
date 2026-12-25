@@ -44,8 +44,19 @@ function emptyContentHint(novel) {
     ' —— Cookie 可能已失效，或账号未开启“浏览R-18作品”显示设置';
 }
 
-// 章节名行: 已带章节标记（第X章/话/卷…、括号包裹、序章/楔子、繁体終章/後記/尾聲/節/話、Chapter N）就用原标题, 否则补成 "第N话 标题"
-const CHAPTER_MARK_RE = /^\s*(?:[\[【（(]\s*)?(?:第\s*[〇零一二三四五六七八九十百千万萬两兩廿卅卌0-9０-９]+\s*[章节節卷回部集话話幕篇]|卷[〇零一二三四五六七八九十百千万萬两兩廿卅卌0-9０-９]+|序章|序言|楔子|引子|尾声|后记|终章|番外|終章|後記|尾聲|(?:chapter|episode|ep\.?)\s*\d+)/i;
+// 章节名行: 已带章节标记（支持开头带书名括号如【书名】第X章、第X章/话/卷/幕/篇…、序章/楔子/前篇/间章/番外、繁体終章/後記/尾聲/節/話、Chapter/Episode/EP./Ch./Part N）就用原标题, 否则补成 "第N话 标题"
+const CHAPTER_MARK_RE = /^\s*(?:[\[【《（(][^\]】》）)\n]{1,36}[\]】》）)]\s*)?(?:[\[【（(]\s*)?(?:第\s*[〇零一二三四五六七八九十百千万萬两兩廿卅卌0-9０-９]+\s*[章节節卷回部集话話幕篇]|卷[〇零一二三四五六七八九十百千万萬两兩廿卅卌0-9０-９]+|序章|序言|楔子|引子|尾声|后记|终章|番外|終章|後記|尾聲|前篇|中篇|后篇|後篇|上篇|下篇|间章|間章|幕间|幕間|外传|外傳|プロローグ|エピローグ|(?:chapter|episode|ep\.?|ch\.?|part)\s*\d+)/i;
+
+function enrichNotFoundNoCookie(err, hasCookie, targetLabel) {
+  if (!hasCookie && err instanceof PixivError && err.kind === 'notfound' && !/未配置\s*Cookie/.test(err.message)) {
+    return new PixivError(
+      'notfound',
+      err.message + `（当前未配置 Cookie；若该${targetLabel}为 R-18 或登录限定内容，Pixiv 对未登录请求也会返回不存在，请先设置 Cookie 后重试）`,
+      { status: err.status, url: err.url }
+    );
+  }
+  return err;
+}
 function chapterTitleLine(order, title) {
   const t = String(title || '').trim();
   if (t && CHAPTER_MARK_RE.test(t)) {
@@ -91,7 +102,24 @@ class PixivCore {
   // 单篇 → 作者名/标题.txt
   async downloadNovel(novelId, ctx = {}) {
     this._bindSignal(ctx);
-    const novel = await this.api.novel(novelId);
+    let novel;
+    try {
+      novel = await this.api.novel(novelId);
+    } catch (e) {
+      throw enrichNotFoundNoCookie(e, !!(this.fetcher && this.fetcher.cookie), '作品');
+    }
+    if (ctx && ctx.skipSeriesIds && novel.seriesNav && ctx.skipSeriesIds.has(String(novel.seriesNav.seriesId))) {
+      this.log(`单篇 ${novel.id}（《${novel.title}》）属于本次抓取失败的系列 ${novel.seriesNav.seriesId}，已跳过避免散落到作者根目录`);
+      return {
+        type: 'novel',
+        id: novel.id,
+        title: novel.title,
+        skipped: true,
+        skippedFailedSeries: true,
+        unknownMarkers: [],
+        seriesNav: novel.seriesNav,
+      };
+    }
     const rendered = renderContent(novel.content, { ...this.opts, embeddedImages: novel.raw && novel.raw.textEmbeddedImages });
     if (!rendered.text.trim()) {
       // 登录限定或 R-18 作品在 Cookie 失效/未登录/未开启 R-18 显示时, pixiv 返回 200+完整元数据但正文为空
@@ -167,7 +195,13 @@ class PixivCore {
   async downloadSeries(seriesId, ctx = {}) {
     this._bindSignal(ctx);
     const force = this.forceSeries.has(String(seriesId));
-    const { meta, chapters } = await this.api.seriesAll(seriesId);
+    let meta;
+    let chapters;
+    try {
+      ({ meta, chapters } = await this.api.seriesAll(seriesId));
+    } catch (e) {
+      throw enrichNotFoundNoCookie(e, !!(this.fetcher && this.fetcher.cookie), '系列');
+    }
     let seriesEnteredWritePhase = false;
     try {
     seriesEnteredWritePhase = true;
@@ -371,6 +405,7 @@ class PixivCore {
     let saved = 0;
     let skipped = 0;
     let emptyStreak = 0;
+    let skipHiddenR18 = false;
     const total = chapters.length;
     let savedInLoop = false;
     try {
@@ -419,6 +454,12 @@ class PixivCore {
         failures.push({ id: ch.id, title: ch.title || '', kind: 'restricted', message: msg });
         continue;
       }
+      if (!known && skipHiddenR18 && ch.maybeR18Hidden) {
+        const msg = 'R-18 章节不可见（请检查有效 Cookie 并开启“浏览R-18作品”显示设置后重跑补齐）';
+        this.log(`章节 ${ch.id}：${msg}（已跳过，继续抓取剩余全年龄章节）`);
+        failures.push({ id: ch.id, title: ch.title || '', kind: 'empty', message: msg });
+        continue;
+      }
       ctx.onProgress && ctx.onProgress(i, total, `《${meta.title}》${pad3(order)} ${known ? known.title : (ch.title || '(新章)')}`);
       try {
         const novel = await this.api.novel(ch.id);
@@ -431,6 +472,12 @@ class PixivCore {
           if (isRestricted) continue;
           emptyStreak++;
           if (emptyStreak >= 3) {
+            const hasMoreVisible = chapters.slice(i + 1).some((c) => c && c.title && !c.restricted && !c.maybeR18Hidden);
+            if (hasMoreVisible) {
+              skipHiddenR18 = true;
+              this.log('连续 3 章空正文，但系列后续仍有公开可见章节 —— 跳过后续不可见 R-18 章节并继续抓取其余公开章（设置有效 Cookie 并开启 R-18 后重跑可补齐）。');
+              continue;
+            }
             this.log('连续 3 章空正文 —— 停止本系列剩余章节。请通过“管理 Cookie”检查 Cookie 是否失效、账号是否开启 R-18 显示，处理后重新抓取即可自动补齐。');
             break;
           }
@@ -540,9 +587,12 @@ class PixivCore {
       } catch (e) {
         missing++;
         const failRec = failedById.get(String(ch.id));
+        const isR18Fail = !!(failRec && failRec.kind === 'empty' && (/R-18/.test(failRec.message || '') || ch.maybeR18Hidden));
         const placeholder = (ch.restricted || (failRec && failRec.kind === 'restricted'))
           ? '（本章为好P友限定或非公开章节，当前账号无权查看）'
-          : '（本章下载失败，重跑抓取可补上）';
+          : isR18Fail
+            ? '（本章为 R-18 章节，请设置有效 Cookie 并开启“浏览R-18作品”后重跑补齐）'
+            : '（本章下载失败，重跑抓取可补上）';
         parts.push(chapterTitleLine(order, rec && rec.title), '', placeholder);
       }
     });
@@ -565,6 +615,7 @@ class PixivCore {
       }
       this.log(`作者 ${brief.name || userId}：${works.seriesIds.length} 个系列 / ${works.novelIds.length} 个作品 ID`);
       const covered = new Set();
+      const failedSeriesIds = new Set();
       const seriesResults = [];
       const failures = [];
       for (const sid of works.seriesIds) {
@@ -576,6 +627,7 @@ class PixivCore {
           failures.push(...r.failures.map(f => '系列 ' + sid + ' / ' + f.id + ': ' + f.message));
           (r.allChapterIds || r.savedChapterIds || []).forEach((id) => covered.add(String(id)));
         } catch (e) {
+          failedSeriesIds.add(String(sid));
           const knownSeries = this.writer.manifest.series[sid];
           if (knownSeries && Array.isArray(knownSeries.files)) {
             knownSeries.files.forEach((f) => f && f.id && covered.add(String(f.id)));
@@ -587,11 +639,13 @@ class PixivCore {
       }
       const rest = works.novelIds.filter((id) => !covered.has(String(id)));
       const novelResults = [];
+      const novelCtx = failedSeriesIds.size ? { ...ctx, skipSeriesIds: failedSeriesIds } : ctx;
       for (const nid of rest) {
         if (ctx.signal && ctx.signal.aborted) break;
         try {
           if (force) this.clearNovel(nid);
-          novelResults.push(await this.downloadNovel(nid, ctx));
+          const nr = await this.downloadNovel(nid, novelCtx);
+          if (!nr.skippedFailedSeries) novelResults.push(nr);
         } catch (e) {
           if (e.kind === 'auth') throw e;
           if (ctx.signal && ctx.signal.aborted) break;

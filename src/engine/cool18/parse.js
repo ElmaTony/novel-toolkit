@@ -18,6 +18,7 @@ const boardBase = (board) => 'https://www.cool18.com/' + normalizeBoard(board) +
 const boardChildListBase = (board) => 'https://www.cool18.com/' + normalizeBoard(board) + '/index.php?app=forum&act=achildlist&tid=';
 const { splitInlineBreaks } = require('../transforms');
 const { decodeToUtf8 } = require('../encoding');
+const { t2s, MODES: T2S_MODES } = require('../zh-convert');
 
 const FW_MAP = {
   '０': '0', '１': '1', '２': '2', '３': '3', '４': '4',
@@ -112,6 +113,50 @@ const NON_VIEW_ACT_RE = /(?:^|[?&])act=(?:threadmanage|achildlist|post|reply|del
 
 const TID_PARAM_RE = /(?<![a-zA-Z0-9_])tid=(\d+)/i;
 
+const EXPLICIT_BOOK_IGNORE_RE = /^(?:全文完|完结|完結|连载中?|連載中?|精校版?|未删减|未刪減|全本|合集|补完|補完|首发|首發|原创|原創|AI辅助|AI輔助|完|续|續|后续|後續|番外|番外篇|外传|外傳|后记|後記|尾声|尾聲|大结局|大結局|序章|序言|楔子|引子|前言|目录|目錄|索引|转载|轉載|推荐|推薦|旧文|舊文|前作|新作|短篇|中篇|长篇|長篇|上|中|下|前|后|後|第?\s*[〇零一二三四五六七八九十百千万萬两兩廿卅卌0-9０-９]{1,8}\s*[章节節卷回部集话話幕篇]?)$/;
+const REF_CONTEXT_PREFIX_RE = /(?:旧文|舊文|前作|新作|其他作品|姊妹篇|相关作品|相關作品|推荐|推薦|另作|完结旧文|完結舊文|前篇旧作)\s*[:：]?\s*([【《][^】》\n]{2,40}[】》])\s*$/;
+
+function extractExplicitBookTitle(title) {
+  const s = String(title || '').trim();
+  if (!s) return '';
+  let best = '';
+  for (const m of s.matchAll(/【([^】\n]{2,60})】/g)) {
+    const inner = m[1].trim();
+    if (!inner || EXPLICIT_BOOK_IGNORE_RE.test(inner)) continue;
+    if (inner.length > best.length) best = inner;
+  }
+  if (best) return best;
+  for (const m of s.matchAll(/《([^》\n]{2,60})》/g)) {
+    const inner = m[1].trim();
+    if (!inner || EXPLICIT_BOOK_IGNORE_RE.test(inner)) continue;
+    if (inner.length > best.length) best = inner;
+  }
+  return best;
+}
+
+function normalizeBookKey(name) {
+  let s = t2s(String(name || ''), { mode: T2S_MODES.STRICT }).toLowerCase();
+  s = s
+    .replace(/[（(][^）)]{1,16}[）)]/g, '')
+    .replace(/(?:同人续|番外篇|完结篇|完整版|精校版|未删减|未删节|全本|合集|番外|外传|后传|续写|前传|续集|续篇|续|上|中|下)+$/g, '')
+    .replace(/[\s\p{P}\p{S}]+/gu, '');
+  return s;
+}
+
+function isRelatedBook(bookA, bookB) {
+  const a = normalizeBookKey(bookA);
+  const b = normalizeBookKey(bookB);
+  if (a.length < 2 || b.length < 2) return true;
+  if (a === b || a.includes(b) || b.includes(a)) return true;
+  const shorter = a.length <= b.length ? a : b;
+  const longerSet = new Set(a.length <= b.length ? b : a);
+  let overlap = 0;
+  for (const ch of shorter) {
+    if (longerSet.has(ch)) overlap++;
+  }
+  return overlap / shorter.length >= 0.5;
+}
+
 function filterCool18Urls(line) {
   return String(line || '').replace(/https?:\/\/[^\s"'<>，。；、）)】\]]+/gi, (rawUrl) => (isCool18HostUrl(rawUrl) ? rawUrl : ' '));
 }
@@ -134,8 +179,9 @@ function extractThread(page, opts = {}) {
   const bodyHtml = m[1];
 
   const links = [];
-  const linkIndexByTid = new Map();
-  for (const am of stripHtmlNoise(bodyHtml).matchAll(ANCHOR_RE)) {
+  const linkIndexByKey = new Map();
+  const cleanBodyHtml = stripHtmlNoise(bodyHtml);
+  for (const am of cleanBodyHtml.matchAll(ANCHOR_RE)) {
     const href = unescapeEntities(am[1] || am[2] || am[3] || '');
     if (!isCool18HostUrl(href) || NON_VIEW_ACT_RE.test(href)) continue;
     const tm = href.match(TID_PARAM_RE);
@@ -144,15 +190,25 @@ function extractThread(page, opts = {}) {
       const text = cleanText(am[4]);
       const boardM = href.match(/(?:^|\/)(bbs\d+)\//i);
       const board = boardM ? boardM[1].toLowerCase() : '';
-      if (linkIndexByTid.has(tid)) {
-        const existing = links[linkIndexByTid.get(tid)];
+      const key = (board || 'bbs4') + ':' + tid;
+      let refBook = '';
+      if (!text || /^https?:\/\//i.test(text)) {
+        const beforeSlice = cleanBodyHtml.slice(Math.max(0, am.index - 120), am.index);
+        const linePart = beforeSlice.split(/(?:\r?\n|<br\s*\/?>|<\/?(?:p|div)\b[^>]*>)/i).pop() || '';
+        const ctxMatch = cleanText(linePart).match(REF_CONTEXT_PREFIX_RE);
+        if (ctxMatch) refBook = extractExplicitBookTitle(ctxMatch[1]);
+      }
+      if (linkIndexByKey.has(key)) {
+        const existing = links[linkIndexByKey.get(key)];
         if (!existing.text && text) existing.text = text;
         if (!existing.board && board && board !== 'bbs4') existing.board = board;
+        if (!existing.refBook && refBook) existing.refBook = refBook;
         continue;
       }
-      linkIndexByTid.set(tid, links.length);
+      linkIndexByKey.set(key, links.length);
       const entry = { tid, text };
       if (board && board !== 'bbs4') entry.board = board;
+      if (refBook) entry.refBook = refBook;
       links.push(entry);
     }
   }
@@ -266,7 +322,10 @@ function bodyToText(bodyHtml, opts = {}) {
 
   const hasParaTags = /<p(?:\s|>|\/)/i.test(html);
 
-  html = html.replace(/<\/?p(?:\s[^>]*)?>/gi, PARA).replace(/<br\s*\/?>/gi, WRAP);
+  html = html
+    .replace(/<\/?p(?:\s[^>]*)?>/gi, PARA)
+    .replace(/<br\s*\/?>/gi, WRAP)
+    .replace(/<\/(?:div|h[1-6]|li|blockquote)\s*>/gi, WRAP);
   let text = unescapeEntities(html.replace(/<\/?[a-zA-Z!/][^>]*>/g, '')).replace(/\r/g, '').replace(/\n/g, WRAP);
   // 贴主编辑尾注有时紧跟末尾正文或 <br>，前置切为强段落边界避免拼进最后一段正文
   text = text.replace(POSTER_EDIT_INLINE_RE, PARA);
@@ -566,7 +625,8 @@ function chapterKey(text, tid) {
         .replace(/\[[^\]]*[^\d\s][^\]]*\]/g, ' ')
         .replace(/［[^］]*[^\d\s][^］]*］/g, ' ')
         .replace(/『[^』]{1,16}』/g, ' ')
-        .replace(/〖[^〗]{1,16}〗/g, ' ');
+        .replace(/〖[^〗]{1,16}〗/g, ' ')
+        .replace(/\d+(?:\.\d+)?\s*(?:万字|萬字|千字|字|kb|mb|字节|字節|银元|銀元|元|岁|歲|年|月|日|点|點|分|秒|倍|%|％|\+|版)/gi, ' ');
       const nums = (sNum.match(/\d+/g) || []).map(Number).filter((n) => n >= 0 && n <= 100000);
       if (nums.length >= 2) {
         const a = nums[nums.length - 2];
@@ -635,6 +695,7 @@ function filterFollowupChapters(rawList, rootInfo = {}) {
   }
   if (!Array.isArray(list)) return { links: [], filteredCount: 0 };
   const rootTid = String(rootInfo.tid || '');
+  const rootRootTid = rootInfo.rootTid && /^\d+$/.test(String(rootInfo.rootTid)) ? String(rootInfo.rootTid) : '';
   const rawRootUid = String(rootInfo.uid || '').trim();
   const rootUid = isValidUid(rawRootUid) ? rawRootUid : '';
   const rootAuthor = rootInfo.author ? cleanText(rootInfo.author) : '';
@@ -646,7 +707,7 @@ function filterFollowupChapters(rawList, rootInfo = {}) {
   for (const item of list) {
     if (!item || typeof item !== 'object') { filteredCount++; continue; }
     const tidStr = String(item.tid || '').trim();
-    if (!/^\d+$/.test(tidStr) || tidStr === rootTid || seen.has(tidStr)) {
+    if (!/^\d+$/.test(tidStr) || tidStr === rootTid || (rootRootTid && tidStr === rootRootTid) || seen.has(tidStr)) {
       filteredCount++;
       continue;
     }
@@ -723,22 +784,32 @@ function parseSearchResults(page) {
     const innerHtml = m[4];
     const text = cleanText(innerHtml);
     const href = unescapeEntities(m[1] || m[2] || m[3] || '');
+    if (!isCool18HostUrl(href) || NON_VIEW_ACT_RE.test(href)) {
+      continue;
+    }
     const tidM = href.match(TID_PARAM_RE);
     if (!tidM || !text) {
       continue;
     }
-    if (seen.has(tidM[1])) {
+    const boardM = href.match(/(?:^|\/)(bbs\d+)\//i);
+    const board = boardM ? boardM[1].toLowerCase() : '';
+    const seenKey = (board || 'bbs4') + ':' + tidM[1];
+    if (seen.has(seenKey)) {
       continue;
     }
-    seen.add(tidM[1]);
+    seen.add(seenKey);
     const entry = { tid: Number(tidM[1]), title: text };
+    if (board && board !== 'bbs4') {
+      entry.board = board;
+    }
     if (/<(?:b|strong)\b/i.test(innerHtml)) {
       entry.isBold = true;
     }
     const afterStart = m.index + m[0].length;
-    const liEnd = scope.indexOf('</li>', afterStart);
-    if (liEnd > afterStart && liEnd - afterStart <= 300) {
-      const tail = scope.slice(afterStart, liEnd);
+    const tailSlice = scope.slice(afterStart, afterStart + 300);
+    const liCloseM = tailSlice.match(/<\/li>/i);
+    if (liCloseM && liCloseM.index > 0) {
+      const tail = tailSlice.slice(0, liCloseM.index);
       const authorM = tail.match(/<font\b[^>]*>([\s\S]*?)<\/font>/i);
       const dateM = tail.match(/<i\b[^>]*>([\s\S]*?)<\/i>/i);
       const author = authorM ? cleanText(authorM[1]) : '';
@@ -840,6 +911,8 @@ module.exports = {
   decodePage,
   extractThread,
   extractBookCore,
+  extractExplicitBookTitle,
+  isRelatedBook,
   filterFollowupChapters,
   bodyToText,
   stripAdLines,

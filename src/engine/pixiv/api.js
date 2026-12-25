@@ -78,8 +78,12 @@ class Api {
       .map((x) => {
         const entry = { id: String(x.id), order: Number(x.series && x.series.contentOrder) || 0 };
         if (typeof x.title === 'string' && x.title) entry.title = x.title;
-        if (x.series && (x.series.viewableType === 1 || x.series.viewableType === 2) && x.title === undefined && x.textLength === undefined) {
-          entry.restricted = x.series.viewableType === 2 ? 'mypixiv' : 'private';
+        if (x.series && x.title == null && x.textLength == null) {
+          if (x.series.viewableType === 1 || x.series.viewableType === 2) {
+            entry.restricted = x.series.viewableType === 2 ? 'mypixiv' : 'private';
+          } else if (x.series.viewableType === 3) {
+            entry.maybeR18Hidden = true;
+          }
         }
         return entry;
       })

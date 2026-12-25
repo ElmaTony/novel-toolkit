@@ -1889,7 +1889,7 @@ async function main() {
     eq(buildMergedName([
       { key: [1, 0, 0, 1, 0], t: { title: '第一卷 楔子', author: '甲' }, url: '' },
       { key: [1, 1, 0, 2, 1], t: { title: '【测试书名】第一章 作者：乙', author: '甲' }, url: '' },
-    ]), '第一卷_楔子【1-1】作者：乙.txt', 'buildMergedName 顺查其余帖显式作者');
+    ]), '测试书名【1-1】作者：乙.txt', 'buildMergedName 顺查其余帖显式书名与作者');
 
     const volOrderDir = folder('c18-vol-prologue');
     const volOrderCore = new Cool18Core({
@@ -4014,6 +4014,243 @@ async function main() {
       pm19Msgs.length = 0;
       await pm19.handle({ command: 'scrapePreview', kind: 'cool18', text: 'https://www.pixiv.net/u/14197420' });
       eq(pm19Msgs[0].state, 'warn', 'scrapePreview 在 cool18 粘贴 Pixiv 短链 /u/ 时警示切换来源');
+    }
+  }
+
+  // ── 20. v0.20.14 线上抓取实测修复与核心引擎对齐回归 ──
+  {
+    const c20P = require('../src/engine/cool18/parse');
+    const { Cool18Core: C20Core, buildMergedName: buildM20 } = require('../src/engine/cool18/core');
+    const { Api: PxApi20 } = require('../src/engine/pixiv/api');
+    const { PixivCore: PxCore20, PixivError: PxErr20 } = require('../src/engine/pixiv/index');
+    const { renderContent: render20 } = require('../src/engine/pixiv/render');
+    const { t2s: t2s20 } = require('../src/engine/zh-convert');
+    const { parseInput: parseIn20 } = require('../src/engine/pixiv/parseInput');
+
+    // 20.1 cool18 跨书判定、块级 div 分行、非章号单位去毒、rootTid 过滤、大小写 </LI> 与跨板块搜索保留
+    eq(c20P.extractExplicitBookTitle('**辞旧迎新**【老师、师姐、学弟】短篇完结🧧'), '老师、师姐、学弟', 'extractExplicitBookTitle 提取明确书名');
+    eq(c20P.extractExplicitBookTitle('【完】【番外】第1章'), '', 'extractExplicitBookTitle 忽略状态与番外括号');
+    eq(c20P.isRelatedBook('老师、师姐、学弟', '在伊万那边'), false, 'isRelatedBook 识别无关旧文');
+    eq(c20P.isRelatedBook('風月無邊', '风月无边番外篇'), true, 'isRelatedBook 兼容繁简切换与番外后缀');
+    eq(c20P.bodyToText('<div>第一段</div><div>第二段</div>'), '第一段\n第二段', 'bodyToText 块级 </div> 闭合不粘连正文');
+    eq(c20P.chapterKey('【测试短篇】全文3500字完', 1)[0], 1e9, 'chapterKey 裸数字兜底不误把 3500字 当章号');
+    eq(c20P.chapterKey('【测试短篇】18+完整版 10万字', 2)[0], 1e9, 'chapterKey 裸数字兜底不误把 18+/10万字 当章号');
+    const filtRoot = c20P.filterFollowupChapters([
+      { tid: '100', uid: '10', username: '楼主', size: '9000', subject: '【测试书】第1章' },
+      { tid: '101', uid: '10', username: '楼主', size: '9000', subject: '【测试书】第2章' },
+    ], { tid: '101', rootTid: 100, uid: '10', author: '楼主', title: '【测试书】第2章' });
+    eq(filtRoot.links.length, 0, 'filterFollowupChapters 同时排除 rootTid 与当前 tid');
+
+    const upperSearchHtml = '<ul class="thread-list"><li><a href="https://www.cool18.com/bbs6/index.php?app=forum&act=threadview&tid=8888"><b>【跨板帖】</b></a>- <font>作者甲</font><i> 12/25/26 </i></LI>' +
+      '<li><a href="https://evil.example/a?tid=9999">外站假链</a></LI>' +
+      '<li><a href="index.php?app=forum&act=threadmanage&tid=7777">管理</a></LI></ul>';
+    const parsedSearch20 = c20P.parseSearchResults(upperSearchHtml);
+    eq(parsedSearch20, [{ tid: 8888, title: '【跨板帖】', board: 'bbs6', isBold: true, author: '作者甲', date: '12/25/26' }], 'parseSearchResults 兼容大写 </LI>、过滤外站管理链并保留非默认 board');
+
+    // 20.2 Cool18Core 两级跨书串链拦截（入队前旧文上下文 + 抓取后目标帖明确不同书名）
+    {
+      const xLogs = [];
+      const xFetched = [];
+      const xRoot = folder('c20-cross-book');
+      const xPages = {
+        '10': '<h1 class="main-title">【本篇小说】短篇完结🧧</h1><pre>' +
+          '旧文【无关旧作A】<a href="https://www.cool18.com/bbs4/index.php?app=forum&act=threadview&tid=11">https://www.cool18.com/bbs4/index.php?app=forum&act=threadview&tid=11</a>\n' +
+          '<a href="https://www.cool18.com/bbs4/index.php?app=forum&act=threadview&tid=12">点此查看</a>\n' +
+          '　　本篇正文。</pre>',
+        '11': '<h1 class="main-title">【无关旧作A】(1-20完)</h1><pre>　　不应被请求。</pre>',
+        '12': '<h1 class="main-title">【无关推荐B】(1-30完)</h1><pre>　　推荐书正文。<a href="index.php?tid=13">【无关推荐B】续</a></pre>',
+        '13': '<h1 class="main-title">【无关推荐B】续</h1><pre>　　不应被扩散抓取。</pre>',
+      };
+      const xc = new C20Core({
+        outputRoot: xRoot,
+        delayMs: 0,
+        log: (m) => xLogs.push(m),
+        fetchPage: async (u) => {
+          const tid = u.match(c20P.TID_PARAM_RE)[1];
+          xFetched.push(tid);
+          return xPages[tid];
+        },
+      });
+      const xr = await xc.scrape([c20P.BBS4 + '10'], { deep: true });
+      eq([xr.count, xFetched.includes('11'), xFetched.includes('13')], [1, false, false], 'Cool18Core 两级拦截跨书旧文链接与推荐帖，杜绝扩散污染');
+      eq(xLogs.some((m) => m.includes('[跳过跨书链接]')) && xLogs.some((m) => m.includes('[跳过跨书帖]')), true, 'Cool18Core 记录跨书拦截日志');
+    }
+
+    // 20.3 Cool18Core 跟帖树无编号番外排至末尾、序章排至卷首（不腰斩正文）
+    {
+      const eRoot = folder('c20-child-extra-order');
+      const wrap20 = (title, body, tid) =>
+        '<html><h1 class="main-title">' + title + '</h1>' +
+        '送交者: <a href="#">作者</a> 于 2026-12-25 10:00' +
+        '<div id="content-section"><pre>' + body + '</pre></div>' +
+        '<ul class="thread-list"></ul><input name="rootid" value="100"/>' +
+        '<script>const x={"tid":' + tid + ',"uid":"777"};</script></html>';
+      const tree20 = [
+        { tid: '101', uid: '777', username: '作者', size: '5000', subject: '【连载书】（序章）作者：甲' },
+        { tid: '102', uid: '777', username: '作者', size: '8000', subject: '【连载书】（15-28完结）作者：甲' },
+        { tid: '103', uid: '777', username: '作者', size: '4000', subject: '【连载书】（番外篇）作者：甲' },
+      ];
+      const pages20 = {
+        '100': wrap20('【连载书】（1-14）作者：甲', '　　第一至十四章正文。', 100),
+        '101': wrap20('【连载书】（序章）作者：甲', '　　序章正文。', 101),
+        '102': wrap20('【连载书】（15-28完结）作者：甲', '　　第十五至二十八章正文。', 102),
+        '103': wrap20('【连载书】（番外篇）作者：甲', '　　番外篇正文。', 103),
+      };
+      const ec = new C20Core({
+        outputRoot: eRoot,
+        delayMs: 0,
+        log: () => {},
+        fetchPage: async (u) => u.includes('act=achildlist') ? JSON.stringify(tree20) : pages20[u.match(c20P.TID_PARAM_RE)[1]],
+      });
+      const er = await ec.scrape([c20P.BBS4 + '100'], { deep: true });
+      eq(er.files.map((f) => f.replace(/^\d+_/, '')), [
+        '【连载书】（序章）作者：甲.txt',
+        '【连载书】（1-14）作者：甲.txt',
+        '【连载书】（15-28完结）作者：甲.txt',
+        '【连载书】（番外篇）作者：甲.txt',
+      ], 'Cool18Core 跟帖树序章置顶、番外置尾，不再腰斩正文');
+    }
+
+    // 20.4 buildMergedName 清理 -续写: 尾巴与 emoji
+    eq(buildM20([{ key: [0, 1, 0, 1, 26], t: { title: '《母女丼》-全本26章-原著：孙伟-续写：HKTK2000', author: 'HKTK2000' } }]), '母女丼【完】作者：孙伟.txt', 'buildMergedName 干净截断原著后的 -续写 标签');
+    eq(buildM20([{ key: [1e9, 0, 0, 1, 0], t: { title: '**辞旧迎新**测试故事短篇完结🧧', author: '作者丙' } }]), '测试故事【完】作者：作者丙.txt', 'buildMergedName 无括号标题剥离短篇完结与末尾 emoji');
+
+    // 20.5 cool18Search 保留非默认板块 board 路径
+    {
+      let grabbedEntries = null;
+      const sCmds20 = {};
+      load('src/commands/scrape.js', {
+        vscode: {
+          ProgressLocation: { Notification: 1 },
+          window: {
+            withProgress: async (_o, fn) => fn({ report() {} }, undefined),
+            showInputBox: async () => '跨板词',
+            showQuickPick: async (items) => [items[0]],
+            showInformationMessage: async () => undefined,
+            showErrorMessage: async () => undefined,
+          },
+        },
+        '../service/scrape': { parseCool18Entries: c20P.parseEntries, isCool18ish: c20P.isCool18ish, parsePixivInput: parseIn20 },
+      }).registerScrapeCommands({
+        reg: (n, fn) => { sCmds20[n] = fn; },
+        panel: { postScrapeState() {} },
+        scrape: {
+          lastSearchStatus: 'ok',
+          searchCool18: async () => [{ tid: 7777, title: '跨板小说', board: 'bbs6', isBold: true }],
+          cool18: async (entries) => { grabbedEntries = entries; return { msg: '完成', result: { count: 1, outDir: 'x' } }; },
+          log() {},
+        },
+      });
+      await sCmds20.cool18Search();
+      eq(grabbedEntries, ['https://www.cool18.com/bbs6/index.php?app=forum&act=threadview&tid=7777'], 'cool18Search 选中跨板块结果时保留 bbs6 路径');
+    }
+
+    // 20.6 Pixiv 混合全年龄 + R-18 系列不因连续 3 章 R-18 熔断丢弃后续公开章 + CHAPTER_MARK_RE 书名括号前缀 + 无 Cookie 404 提示
+    {
+      const api20 = new PxApi20({
+        async getJson() {
+          return {
+            page: {
+              seriesContents: [
+                { id: '1', series: { contentOrder: 1, viewableType: 3 }, title: null, textLength: null },
+                { id: '2', series: { contentOrder: 2, viewableType: 2 }, title: null, textLength: null },
+              ],
+            },
+          };
+        },
+      });
+      const sc20 = await api20.seriesContentPage('1', 0, 30);
+      eq([sc20[0].maybeR18Hidden, sc20[0].restricted, sc20[1].restricted], [true, undefined, 'mypixiv'], 'seriesContentPage 兼容 null 字段并对不可见 viewableType=3 标记 maybeR18Hidden 不误标 restricted');
+
+      const mixRoot = folder('px20-mixed-r18');
+      const mixCore = new PxCore20({ outputRoot: mixRoot, cookie: '', saveUrlNote: false });
+      const requestedChaps = [];
+      mixCore.api = {
+        async seriesAll() {
+          return {
+            meta: { id: '500', title: '混合系列', userId: '1', userName: '作者', publishedContentCount: 6 },
+            chapters: [
+              { id: '1', order: 1, title: '【光之战姬】第一章 序幕' },
+              { id: '2', order: 2, maybeR18Hidden: true },
+              { id: '3', order: 3, maybeR18Hidden: true },
+              { id: '4', order: 4, maybeR18Hidden: true },
+              { id: '5', order: 5, maybeR18Hidden: true },
+              { id: '6', order: 6, title: '【光之战姬】前篇：终结' },
+            ],
+          };
+        },
+        async novel(id) {
+          requestedChaps.push(id);
+          if (id === '1') return { id, title: '【光之战姬】第一章 序幕', userId: '1', userName: '作者', content: '正文1', tags: [] };
+          if (id === '6') return { id, title: '【光之战姬】前篇：终结', userId: '1', userName: '作者', content: '正文6', tags: [] };
+          return { id, title: 'R18章' + id, userId: '1', userName: '作者', content: '', xRestrict: 1, tags: [] };
+        },
+      };
+      const mixRes = await mixCore.downloadSeries('500');
+      eq([mixRes.saved, mixRes.failures.length, requestedChaps.includes('5'), requestedChaps.includes('6')], [2, 4, false, true], 'downloadSeries 混合系列遇连续 3 章 R-18 空正文不中断后续可见章并跳过后续不可见 R-18');
+      const mixMerged = fs.readFileSync(mixRes.mergedFile, 'utf8');
+      eq(mixMerged.includes('第1话 【光之战姬】'), false, 'CHAPTER_MARK_RE 识别【书名】第一章前缀不重复套娃第1话');
+      eq(mixMerged.includes('第6话 【光之战姬】'), false, 'CHAPTER_MARK_RE 识别【书名】前篇前缀不重复套娃第6话');
+      eq(mixMerged.includes('本章为 R-18 章节'), true, 'writeMerged 对 R-18 缺章写入准确提示占位');
+
+      // 无 Cookie 404 附加提示
+      const nfCore = new PxCore20({ outputRoot: folder('px20-nf-nocookie'), cookie: '' });
+      nfCore.api = {
+        async seriesAll() { throw new PxErr20('notfound', '系列不存在', { status: 404 }); },
+        async novel() { throw new PxErr20('notfound', '作品不存在', { status: 404 }); },
+      };
+      await assert.rejects(() => nfCore.downloadSeries('99'), /当前未配置 Cookie/); pass++;
+      await assert.rejects(() => nfCore.downloadNovel('99'), /当前未配置 Cookie/); pass++;
+    }
+
+    // 20.7 Pixiv downloadUser 失败系列所属章节不再散落作者根目录
+    {
+      const uRoot = folder('px20-user-fail-series');
+      const uCore = new PxCore20({ outputRoot: uRoot, saveUrlNote: false });
+      uCore.api = {
+        async userBrief() { return { id: '88', name: '作者八' }; },
+        async userWorks() { return { seriesIds: ['900'], novelIds: ['9001', '9002'] }; },
+        async seriesAll() { throw new PxErr20('network', '超时'); },
+        async novel(id) {
+          if (id === '9001') {
+            return { id, title: '归属失败系列的章', userId: '88', userName: '作者八', content: '正文', tags: [], seriesNav: { seriesId: '900', seriesTitle: '失败系列', order: 1 } };
+          }
+          return { id, title: '真正散篇', userId: '88', userName: '作者八', content: '散篇正文', tags: [], seriesNav: null };
+        },
+      };
+      const uRes = await uCore.downloadUser('88');
+      eq([uRes.novels, uRes.saved], [1, 1], 'downloadUser 跳过归属失败系列的章节，只保存真正散篇');
+      const authorFiles = fs.readdirSync(uCore.writer.authorDir('作者八', '88'));
+      eq(authorFiles.some((f) => f.includes('归属失败系列的章')), false, 'downloadUser 作者根目录不残留失败系列散落章节');
+    }
+
+    // 20.8 Pixiv renderContent jumpuri 冒号不误拆 > 语法 + [b:] 支持内含普通单层方括号
+    eq(render20('[[jumpuri:官网 > https://example.com/a b]]').text.includes('https//'), false, 'renderContent jumpuri 不把含空格 > 语法错拆成冒号语法');
+    eq(render20('[b:注释[1]说明]与[i:备注[注]]').text, '注释[1]说明与备注[注]', 'renderContent [b:]/[i:] 支持内部含普通单层方括号');
+
+    // 20.9 chapters / transforms 对齐 幕/篇/Episode/EP. 与正文句防误判；zh-convert 乾拌/乾電池；panel 预览 member.php
+    const chLines20 = ['第一幕 序曲', '第2篇 觉醒', 'Episode 3 Final', 'EP.4 Epilogue', '第一篇论文写得非常深刻详细。'];
+    eq(chapters.chapterEntries(chLines20).map((e) => e.line), [0, 1, 2, 3], 'chapters 识别 第X幕/第X篇/Episode/EP. 且不误判正文句第一篇论文');
+    eq(chapters.unifyChapterNumbers(['第1幕 序曲', '第2篇 觉醒']).lines, ['第一幕 序曲', '第二篇 觉醒'], 'unifyChapterNumbers 支持幕与篇');
+    eq(chapters.chapterGaps(['Episode 1 Start', 'Episode 3 End']).totalMissing, 1, 'chapterGaps 检出 Episode 跳号');
+    eq(transforms.scanLines(['第一幕 序曲', '第二篇 觉醒']).mid, [], 'scanLines 豁免幕/篇章节分隔空格');
+    eq(t2s20('乾拌麵配香菇乾、乾煸四季豆、乾電池，乾坤不動'), '干拌面配香菇干、干煸四季豆、干电池，乾坤不动', 'zh-convert 转换乾拌/乾煸/乾電池/香菇乾并保护乾坤');
+
+    {
+      const p20Msgs = [];
+      const { PanelManager: Pm20 } = load('src/ui/panel.js', {
+        vscode: {
+          window: { createStatusBarItem: () => ({ show() {}, hide() {} }) },
+          workspace: { getConfiguration: () => ({ get: (_k, d) => d }) },
+          commands: { executeCommand: async () => {} },
+          StatusBarAlignment: { Right: 1 },
+        },
+        '../service/scrape': { parseCool18Entries: c20P.parseEntries, parsePixivInput: parseIn20 },
+      });
+      const pm20 = new Pm20({ subscriptions: [] }, { canCheck: () => false, appliesTo: () => false }, { log() {} });
+      pm20.panel = { webview: { postMessage: (m) => p20Msgs.push(m) } };
+      await pm20.handle({ command: 'scrapePreview', kind: 'cool18', text: 'member.php?id=12345' });
+      eq(p20Msgs[0].state, 'warn', 'scrapePreview 在 cool18 粘贴 Pixiv 旧式 member.php 链接时警示切换来源');
     }
   }
 

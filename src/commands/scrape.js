@@ -2,7 +2,7 @@
 
 // 抓取命令：cool18 / Pixiv 的输入、执行、日志、历史与取消
 const vscode = require('vscode');
-const { BBS4 } = require('../engine/cool18/parse');
+const { BBS4, boardBase } = require('../engine/cool18/parse');
 const { parseCool18Entries, isCool18ish, parsePixivInput } = require('../service/scrape');
 
 async function collectScrapeInput(isCool18) {
@@ -168,6 +168,7 @@ function registerScrapeCommands({ reg, panel, scrape }) {
         label: '【tid ' + r.tid + '】' + r.title.slice(0, 60),
         description: descParts.join(' · '),
         tid: r.tid,
+        board: r.board || '',
       };
     });
     const picks = await vscode.window.showQuickPick(items, {
@@ -175,7 +176,7 @@ function registerScrapeCommands({ reg, panel, scrape }) {
       canSelectMany: true,
     });
     if (!picks || !picks.length) return;
-    const entries = picks.map((p) => BBS4 + p.tid);
+    const entries = picks.map((p) => (p.board ? boardBase(p.board) : BBS4) + p.tid);
     await runCool18(scrape, entries, picks.length === 1, 'cool18 抓取（搜索结果）', panel);
   });
 

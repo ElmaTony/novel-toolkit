@@ -8,7 +8,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { BBS4, BBS4_CHILD_LIST, TID_PARAM_RE, boardBase, boardChildListBase, extractThread, extractBookCore, filterFollowupChapters, chapterKey, sanitizeName, parseSearchResults } = require('./parse');
+const { BBS4, BBS4_CHILD_LIST, TID_PARAM_RE, boardBase, boardChildListBase, extractThread, extractBookCore, extractExplicitBookTitle, isRelatedBook, filterFollowupChapters, chapterKey, sanitizeName, parseSearchResults } = require('./parse');
 const { fetchPage } = require('./fetcher');
 const { sleep } = require('../async');
 const chapters = require('../chapters');
@@ -43,8 +43,9 @@ function buildMergedName(items) {
   const cleanAuthor = (raw) => {
     let a = String(raw || '')
       .replace(/[（(【】）)\[\]［］『』「」《》〖〗:：].*$/, '')
-      .replace(/\s*(?:第?\s*\d+\s*[-~～]\s*\d+|第\s*\d+\s*[章节回]|(?:作者|作家|译者|譯者|原著)[:：_\s]|作[:：]|完结|完結|完本|全文完).*$/, '')
+      .replace(/\s*[-—–/／]?\s*(?:第?\s*\d+\s*[-~～]\s*\d+|第\s*\d+\s*[章节回]|(?:作者|作家|译者|譯者|原著|续写|續寫|润色|潤色|改编|改編|整理|校对|校對|翻译|翻譯)(?:[:：_\s]|$)|作[:：]|完结|完結|完本|全文完).*$/, '')
       .replace(/\s+完\s*$/, '')
+      .replace(/[-—–\s]+$/, '')
       .trim();
     if (/\s/.test(a)) {
       const restAfterSpace = a.slice(a.search(/\s+/)).trim();
@@ -122,6 +123,22 @@ function buildMergedName(items) {
       }
     }
   }
+  if (!book && items.length > 1) {
+    const counts = new Map();
+    for (let idx = 1; idx < items.length; idx++) {
+      const cand = extractExplicitBookTitle(items[idx] && items[idx].t && items[idx].t.title);
+      if (cand) counts.set(cand, (counts.get(cand) || 0) + 1);
+    }
+    let bestCand = '';
+    let bestCnt = 0;
+    for (const [cand, cnt] of counts.entries()) {
+      if (cnt > bestCnt || (cnt === bestCnt && cand.length > bestCand.length)) {
+        bestCand = cand;
+        bestCnt = cnt;
+      }
+    }
+    if (bestCand) book = bestCand;
+  }
   if (!book) {
     const baseBook = strippedTitle
       .replace(/^\s*\*+[^*]{1,16}\*+\s*/, '')
@@ -129,7 +146,9 @@ function buildMergedName(items) {
       .replace(/[（(]\s*第?\s*[0-9０-９.]+\s*(?:[-－—–~～]\s*[0-9０-９.]+)?\s*[章节節回部集话話]?\s*完?\s*[）)]/g, '')
       .replace(/[（(]\s*\d+\s*-\s*\d+\s*完?\s*[）)]/g, '')
       .replace(/(?:^|\s)[0-9０-９.]+\s*[-－—–~～]\s*[0-9０-９.]+\s*(?:[章节節回部集话話]|完)?/g, ' ')
-      .replace(/(?:作者|作家|译者|譯者|原著|作)[:：_][^）)】\]〗]*/g, '')
+      .replace(/\s*[-—–]?\s*(?:短篇完结|短篇完結|全本\s*\d+\s*[章节回]?(?:含后记|含後記)?)\s*[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]*$/u, '')
+      .replace(/(?:作者|作家|译者|譯者|原著|续写|續寫|润色|潤色|作)[:：_][^）)】\]〗]*/g, '')
+      .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]+$/u, '')
       .replace(/\s+$/, '');
     let cleaned = baseBook;
     if (bareTailAuthor) {
@@ -255,6 +274,8 @@ class Cool18Core {
       const queued = new Set();
       const fetchedChildTrees = new Map();
       let visitedPages = 0; // 包含重复与失败页，避免去重绕过访问上限
+      let rootBook = '';
+      const INTRO_TITLE_RE = /^\s*(?:[•·\-]\s*)?(?:[\[【《（(][^\]】》）)\n]{1,40}[\]】》）)]\s*)?(?:[（(\[【]\s*)?(?:序章|序言|楔子|引子|前言|人物介绍|设定|简介)(?![\u4e00-\u9fff]{6,})/;
       const boardOf = (u) => {
         const bm = String(u || '').match(/cool18\.com\/(bbs\d+)\//i);
         return bm ? bm[1].toLowerCase() : 'bbs4';
@@ -273,27 +294,34 @@ class Cool18Core {
       };
       const queue = [];
       for (const u of entries.slice(0, 1)) {
-        enqueue({ url: u, via: '', base: null, offset: 0, span: 1, vol: 0 });
+        enqueue({ url: u, via: '', base: null, offset: 0, span: 1, vol: 0, isSeed: true, source: 'seed' });
       }
       const collectChildLinks = async (thread, currentTid, currentUrl) => {
         const merged = [];
         const added = new Set();
         const board = boardOf(currentUrl);
-        const pushUnique = (lk) => {
+        const pushUnique = (lk, source) => {
           const tidStr = String(lk.tid);
           const linkBoard = lk.board || board;
           const key = tidKey(linkBoard, tidStr);
           if (!tidStr || added.has(key) || seen.has(key)) return;
+          if (source === 'bodyLink' && rootBook) {
+            const candidateBook = lk.refBook || extractExplicitBookTitle(lk.text);
+            if (candidateBook && !isRelatedBook(rootBook, candidateBook)) {
+              this.log('[跳过跨书链接] tid=' + tidStr + ' 《' + candidateBook + '》（与当前书《' + rootBook + '》无关）');
+              return;
+            }
+          }
           added.add(key);
-          merged.push(lk);
+          merged.push(Object.assign({}, lk, { _source: source }));
         };
-        for (const lk of thread.links || []) pushUnique(lk);
+        for (const lk of thread.links || []) pushUnique(lk, 'bodyLink');
         const treeTid = thread.rootTid || currentTid;
         const treeKey = treeTid ? tidKey(board, treeTid) : '';
         const isRootPost = !!(treeTid && currentTid && String(currentTid) === String(treeTid));
         if (thread.rootTid && currentTid && !isRootPost && !seen.has(treeKey)) {
           const rootUrl = boardBase(board) + thread.rootTid;
-          enqueue({ url: rootUrl, via: '', base: null, offset: 0, span: 1, vol: 0 }, true);
+          enqueue({ url: rootUrl, via: '', base: null, offset: 0, span: 1, vol: 0, isRootBacktrack: true, source: 'rootBacktrack' }, true);
         }
         if (thread.hasChildList && treeKey) {
           let cached = fetchedChildTrees.get(treeKey);
@@ -331,7 +359,7 @@ class Cool18Core {
                 ? '[跟帖续章] 按主帖信息筛选出 ' + filtered.links.length + ' 个续更子帖（已过滤 ' + filtered.filteredCount + ' 条普通回复）'
                 : '[跟帖续章] 发现 ' + filtered.links.length + ' 个续更子帖（已过滤 ' + filtered.filteredCount + ' 条普通回复）');
             }
-            for (const lk of filtered.links) pushUnique(lk);
+            for (const lk of filtered.links) pushUnique(lk, 'childTree');
           }
         }
         return merged;
@@ -380,12 +408,26 @@ class Cool18Core {
           }
           continue;
         }
+        // 确定本书权威书名并拦截通过帖内正文链接爬到的跨书旧文/推荐帖
+        const explicitTitle = extractExplicitBookTitle(t.title);
+        if (item.isSeed || item.isRootBacktrack) {
+          if (explicitTitle && (!rootBook || item.isRootBacktrack)) {
+            rootBook = explicitTitle;
+          }
+        } else if (item.source === 'bodyLink' && rootBook && explicitTitle && !isRelatedBook(rootBook, explicitTitle)) {
+          this.log('[跳过跨书帖] tid=' + (tm ? tm[1] : '') + ' 《' + explicitTitle + '》（与当前书《' + rootBook + '》无关，已阻断继续扩散）');
+          if (queue.length && !(await waitNext(this._nextDelay(), signal))) {
+            this.log('[停止] 用户中断');
+            break;
+          }
+          continue;
+        }
         let allLinks;
         try {
           allLinks = await collectChildLinks(t, tm ? Number(tm[1]) : 0, url);
         } catch (e) {
           if ((signal && signal.aborted) || /已取消/.test(e.message)) { this.log('[停止] 保存已抓内容'); break; }
-          allLinks = t.links || [];
+          allLinks = (t.links || []).map((lk) => Object.assign({}, lk, { _source: 'bodyLink' }));
         }
         // 排序键 v5: [卷号, 章号, 部序, tid, 章号结束] —— 卷 > 章 > 部序（上/中/下）三级排序
         let key = chapterKey(t.title, tm ? Number(tm[1]) : 0);
@@ -421,19 +463,26 @@ class Cool18Core {
             const dupSpan = 1 / (allLinks.length + 1);
             allLinks.forEach((link, index) => {
               const linkBoard = link.board || curBoard;
-              enqueue({ url: boardBase(linkBoard) + link.tid, via: link.text, base: chapEnd, offset: dupSpan * (index + 1), span: dupSpan, vol });
+              enqueue({ url: boardBase(linkBoard) + link.tid, via: link.text, base: chapEnd, offset: dupSpan * (index + 1), span: dupSpan, vol, source: link._source || 'bodyLink' });
             });
             onProgress('[' + items.length + '] ' + t.title + '（重复/替换）');
             if (queue.length && !(await waitNext(this._nextDelay(), signal))) break;
             continue;
           }
         }
-        // 无编号帖: 仅带卷号不带章号（如 第一卷 楔子）排在对应卷首(0)；否则继承父帖卷号与位置
+        // 无编号帖: 仅带卷号不带章号（如 第一卷 楔子）排在对应卷首(0)；
+        // 跟帖树无编号续更（番外篇/后记/序章）不强塞进主帖 chapEnd 之后，避免腰斩后续续更章节；
+        // 帖内正文无编号链接仍继承父帖卷号与槽宽分数键
         let sortChap = numbered ? chapStart : (vol > 0 && vol < 1e8 && chapStart === 0 ? 0 : 1e9);
         let itemVol = vol;
-        if (!numbered && sortChap === 1e9 && item.base !== null && item.base !== undefined) {
-          sortChap = item.base + (item.offset || 0);
-          itemVol = item.vol >= 0 && item.vol < 1e8 ? item.vol : 0;
+        if (!numbered && sortChap === 1e9) {
+          if (item.source === 'childTree') {
+            itemVol = item.vol >= 0 && item.vol < 1e8 ? item.vol : 0;
+            sortChap = INTRO_TITLE_RE.test(t.title) ? 0 : 1e8;
+          } else if (item.base !== null && item.base !== undefined) {
+            sortChap = item.base + (item.offset || 0);
+            itemVol = item.vol >= 0 && item.vol < 1e8 ? item.vol : 0;
+          }
         }
         items.push({
           key: [itemVol, sortChap, part, tm ? Number(tm[1]) : 0, chapEnd],
@@ -457,6 +506,7 @@ class Cool18Core {
             offset: childSpan * (li + 1),
             span: childSpan,
             vol: childVol,
+            source: lk._source || 'bodyLink',
           });
         }
         if (queue.length && !(signal && signal.aborted)) {
