@@ -112,7 +112,7 @@ class Api {
     // 去重（万一跨页重叠）
     const seen = new Set();
     const chapters = collected.filter((c) => (seen.has(c.id) ? false : (seen.add(c.id), true)));
-    if (!meta.publishedContentCount) meta.publishedContentCount = chapters.length;
+    if (chapters.length > meta.publishedContentCount) meta.publishedContentCount = chapters.length;
     return { meta, chapters };
   }
 

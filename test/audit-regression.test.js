@@ -3801,6 +3801,222 @@ async function main() {
     }
   }
 
+  // ── 19. v0.20.13 线上抓取修复、核心引擎边界与宿主精修回归 ──
+  {
+    const c19P = require('../src/engine/cool18/parse');
+    const { Cool18Core: C19Core, buildMergedName: buildM19 } = require('../src/engine/cool18/core');
+    const { parseInput: parseIn19 } = require('../src/engine/pixiv/parseInput');
+    const { renderContent: render19 } = require('../src/engine/pixiv/render');
+    const { Api: PxApi19 } = require('../src/engine/pixiv/api');
+    const { PixivCore: PxCore19 } = require('../src/engine/pixiv/index');
+    const { t2s: t2s19 } = require('../src/engine/zh-convert');
+
+    // 19.1 cool18 bodyToText 无缩进+无 <p> 帖遇编辑尾注不泄 \x00 且正常清理
+    const noIndentBody = c19P.bodyToText('第一段正文。\n第二段正文。贴主:abc于2026_12_25 7:43:45编辑', { cleanAds: true });
+    eq(noIndentBody.includes('\x00'), false, 'bodyToText 无缩进帖遇贴主编辑尾注不泄露 NUL 字符');
+    eq(noIndentBody, '第一段正文。\n第二段正文。', 'bodyToText 无缩进帖正常清除贴主编辑尾注');
+
+    // 19.2 cool18 chapterKey 跨副标题范围、小数点完结尾缀、作者名与方括号标签数字防污染
+    eq(c19P.chapterKey('【末日—母子传说】第二百三十三章 与母女同床~第二百四十三章 老爸驾到(1)', 1), [0, 233, 0, 1, 243], 'chapterKey 解析跨副标题中文范围');
+    eq(c19P.chapterKey('【失踪的飞机杯BE线续写】（9.8-完结）作者：土御门', 2), [9, 8, 0, 2, 8], 'chapterKey 解析小数点卷节带完结尾巴');
+    eq(c19P.chapterKey('【某短篇】（2.3上）', 3), [2, 3, 1, 3, 3], 'chapterKey 解析小数点卷节带部序尾巴');
+    eq(c19P.chapterKey('【某短篇】作者：寒冰9999', 4)[0], 1e9, 'chapterKey 裸数字兜底不误取作者名数字');
+    eq(c19P.chapterKey('【某短篇】第1卷 作者：寒冰9999', 5), [1, 0, 0, 5, 0], 'chapterKey 带卷号时不被作者名数字污染章号');
+    eq(c19P.chapterKey('真爱,我的真爱[19P]', 6)[0], 1e9, 'chapterKey 裸数字兜底不误取方括号非数字标签 [19P]');
+
+    // 19.3 cool18 buildMergedName 译者/作家/原著、〖〗剥离、书名完结篇不误判、全本与没有完结
+    eq(buildM19([{ key: [0, 4, 0, 1, 6], t: { title: '【糙汉×小白花短篇合集】（4-6）作家：久夏未央', author: 'up' }, url: '' }]), '糙汉×小白花短篇合集【4-6】作者：久夏未央.txt', 'buildMergedName 正确识别作家：前缀不重复拼接');
+    eq(buildM19([{ key: [0, 4, 0, 1, 4], t: { title: '【为母而育】p4 译者：sunson', author: 'up' }, url: '' }]), '为母而育【4-4】作者：sunson.txt', 'buildMergedName 正确识别译者：前缀');
+    eq(buildM19([{ key: [0, 4, 0, 1, 5], t: { title: '【妈妈的另一面：完结篇（纯爱版）】（4-5）作者：FDT', author: 'up' }, url: '' }]), '妈妈的另一面：完结篇（纯爱版）【4-5】作者：FDT.txt', 'buildMergedName 不把书名内完结篇误判为已完结');
+    eq(buildM19([{ key: [0, 1, 0, 1, 4], t: { title: '【红玫瑰发廊】1-4 全本 作者：MUSE 〖都市〗', author: 'up' }, url: '' }]), '红玫瑰发廊【完】作者：MUSE.txt', 'buildMergedName 识别全本并剥离〖标签〗');
+    eq(buildM19([{ key: [0, 97, 0, 1, 97], t: { title: '【某书】（97-完结）作者：夜半', author: 'up' }, url: '' }]), '某书【完】作者：夜半.txt', 'buildMergedName 识别（97-完结）');
+    eq(buildM19([{ key: [1e9, 0, 0, 1, 0], t: { title: '作品就没有完结的', author: 'up' }, url: '' }]), '作品就没有完结的【1-1】作者：up.txt', 'buildMergedName 排除没有完结的误判');
+
+    // 19.4 cool18 Cool18Core 队列去重不误报达到 maxPages 上限
+    {
+      const qLogs = [];
+      const qRoot = folder('c19-queue-dedup');
+      const pages = {
+        '10': '<h1 class="main-title">【互链】第1章</h1><pre>　　第一章。<a href="index.php?tid=20">第2章</a><a href="index.php?tid=20">重复2</a></pre>',
+        '20': '<h1 class="main-title">【互链】第2章</h1><pre>　　第二章。<a href="index.php?tid=10">回1</a></pre>',
+      };
+      const qc = new C19Core({
+        outputRoot: qRoot,
+        maxPages: 2,
+        delayMs: 0,
+        log: (m) => qLogs.push(m),
+        fetchPage: async (u) => pages[u.match(c19P.TID_PARAM_RE)[1]],
+      });
+      const qr = await qc.scrape(['https://www.cool18.com/bbs4/index.php?app=forum&act=threadview&tid=10'], { deep: true });
+      eq(qr.count, 2, 'Cool18Core 互链去重正常抓取 2 帖');
+      eq(qLogs.some((m) => m.includes('已达到帖子访问上限')), false, 'Cool18Core 队列去重后不因重复项误报达到上限');
+    }
+
+    // 19.5 cool18Search 主帖优先排序与回复标注 + pixivGrabUser 识别 /u/ 短链
+    {
+      let qpItems = [];
+      let userInputVal = null;
+      const scCmds = {};
+      const clipText = 'https://www.pixiv.net/u/14197420';
+      load('src/commands/scrape.js', {
+        vscode: {
+          env: { clipboard: { readText: async () => clipText } },
+          ProgressLocation: { Notification: 1 },
+          window: {
+            activeTextEditor: undefined,
+            withProgress: async (_o, fn) => fn({ report() {} }, undefined),
+            showInputBox: async (opts) => { userInputVal = opts && opts.value; return opts && opts.prompt && opts.prompt.includes('作者主页链接') ? undefined : '测试词'; },
+            showQuickPick: async (items) => { qpItems = items; return undefined; },
+            showInformationMessage: async () => {},
+            showErrorMessage: async () => {},
+          },
+        },
+        '../service/scrape': {
+          parseCool18Entries: c19P.parseEntries,
+          isCool18ish: c19P.isCool18ish,
+          parsePixivInput: parseIn19,
+        },
+      }).registerScrapeCommands({
+        reg: (n, fn) => { scCmds[n] = fn; },
+        panel: { editor: () => null, postScrapeState() {} },
+        scrape: {
+          lastSearchStatus: 'ok',
+          searchCool18: async () => [
+            { tid: 1, title: '回复A', isBold: false },
+            { tid: 2, title: '主帖B', isBold: true },
+            { tid: 3, title: '回复C', isBold: false },
+          ],
+          log() {},
+        },
+      });
+      await scCmds.cool18Search();
+      eq(qpItems.map((i) => i.tid), [2, 1, 3], 'cool18Search 主帖稳定排在回复前');
+      eq(qpItems[0].description.includes('主帖') && qpItems[1].description.includes('回复'), true, 'cool18Search description 区分主帖与回复');
+      await scCmds.pixivGrabUser();
+      eq(userInputVal, clipText, 'pixivGrabUser 自动识别剪贴板 /u/ 作者短链');
+    }
+
+    // 19.6 Pixiv parseInput 短链 /n/ /u/、全角数字与防误配
+    eq(parseIn19('https://www.pixiv.net/n/29965010\nhttps://pixiv.net/en/u/14197420\nhttps://evil.example/n/12345\nhttps://www.pixiv.net/open/999\n１２３４５６'), [
+      { type: 'novel', id: '29965010' },
+      { type: 'user', id: '14197420' },
+      { type: 'novel', id: '123456' },
+    ], 'parseInput 支持 /n/ /u/ 短链与全角裸数字，拒绝非 pixiv 域与 open/ 误配');
+
+    // 19.7 Pixiv renderContent 安全跨行 [b:]/[i:] 还原，不跨 [newpage] 误吞
+    eq(render19('[b:第一行\n第二行] [i:斜\n体]').text, '第一行\n第二行 斜\n体', 'Pixiv render 支持安全跨行 [b:]/[i:]');
+    eq(render19('[b:前段\n[newpage]\n后段]').text.includes('[b:前段'), true, 'Pixiv render 跨 [newpage] 不误吞未闭合 [b:');
+
+    // 19.8 Pixiv Fetcher noRetry 快速失败与 _acquire 取消转为 PixivError
+    {
+      const fastF19 = load('src/engine/pixiv/fetcher.js', { '../async': { sleep: async () => { throw new Error('不应进入退避重试'); } } });
+      const ff19 = new fastF19.Fetcher({ maxRetries: 3, intervalMs: 200 });
+      let tries = 0;
+      ff19._request = async () => {
+        tries++;
+        const err = new Error('不支持的协议');
+        err.noRetry = true;
+        throw err;
+      };
+      let caught = null;
+      try { await ff19.getJson('ftp://bad'); } catch (e) { caught = e; }
+      eq([tries, caught instanceof fastF19.PixivError, caught && caught.kind], [1, true, 'network'], 'Pixiv Fetcher 对 noRetry 错误快速失败不退避');
+      const ac19 = new AbortController();
+      ff19.signal = ac19.signal;
+      ff19._acquire = async () => { throw new Error('已取消'); };
+      let acCaught = null;
+      try { await ff19.getJson('https://www.pixiv.net/ajax/novel/1'); } catch (e) { acCaught = e; }
+      eq([acCaught instanceof fastF19.PixivError, acCaught && acCaught.kind, acCaught && acCaught.message], [true, 'network', '已取消'], 'Pixiv Fetcher _acquire 取消转为 PixivError');
+    }
+
+    // 19.9 Pixiv api seriesAll 回填偏小 publishedContentCount、CHAPTER_MARK_RE 幕/篇/Episode、纯受限章免空跑与 snapshot restrictedOnly
+    {
+      const api19 = new PxApi19({
+        async getJson(u) {
+          if (u.includes('/series/10')) return { id: '10', title: 'S', userId: '1', userName: 'U', publishedContentCount: 1 };
+          return { page: { seriesContents: [{ id: '1', series: { contentOrder: 1 } }, { id: '2', series: { contentOrder: 2 } }] } };
+        },
+      });
+      const all19 = await api19.seriesAll('10');
+      eq(all19.meta.publishedContentCount, 2, 'seriesAll 将偏小的 publishedContentCount 回填为实际章数');
+
+      const r19Root = folder('px19-restricted-only');
+      const r19Logs = [];
+      let seriesAllCalls = 0;
+      const r19Core = new PxCore19({ outputRoot: r19Root, saveUrlNote: false, log: (m) => r19Logs.push(m) });
+      r19Core.api = {
+        async seriesMeta() { return { id: '90', title: '受限稳定', userId: '1', userName: '作者', publishedContentCount: 3, latestNovelId: '3' }; },
+        async seriesAll() {
+          seriesAllCalls++;
+          return {
+            meta: { id: '90', title: '受限稳定', userId: '1', userName: '作者', publishedContentCount: 3, latestNovelId: '3' },
+            chapters: [
+              { id: '1', order: 1, restricted: 'mypixiv' },
+              { id: '2', order: 2, restricted: 'private' },
+              { id: '3', order: 3 },
+            ],
+          };
+        },
+        async novel(id) { return { id, title: '第一幕 启程', userId: '1', userName: '作者', content: '正文', tags: [] }; },
+      };
+      await r19Core.downloadSeries('90');
+      const f0 = r19Core.writer.safePath(r19Core.writer.manifest.series['90'].files[0].file);
+      eq(fs.readFileSync(f0, 'utf8').split(/\r?\n/)[0], '第一幕 启程', 'CHAPTER_MARK_RE 识别 第一幕 不再重复加 第3话');
+      r19Core.writer.saveManifest();
+      const beforeCalls = seriesAllCalls;
+      const upd19 = await r19Core.checkUpdates();
+      eq([upd19.updates.length, seriesAllCalls], [0, beforeCalls], 'checkUpdates 对纯受限章且无更新系列不再重复翻页重扫');
+      eq(r19Logs.some((m) => m.includes('另有 2 章受限')), true, 'checkUpdates 日志清晰标明受限章数');
+
+      const { ScrapeManager: SM19 } = load('src/service/scrape.js', {
+        vscode: {
+          workspace: { getConfiguration: () => ({ get: (_k, d) => d, inspect: () => undefined }) },
+          window: { createOutputChannel: () => ({ appendLine() {}, show() {}, dispose() {} }) },
+        },
+      });
+      const sm19 = new SM19({ subscriptions: [], globalState: { get: () => [], update: async () => {} } });
+      sm19.pixivOutputRoot = () => r19Root;
+      sm19.cool18OutputRoot = () => r19Root;
+      const snapS = sm19.snapshot().series[0];
+      eq([snapS.count, snapS.restrictedOnly, snapS.restrictedCount], ['1/3', true, 2], 'snapshot 正确标记 restrictedOnly 系列');
+    }
+
+    // 19.10 zh-convert 著 联动、乾濕/乾冷/乾著急 与 大乾 保护；transforms doin’/nothin’
+    eq(t2s19('他乾著急也沒用，把衣服晾乾著，大乾著名'), '他干着急也没用，把衣服晾干着，大乾著名', 'zh-convert 转换乾著急/晾乾著并保护大乾著名');
+    eq(t2s19('廁所乾濕分離，天氣乾冷乾熱，大乾冷宮'), '厕所干湿分离，天气干冷干热，大乾冷宫', 'zh-convert 转换乾濕/乾冷/乾熱并保护大乾冷宫');
+    eq(t2s19('他陰沈著臉走出門，沈默著不語，沈思著問題，沈思遠微笑，氣溫上昇著，他明瞭著'), '他阴沉着脸走出门，沉默着不语，沉思着问题，沈思远微笑，气温上升着，他明了着', 'zh-convert 修復著联动导致 沈/昇/瞭 漏转并保护沈思远');
+    eq(transforms.quoteIssues('Just doin’ and nothin’, waitin’ for you.'), [], 'quoteIssues 豁免英文 doin’/nothin’/waitin’');
+    eq(transforms.quoteIssues('中文’孤立').length > 0, true, 'quoteIssues 仍拦截中文孤立右单引号');
+
+    // 19.11 panel.js reveal() 清理挂起 updateTimer & 跨来源检测 Pixiv 短链
+    {
+      const pm19Msgs = [];
+      let updateRan = 0;
+      const { PanelManager: Pm19 } = load('src/ui/panel.js', {
+        vscode: {
+          window: { createStatusBarItem: () => ({ show() {}, hide() {} }) },
+          workspace: { getConfiguration: () => ({ get: (_k, d) => d }) },
+          commands: { executeCommand: async () => {} },
+          StatusBarAlignment: { Right: 1 },
+        },
+        '../service/scrape': { parseCool18Entries: c19P.parseEntries, parsePixivInput: parseIn19 },
+      });
+      const pm19 = new Pm19({ subscriptions: [] }, { canCheck: () => false, appliesTo: () => false }, { log() {} });
+      pm19.panel = { reveal() {}, webview: { postMessage: (m) => pm19Msgs.push(m) } };
+      pm19.update = async () => { updateRan++; };
+      pm19.postScrapeState = () => {};
+      pm19.updateTimer = setTimeout(() => { updateRan += 100; }, 50);
+      pm19.reveal();
+      await new Promise((r) => setTimeout(r, 80));
+      eq([pm19.updateTimer, updateRan], [null, 1], 'panel.reveal 清理挂起 updateTimer 避免重复刷新');
+      await pm19.handle({ command: 'scrapePreview', kind: 'cool18', text: 'https://www.pixiv.net/n/29965010' });
+      eq(pm19Msgs[0].state, 'warn', 'scrapePreview 在 cool18 粘贴 Pixiv 短链 /n/ 时警示切换来源');
+      pm19Msgs.length = 0;
+      await pm19.handle({ command: 'scrapePreview', kind: 'cool18', text: 'https://www.pixiv.net/u/14197420' });
+      eq(pm19Msgs[0].state, 'warn', 'scrapePreview 在 cool18 粘贴 Pixiv 短链 /u/ 时警示切换来源');
+    }
+  }
+
   console.log('===== 审查回归：通过 ' + pass + '，失败 0 =====');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

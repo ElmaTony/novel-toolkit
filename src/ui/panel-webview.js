@@ -360,8 +360,14 @@ function renderScrape(state) {
     meta.textContent = (entry.author || '未知作者') + ' · ' + entry.count + ' 话';
     if (String(entry.count).includes('/')) {
       const badge = document.createElement('span');
-      badge.className = 'sbadge';
-      badge.textContent = '待续传';
+      if (entry.restrictedOnly) {
+        badge.className = 'sbadge restricted';
+        badge.textContent = '含受限';
+        badge.title = '含 ' + (entry.restrictedCount || 0) + ' 话受限章节（好P友/非公开），已抓完当前可看章节';
+      } else {
+        badge.className = 'sbadge';
+        badge.textContent = '待续传';
+      }
       meta.appendChild(badge);
     }
     description.appendChild(title);
@@ -399,6 +405,7 @@ function renderTask() {
   const failed = !scrape.busy && /失败|错误|失效|出错|未识别|没有识别到|拒绝|先打开|已有抓取任务|没有正在运行|还没有已抓系列|需要更新\s*Cookie|无法创建/.test(scrape.taskText);
   const warn = !scrape.busy && !failed && /已取消|已中断|缺章提示/.test(scrape.taskText);
   $('taskDot').className = 'dot' + (scrape.busy ? ' busy' : failed ? ' error' : warn ? ' warn' : '');
+  $('taskText').className = failed ? 'is-error' : warn ? 'is-warn' : '';
   $('taskText').title = scrape.taskText || '';
   $('taskText').textContent = scrape.taskText || (scrape.busy ? '任务进行中…' : '就绪');
   $('cancelBtn').hidden = !scrape.busy;

@@ -151,9 +151,15 @@ function registerScrapeCommands({ reg, panel, scrape }) {
       }
       return vscode.window.showInformationMessage('没有搜到含「' + kw.trim() + '」的帖子');
     }
-    const items = results.map((r) => {
+    const hasBold = results.some((r) => !!r.isBold);
+    const hasNonBold = results.some((r) => !r.isBold);
+    const orderedResults = hasBold && hasNonBold
+      ? results.map((r, idx) => ({ r, idx })).sort((a, b) => (Number(!!b.r.isBold) - Number(!!a.r.isBold)) || (a.idx - b.idx)).map((x) => x.r)
+      : results;
+    const items = orderedResults.map((r) => {
       const descParts = [];
       if (r.isBold) descParts.push('主帖');
+      else if (hasBold && hasNonBold) descParts.push('回复');
       if (r.author) descParts.push(r.author);
       if (r.date) descParts.push(r.date);
       if (r.size) descParts.push(r.size >= 1024 ? (r.size / 1024).toFixed(1) + 'KB' : r.size + 'B');
@@ -197,7 +203,7 @@ function registerScrapeCommands({ reg, panel, scrape }) {
 
   reg('pixivGrabUser', async (opts) => {
     const candidate = await collectScrapeInput(false);
-    const hasUserUrl = /(?:users\/|(?:users|member)\.php\?(?:[^#\s]*&)?id=)\d+/i.test(candidate);
+    const hasUserUrl = /(?:users\/|(?:users|member)\.php\?(?:[^#\s]*&)?id=|pixiv\.net\/(?:[a-z]{2}\/)?u\/|(?:^|\s)\/u\/)\d+/i.test(candidate);
     const input = await vscode.window.showInputBox({
       prompt: '输入作者主页链接（pixiv.net/users/数字）或作者 ID（可多行）',
       value: hasUserUrl ? candidate : '',

@@ -361,6 +361,30 @@ ok('HTML 注入脚本与 panel-script 模块一致', !!m && m[1].trim() === webv
     ok('预览: state=match 附加 has-match 类名', elements.pixivPreview.className === 'preview has-match');
     listeners.message({ data: { type: 'scrapePreview', kind: 'cool18', text: '检测到 Pixiv 链接，请切换到「Pixiv 小说」来源', state: 'warn' } });
     ok('预览: state=warn 附加 is-warn 类名', elements.cool18Preview.className === 'preview is-warn');
+
+    // v0.20.13 主题精修、任务文字语义着墨、受限系列微徽标与高对比度守护回归
+    ok('主题: 包含 --chrome-hi、--input-shadow、--vol-grad 与 .taskbar-sep 精修细节',
+      html.includes('--chrome-hi:') && html.includes('--input-shadow:') && html.includes('--vol-grad:') && html.includes('class="taskbar-sep"'));
+    ok('主题: 高对比度补全 .sbadge.restricted、.section-title .count、.ch .ln 与 #taskText 语义守护',
+      /body\.vscode-high-contrast:not\(\[data-theme\]\) \.sbadge\.restricted/.test(html) &&
+      /body\.vscode-high-contrast-light:not\(\[data-theme\]\) \.section-title \.count:not\(:empty\)/.test(html) &&
+      /body\.vscode-high-contrast:not\(\[data-theme\]\) \.ch \.ln/.test(html) &&
+      /body\.vscode-high-contrast-light:not\(\[data-theme\]\) #taskText\.is-error/.test(html));
+    listeners.message({ data: { type: 'task', running: false, text: 'cool18 抓取失败：超时' } });
+    ok('任务栏: 失败时 #taskText 附加 is-error 类名', elements.taskText.className === 'is-error');
+    listeners.message({ data: { type: 'task', running: false, text: 'cool18 抓取已取消' } });
+    ok('任务栏: 取消时 #taskText 附加 is-warn 类名', elements.taskText.className === 'is-warn');
+    listeners.message({ data: { type: 'task', running: false, text: '就绪' } });
+    ok('任务栏: 就绪时 #taskText 清空语义状态类', elements.taskText.className === '');
+    elements.series.children.length = 0;
+    listeners.message({ data: { type: 'scrapeState', state: {
+      busy: false, taskText: '', cool18Out: 'x', cool18Proxy: '', pixivOut: 'y',
+      pixivProxy: '', series: [{ id: '777', title: '受限系列', author: '作者', count: '1/4', restrictedOnly: true, restrictedCount: 3 }], novelCount: 0, cookieSet: true,
+    } } });
+    const row777 = elements.series.children[0];
+    const meta777 = row777 && row777.children[1] && row777.children[1].children[1];
+    ok('抓取: restrictedOnly 系列渲染温和「含受限」徽标而非「待续传」',
+      meta777 && meta777.children.some((c) => c.className === 'sbadge restricted' && c.textContent === '含受限' && c.title.includes('3 话')));
   } catch (e) {
     ok('冒烟: 脚本执行异常 ' + (e && e.message), false);
   }

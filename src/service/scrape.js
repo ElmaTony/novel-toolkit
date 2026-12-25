@@ -562,11 +562,22 @@ class ScrapeManager {
             const savedLen = Array.isArray(e.files) ? e.files.length : 0;
             const totalLen = e.count || savedLen;
             const count = totalLen > savedLen ? (savedLen + '/' + totalLen) : totalLen;
+            const failList = Array.isArray(e.failed) ? e.failed : [];
+            const restrictedCount = failList.filter((f) => f && f.kind === 'restricted').length;
+            const actionableFailures = failList.length - restrictedCount;
+            const restrictedOnly = restrictedCount > 0 && !e.aborted && actionableFailures === 0 && (savedLen + restrictedCount) >= totalLen;
             const ts = e.fetchedAt ? Date.parse(e.fetchedAt) : NaN;
-            return { id, title: e.title || id, author: e.author || '', count, _ts: Number.isFinite(ts) ? ts : -Infinity, _idx: idx };
+            return { id, title: e.title || id, author: e.author || '', count, restrictedOnly, restrictedCount, _ts: Number.isFinite(ts) ? ts : -Infinity, _idx: idx };
           })
           .sort((a, b) => (b._ts - a._ts) || (a._idx - b._idx))
-          .map(({ id, title, author, count }) => ({ id, title, author, count }));
+          .map(({ id, title, author, count, restrictedOnly, restrictedCount }) => {
+            const out = { id, title, author, count };
+            if (restrictedOnly) {
+              out.restrictedOnly = true;
+              out.restrictedCount = restrictedCount;
+            }
+            return out;
+          });
         novelCount = Object.keys((manifest && manifest.novels) || {}).length;
         this.snapshotCache = { key, series, novelCount };
       } else ({ series, novelCount } = this.snapshotCache);

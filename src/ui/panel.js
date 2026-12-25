@@ -73,6 +73,10 @@ class PanelManager {
   reveal() {
     if (this.panel) {
       this.panel.reveal();
+      if (this.updateTimer) {
+        clearTimeout(this.updateTimer);
+        this.updateTimer = null;
+      }
       this.update().catch(error => !this.disposed && this.scrape.log('面板更新失败: ' + error.message));
       this.postScrapeState();
       return;
@@ -213,7 +217,7 @@ class PanelManager {
         } else if (items.length > 1) {
           state = 'match';
           detail = '识别到 ' + items.length + ' 个帖子（点「按列表批量」按顺序抓取；「爬全本」仅从第 1 条出发）';
-        } else if (/pixiv\.net|novel\/|users\//i.test(rawText) && parsePixivInput(rawText).length > 0) {
+        } else if (/pixiv\.net|novel\/|users\/|(?:^|\/)(?:n|u)\/\d+/i.test(rawText) && parsePixivInput(rawText).length > 0) {
           state = 'warn';
           detail = '检测到 Pixiv 链接，请切换到「Pixiv 小说」来源';
         } else {

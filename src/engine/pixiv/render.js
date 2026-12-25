@@ -36,7 +36,9 @@ function renderContent(raw, opts = {}) {
   text = text.replace(/\[\[emphasismark:([^>\[\]\n]+?)>([^\[\]\n]+?)\]\]/gi, (m, base) => base.trim());
   text = text.replace(/\[emphasismark:([^>\[\]\n]+?)>([^\[\]\n]+?)\]/gi, (m, base) => base.trim());
   for (let pass = 0; pass < 5; pass++) {
-    const next = text.replace(/\[(?:b|i):([^\[\]\n]+)\]/gi, '$1');
+    const next = text
+      .replace(/\[(?:b|i):([^\[\]\n]+)\]/gi, '$1')
+      .replace(/\[(?:b|i):((?:(?!\[newpage\])[^\[\]]){1,500})\]/gi, '$1');
     if (next === text) break;
     text = next;
   }

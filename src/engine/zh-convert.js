@@ -114,7 +114,7 @@ function buildTokenMap(text) {
 }
 
 // ② 瞭
-const LIAO_AFTER_MING_OK = new Set([...'的了地吗呢吧啊呀于在，。！？；：、”’」） ']);
+const LIAO_AFTER_MING_OK = new Set([...'的了著地吗呢吧啊呀于在，。！？；：、”’」） ']);
 
 // ③ 祇
 const QI_DEITY_PREV = new Set([...'神地山川水天灵古诸众百群仙魔妖鬼星龙皇社祭上下']);
@@ -134,7 +134,7 @@ const FU_PHRASES = new Set([
 // ⑥ 甦 / 昇 / 麴
 const SHENG_NEXT = new Set([...'华降迁级温空天腾平起']);
 const SHENG_PREV = new Set([...'东回上提攀晋飞高直冉']);
-const SHENG_AFTER_PREV_OK = new Set([...'的了着过地得吗呢吧啊呀么，。！？；：、”’」） ']);
+const SHENG_AFTER_PREV_OK = new Set([...'的了着著过地得吗呢吧啊呀么，。！？；：、”’」） ']);
 const QU_PREV = new Set([...'酒红神大小麦米']);
 const QU_NEXT = new Set([...'霉蘖酒']);
 
@@ -147,13 +147,14 @@ const ZHENG_NEXT = new Set([...'兆象候兵募召收用集聘求询讨伐战税
 // ⑧ 乾
 const QIAN_NEXT = new Set([...'坤隆嘉道元阳天罡卦象爻宅造旦州县陵帝皇王后妃朝国宗门派教宫殿清盛世闼连']);
 const QIAN_PREV_CHECK = new Set([...'大康北南后']);
-const GAN_NEXT = new Set([...'净燥涸旱裂渴涩瘪巴枯脆杯粮果货菜肉鱼贝丝片粉面冰尸柴草花叶洗呕咳笑哭嚎瞪急着等坐看站靠吃拿领股红白酪爹娘妈爸亲瘦爽躁饭']);
+const GAN_NEXT = new Set([...'净燥涸旱裂渴涩瘪巴枯脆杯粮果货菜肉鱼贝丝片粉面冰尸柴草花叶洗呕咳笑哭嚎瞪急着等坐看站靠吃拿领股红白酪爹娘妈爸亲瘦爽躁饭湿']);
+const GAN_ZHU_PREFIX = ['乾著急', '乾著眼', '乾著等'];
 const GAN_PREFIX_KIN = ['乾儿子', '乾女儿', '乾妹妹', '乾姐姐', '乾哥哥', '乾弟弟', '乾断食'];
 const GAN_PREV_FOOD = new Set([...'饼肉豆鱼果菜笋梅虾茶木']);
 const GAN_PREV2_FOOD = new Set(['豆腐', '葡萄', '萝卜', '红薯', '地瓜', '芒果', '桂圆', '龙眼', '荔枝']);
 const GAN_FOUR_WORDS = new Set(['外强中乾', '乳臭未乾', '口乾舌燥', '唇乾口燥', '精血枯乾', '天乾物燥', '外乾内湿']);
 const GAN_VERB_PREV = new Set([...'喝吃吸擦拭抹拧晒晾烤烘吹沥抽榨哭流烧煮熬风阴冻弄搞耗甩脱']);
-const GAN_VERB_NEXT = new Set([...'了掉净透完光干着过的得地机，。！？；：、”’」） 眼泪水汗酒茶血衣服头发身体']);
+const GAN_VERB_NEXT = new Set([...'了掉净透完光干着著过的得地机，。！？；：、”’」） 眼泪水汗酒茶血衣服头发身体']);
 const GAN_STATE_PREV2 = new Set(['还没', '已经', '尚未', '不曾', '快要']);
 const GAN_STATE_PREV1 = new Set([...'没未不半全变发口舌唇嗓服衣泪汗血水墨漆泥土地路鞋袜被巾布纸皮脸手喉咙井河池塘泉']);
 const GAN_STATE_NEXT = new Set([...'了透呢吗吧啊，。！？；：、”’」） ']);
@@ -195,9 +196,9 @@ const SHEN_FIXED_WORDS = [
 ];
 const SHEN_TAIL_PREV = new Set([...'深低昏阴消浮下击']);
 const SHEN_NAME_CALL_PREV2 = new Set([...'与和同对向叫喊找见姓']);
-const SHEN_TAIL_NEXT_OK = new Set([...'的了着过地得吗呢吧啊不下来去入起透度感，。！？；：、”’」） ']);
+const SHEN_TAIL_NEXT_OK = new Set([...'的了着著过地得吗呢吧啊不下来去入起透度感，。！？；：、”’」） ']);
 const SHEN_AFTER_WORD_OK = new Set([
-  ...'的了着过地得吗呢吧啊呀么不下来去出入起开住到在从于於向往把被让给和与及或而但却又也还都只就才正已曾很太更最再良片许半一多之里中寡无万整深透彻，。！？；：、”’」） ',
+  ...'的了着著过地得吗呢吧啊呀么不下来去出入起开住到在从于於向往把被让给和与及或而但却又也还都只就才正已曾很太更最再良片许半一多之里中寡无万整深透彻，。！？；：、”’」） ',
 ]);
 const SHEN_FIXED_3 = ['沈没成本', '沈积岩', '沈砂池', '沈淀物', '沈淀剂', '沈滞性'];
 const SHEN_HEAD_STRICT_TRAD = new Set([...'闷沦淀积滞郁疴']);
@@ -205,7 +206,7 @@ const SHEN_HEAD_CERTAIN_NEXT = new Set([...'溺湎痼痛浸寂吟没船降陷落
 const SHEN_TITLE_FOLLOW_RE = /^(?:小姐|公子|先生|大人|姑娘|夫人|师兄|师姐|师父|长老|将军)/;
 const SHEN_PERSON_ACTION_AFTER = new Set([...'说道笑看望问点头转身皱眉']);
 const SHEN_HEAD_AMBIG_NEXT = new Set([...'默思静重醉']);
-const SHEN_STATE_AFTER_RE = /^(?:不语|寡言|不醒|下来|片刻|良久|许久|半晌|已久|多时|一阵|一会儿|之中)/;
+const SHEN_STATE_AFTER_RE = /^(?:[着著]|不语|寡言|不醒|下来|片刻|良久|许久|半晌|已久|多时|一阵|一会儿|之中)/;
 const SHEN_STATE_BEFORE_RE = /(?:陷入|保持|打破|一片|一阵|一番|几分|十分|非常|极为|颇为|格外|有些|略显|显得|变得|愈发|越发|渐渐|久久|长久|短暂|面色|神色|脸色|心情|心头|气氛|空气|声音|嗓音|语气|语调|脚步|眼皮|脑袋|呼吸|胸口|房间里|屋里|室内|低头|闭目)[了的地]*$/;
 
 // ⑫ 鍊 / 畫 一繁多简与高频异形分流
@@ -306,7 +307,11 @@ function decideAmbiguous(ch, i, s1, raw, tone, getTokenAt) {
       }
       if (QIAN_NEXT.has(next)) return '乾';
       if (QIAN_PREV_CHECK.has(prev) && !GAN_NEXT.has(next)) return '乾';
+      for (const kw of GAN_ZHU_PREFIX) {
+        if (s1.startsWith(kw, i)) return '干';
+      }
       if (GAN_NEXT.has(next)) return '干';
+      if ((next === '冷' || next === '热' || next === '闷') && !QIAN_PREV_CHECK.has(prev)) return '干';
       for (const kw of GAN_PREFIX_KIN) {
         if (s1.startsWith(kw, i)) return '干';
       }

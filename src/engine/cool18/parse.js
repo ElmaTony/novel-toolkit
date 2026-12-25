@@ -275,7 +275,7 @@ function bodyToText(bodyHtml, opts = {}) {
   const hasFullwidthIndent = /[\u3000\u2003]{2,}/.test(text);
 
   if (!hasFullwidthIndent && !hasParaTags) {
-    const plain = collapseBlankRuns(text.split(WRAP));
+    const plain = collapseBlankRuns(text.split(/[\x00\x01]/));
     return opts.cleanAds === false ? plain : stripAdLines(plain, opts.onRemove);
   }
   if (hasFullwidthIndent) {
@@ -436,6 +436,7 @@ const C18_NUM_CHARS = '〇零一二三四五六七八九十百千万萬两兩廿
 const VOL_TOKEN_RE = new RegExp('第\\s*([' + C18_NUM_CHARS + ']{1,8})(?:\\s*[-~～至到]\\s*第?\\s*([' + C18_NUM_CHARS + ']{1,8}))?\\s*卷(?![章节節话話回集部])|(?:^|[(\\[【\\s》】)）\\]])卷([' + C18_NUM_CHARS + ']{1,8})(?:\\s*[-~～至到]\\s*([' + C18_NUM_CHARS + ']{1,8}))?', 'g');
 const CHAP_RANGE_RE = new RegExp('第\\s*([' + C18_NUM_CHARS + ']{1,8})\\s*(?:[章节節回部集话話]\\s*[-~～至到]\\s*第?\\s*([' + C18_NUM_CHARS + ']{1,8})(?:\\s*[章节節回部集话話])?(?![0-9０-９])|[-~～至到]\\s*第?\\s*([' + C18_NUM_CHARS + ']{1,8})\\s*[章节節回部集话話])');
 const CHAP_LIST_RE = new RegExp('第\\s*([' + C18_NUM_CHARS + ']{1,8}(?:\\s*[、,，和与及]\\s*第?\\s*[' + C18_NUM_CHARS + ']{1,8}){1,9})\\s*[章节節回部集话話]');
+const CHAP_SUBTITLE_RANGE_RE = new RegExp('第\\s*([' + C18_NUM_CHARS + ']{1,8})\\s*[章节節回部集话話][^\\n~～至到。！？；,，]{1,20}\\s*(?:[~～至到]|-{1,2})\\s*第\\s*([' + C18_NUM_CHARS + ']{1,8})\\s*[章节節回部集话話]');
 const CHAP_SINGLE_RE = new RegExp('第\\s*([' + C18_NUM_CHARS + ']{1,8})\\s*[章节節回部集话話]', 'g');
 const PAREN_CN_CHAP_RE = /[（(]\s*([〇零一二三四五六七八九十百千万萬两兩廿卅卌]{1,6})(?:\s*[-~～至到、,，]\s*([〇零一二三四五六七八九十百千万萬两兩廿卅卌]{1,6}))?\s*[上中下前后後]?\s*[）)]/;
 const PART_RANGE_START_RE = new RegExp('(?:\\d{1,4}|[' + C18_NUM_CHARS + ']{1,8})(?:\\s*[章节節卷回部集话話])?\\s*[（(\\[【]?\\s*([上中下前后後])\\s*[）)\\]】]?\\s*[-~～至到]\\s*第?\\s*(?:\\d{1,4}|[' + C18_NUM_CHARS + ']{1,8})');
@@ -496,6 +497,17 @@ function chapterKey(text, tid) {
     }
   }
   if (chap === null) {
+    const sm = sRest.match(CHAP_SUBTITLE_RANGE_RE);
+    if (sm) {
+      const a = parseBoundNumber(sm[1]);
+      const b = parseBoundNumber(sm[2]);
+      if (a !== null && b !== null) {
+        chap = Math.min(a, b);
+        chapEnd = Math.max(a, b);
+      }
+    }
+  }
+  if (chap === null) {
     for (const mm of sRest.matchAll(CHAP_SINGLE_RE)) {
       const n = parseBoundNumber(mm[1]);
       if (n !== null) {
@@ -525,7 +537,7 @@ function chapterKey(text, tid) {
       }
     }
     if (chap === null) {
-      const dotSingle = sRest.match(/[（(]\s*(\d{1,3})\.(\d{1,4})\s*[）)]/);
+      const dotSingle = sRest.match(/[（(]\s*(\d{1,3})\.(\d{1,4})(?:\s*[上中下前后後])?(?:\s*[-~～至到]?\s*(?:完结|完結|完本|完))?\s*[）)]/);
       if (dotSingle) {
         const v1 = Number(dotSingle[1]);
         const c1 = Number(dotSingle[2]);
@@ -549,7 +561,13 @@ function chapterKey(text, tid) {
       }
     }
     if (chap === null) {
-      const nums = (sRest.match(/\d+/g) || []).map(Number).filter((n) => n >= 0 && n <= 100000);
+      const sNum = sRest
+        .replace(/(?:作者|作家|译者|譯者|原著|续写|續寫|作)[:：_\s]+[^\s（）()【】\[\]［］『』〖〗]+/g, ' ')
+        .replace(/\[[^\]]*[^\d\s][^\]]*\]/g, ' ')
+        .replace(/［[^］]*[^\d\s][^］]*］/g, ' ')
+        .replace(/『[^』]{1,16}』/g, ' ')
+        .replace(/〖[^〗]{1,16}〗/g, ' ');
+      const nums = (sNum.match(/\d+/g) || []).map(Number).filter((n) => n >= 0 && n <= 100000);
       if (nums.length >= 2) {
         const a = nums[nums.length - 2];
         const b = nums[nums.length - 1];
@@ -813,6 +831,7 @@ module.exports = {
   PARA,
   BBS4,
   BBS4_CHILD_LIST,
+  TID_PARAM_RE,
   boardBase,
   boardChildListBase,
   foldFW,

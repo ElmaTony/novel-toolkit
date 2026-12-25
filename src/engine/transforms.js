@@ -97,7 +97,10 @@ function quoteIssues(line) {
       } else if (ch === close) {
         if (unmatchedOpen > 0) {
           unmatchedOpen--;
-        } else if (open === '‘' && idx >= 2 && /[A-Za-z]/.test(cleaned[idx - 2]) && (cleaned[idx - 1] === 's' || cleaned[idx - 1] === 'S')) {
+        } else if (open === '‘' && (
+          (idx >= 2 && /[A-Za-z]/.test(cleaned[idx - 2]) && (cleaned[idx - 1] === 's' || cleaned[idx - 1] === 'S')) ||
+          (idx >= 3 && /[A-Za-z]/.test(cleaned[idx - 3]) && (cleaned[idx - 2] === 'i' || cleaned[idx - 2] === 'I') && (cleaned[idx - 1] === 'n' || cleaned[idx - 1] === 'N'))
+        )) {
           const next = cleaned[idx + 1] || '';
           if (!next || POSSESSIVE_END_NEXT_RE.test(next)) continue;
           unmatchedClose++;

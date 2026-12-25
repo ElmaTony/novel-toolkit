@@ -148,7 +148,11 @@ class Fetcher {
       if (this.signal && this.signal.aborted) {
         throw new PixivError('network', '已取消', { url });
       }
-      await this._acquire();
+      try {
+        await this._acquire();
+      } catch (e) {
+        throw new PixivError('network', (e && e.message) || '已取消', { url });
+      }
       let res = null;
       let netErr = null;
       try {
@@ -164,7 +168,7 @@ class Fetcher {
         if (this.signal && this.signal.aborted) {
           throw new PixivError('network', '已取消', { url });
         }
-        if (netErr && netErr.isConfigError) {
+        if (netErr && (netErr.isConfigError || netErr.noRetry)) {
           throw new PixivError('network', netErr.message, { url });
         }
         if (attempt >= this.maxRetries) {

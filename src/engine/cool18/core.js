@@ -8,7 +8,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { BBS4, BBS4_CHILD_LIST, boardBase, boardChildListBase, extractThread, extractBookCore, filterFollowupChapters, chapterKey, sanitizeName, parseSearchResults } = require('./parse');
+const { BBS4, BBS4_CHILD_LIST, TID_PARAM_RE, boardBase, boardChildListBase, extractThread, extractBookCore, filterFollowupChapters, chapterKey, sanitizeName, parseSearchResults } = require('./parse');
 const { fetchPage } = require('./fetcher');
 const { sleep } = require('../async');
 const chapters = require('../chapters');
@@ -39,11 +39,11 @@ function buildMergedName(items) {
 
   let author = '';
   let bareTailAuthor = '';
-  const TRAILING_TAG_RE = /(?:\s*(?:\[[^\]]{1,12}\]|［[^］]{1,12}］|『[^』]{1,12}』))+\s*$/;
+  const TRAILING_TAG_RE = /(?:\s*(?:\[[^\]]{1,12}\]|［[^］]{1,12}］|『[^』]{1,12}』|〖[^〗]{1,16}〗))+\s*$/;
   const cleanAuthor = (raw) => {
     let a = String(raw || '')
-      .replace(/[（(【】）)\[\]［］『』「」《》:：].*$/, '')
-      .replace(/\s*(?:第?\s*\d+\s*[-~～]\s*\d+|第\s*\d+\s*[章节回]|作者[:：_\s]|作[:：]|完结|完結|完本|全文完).*$/, '')
+      .replace(/[（(【】）)\[\]［］『』「」《》〖〗:：].*$/, '')
+      .replace(/\s*(?:第?\s*\d+\s*[-~～]\s*\d+|第\s*\d+\s*[章节回]|(?:作者|作家|译者|譯者|原著)[:：_\s]|作[:：]|完结|完結|完本|全文完).*$/, '')
       .replace(/\s+完\s*$/, '')
       .trim();
     if (/\s/.test(a)) {
@@ -57,8 +57,8 @@ function buildMergedName(items) {
   for (const it of items) {
     const tRaw = String((it && it.t && it.t.title) || '');
     const tClean = tRaw.replace(TRAILING_TAG_RE, '').trim();
-    const am = tClean.match(/(?:作者[:：_\s]+|作[:：]\s*)([^\n（(【】）)\[\]［］『』「」《》]+)/)
-      || tClean.replace(/【[^】]*】|《[^》]*》/g, ' ').match(/作者([^\n（(【】）)\[\]［］『』「」《》]+)/);
+    const am = tClean.match(/(?:(?:作者|作家|译者|譯者|原著)[:：_\s]+|作[:：]\s*)([^\n（(【】）)\[\]［］『』「」《》〖〗]+)/)
+      || tClean.replace(/【[^】]*】|《[^》]*》/g, ' ').match(/(?:作者|作家|译者|譯者|原著)([^\n（(【】）)\[\]［］『』「」《》〖〗]+)/);
     if (am) {
       const cleanedAuthor = cleanAuthor(am[1]);
       if (cleanedAuthor) {
@@ -69,7 +69,7 @@ function buildMergedName(items) {
   }
   const strippedTitle = title.replace(TRAILING_TAG_RE, '').trim();
   if (!author) {
-    const tm = strippedTitle.match(/(?:完[）)]|[）)]|\d+\s*完|】\s*完)\s*([^\s（(【】）)\[\]［］『』「」《》]{2,24})\s*$/);
+    const tm = strippedTitle.match(/(?:完[）)]|[）)]|\d+\s*完|】\s*完)\s*([^\s（(【】）)\[\]［］『』「」《》〖〗]{2,24})\s*$/);
     if (tm) {
       author = tm[1];
       bareTailAuthor = tm[1];
@@ -79,11 +79,16 @@ function buildMergedName(items) {
     author = first.author || '未知';
   }
 
-  const INCOMPLETE_RE = /(?:未完结|未完結|未完|没完结|沒完結|连载中|連載中|完结了\s*[？?]|完結了\s*[？?]|完本了吗|完本了嗎)/;
-  const COMPLETE_RE = /(\d+\s*完[）)])|（\s*(?:完|完结|完結|完本)\s*）|\(\s*(?:完|完结|完結|完本)\s*\)|【\s*(?:完|完结|完結|完本)\s*】|［\s*(?:完|完结|完結|完本)\s*］|\[\s*(?:完|完结|完結|完本)\s*\]|】\s*完(?![美成全整善备])|(?:\d+\s*[-~～]\s*\d+\s*|\d+\s*)完(?:\s|$|[）)\]】［])|完[）)]|[章节節回部集话話]\s*完\s*$|(?<![未没沒不非])(?:全文完|大结局|大結局|完结|完結|完本|全一帖)(?![了吗嗎么嘛？?])/;
+  const STATUS_BRACKET_RE = /^(?:全文完|完结|完結|完本|未完结|未完結|连载中?|連載中?|精校版?|未删减|全本|合集|补完|首发|原创)$/;
+  const INCOMPLETE_RE = /(?:未完结|未完結|未完|没完结|沒完結|没有完结|沒有完結|尚未完结|尚未完結|未曾完结|未曾完結|连载中|連載中|完结了\s*[？?]|完結了\s*[？?]|完本了吗|完本了嗎|非全本|不全本|求全本)/;
+  const COMPLETE_RE = /(\d+\s*完[）)])|（\s*(?:完|完结|完結|完本)\s*）|\(\s*(?:完|完结|完結|完本)\s*\)|【\s*(?:完|完结|完結|完本)\s*】|［\s*(?:完|完结|完結|完本)\s*］|\[\s*(?:完|完结|完結|完本)\s*\]|】\s*完(?![美成全整善备])|(?:\d+\s*[-~～]\s*\d+\s*|\d+\s*)完(?:\s|$|[）)\]】［])|[-~～至到]\s*(?:完结|完結|完本|完)(?=[）)\]】]|$|\s)|完[）)]|[章节節回部集话話]\s*完\s*$|(?<![未没沒不非])(?:全文完|大结局|大結局|完结|完結|完本|全一帖)(?![了吗嗎么嘛？?])|(?<![非不求无無没沒未])全本(?![了吗嗎么嘛？?])/;
   const complete = items.some((it) => {
     const tStr = String((it && it.t && it.t.title) || '');
-    return !INCOMPLETE_RE.test(tStr) && COMPLETE_RE.test(tStr);
+    if (INCOMPLETE_RE.test(tStr)) return false;
+    const tStatus = tStr
+      .replace(/【([^】]+)】/g, (full, inner) => ((inner.trim() === '完' || STATUS_BRACKET_RE.test(inner.trim())) ? full : '【】'))
+      .replace(/《[^》]+》/g, '《》');
+    return COMPLETE_RE.test(tStatus);
   });
   const starts = items.map((it) => (it.cover ? it.cover.a : it.key[1])).filter((n) => Number.isInteger(n) && n > 0 && n < 1e8);
   const ends = items.map((it) => (it.key[4] || (it.cover ? it.cover.b : it.key[1]))).filter((n) => Number.isInteger(n) && n > 0 && n < 1e8);
@@ -100,7 +105,6 @@ function buildMergedName(items) {
     tag = '【1-' + items.length + '】';
   }
 
-  const STATUS_BRACKET_RE = /^(?:全文完|完结|完結|完本|未完结|未完結|连载中?|連載中?|精校版?|未删减|全本|合集|补完|首发|原创)$/;
   let book = '';
   const brackets = title.match(/【([^】]{2,})】/g) || [];
   for (const b of brackets) {
@@ -125,7 +129,7 @@ function buildMergedName(items) {
       .replace(/[（(]\s*第?\s*[0-9０-９.]+\s*(?:[-－—–~～]\s*[0-9０-９.]+)?\s*[章节節回部集话話]?\s*完?\s*[）)]/g, '')
       .replace(/[（(]\s*\d+\s*-\s*\d+\s*完?\s*[）)]/g, '')
       .replace(/(?:^|\s)[0-9０-９.]+\s*[-－—–~～]\s*[0-9０-９.]+\s*(?:[章节節回部集话話]|完)?/g, ' ')
-      .replace(/(?:作者|作)[:：_][^）)】\]]*/g, '')
+      .replace(/(?:作者|作家|译者|譯者|原著|作)[:：_][^）)】\]〗]*/g, '')
       .replace(/\s+$/, '');
     let cleaned = baseBook;
     if (bareTailAuthor) {
@@ -231,9 +235,9 @@ class Cool18Core {
   }
 
   // 站内搜索: 返回 [{ tid, title }]
-  async search(keyword, { signal } = {}) {
-    const url = 'https://www.cool18.com/bbs4/index.php?app=forum&act=threadsearch&bbsdr=bbs4&keywords=' +
-      encodeURIComponent(keyword);
+  async search(keyword, { signal, firstOnly = false } = {}) {
+    const url = 'https://www.cool18.com/bbs4/index.php?app=forum&act=threadsearch&bbsdr=bbs4' +
+      (firstOnly ? '&first=1' : '') + '&keywords=' + encodeURIComponent(keyword);
     const page = await this.fetchPage(url, { proxy: this.proxy, retries: this.maxRetries, signal, log: this.log });
     return parseSearchResults(page);
   }
@@ -248,14 +252,29 @@ class Cool18Core {
         this.log('提示: 爬全本模式仅从第 1 个链接出发自动跟随章节链接（共传入 ' + entries.length + ' 条，其余请用“按列表批量”）');
       }
       const seen = new Set();
+      const queued = new Set();
       const fetchedChildTrees = new Map();
       let visitedPages = 0; // 包含重复与失败页，避免去重绕过访问上限
-      const queue = entries.slice(0, 1).map((u) => ({ url: u, via: '', base: null, offset: 0, span: 1, vol: 0 }));
       const boardOf = (u) => {
         const bm = String(u || '').match(/cool18\.com\/(bbs\d+)\//i);
         return bm ? bm[1].toLowerCase() : 'bbs4';
       };
       const tidKey = (board, tid) => board + ':' + String(tid);
+      const urlTidKey = (u) => {
+        const m = String(u || '').match(TID_PARAM_RE);
+        return m ? tidKey(boardOf(u), m[1]) : '';
+      };
+      const enqueue = (entry, front = false) => {
+        const key = urlTidKey(entry.url);
+        if (key && (seen.has(key) || queued.has(key))) return;
+        if (key) queued.add(key);
+        if (front) queue.unshift(entry);
+        else queue.push(entry);
+      };
+      const queue = [];
+      for (const u of entries.slice(0, 1)) {
+        enqueue({ url: u, via: '', base: null, offset: 0, span: 1, vol: 0 });
+      }
       const collectChildLinks = async (thread, currentTid, currentUrl) => {
         const merged = [];
         const added = new Set();
@@ -274,9 +293,7 @@ class Cool18Core {
         const isRootPost = !!(treeTid && currentTid && String(currentTid) === String(treeTid));
         if (thread.rootTid && currentTid && !isRootPost && !seen.has(treeKey)) {
           const rootUrl = boardBase(board) + thread.rootTid;
-          if (!queue.some((q) => q.url === rootUrl)) {
-            queue.unshift({ url: rootUrl, via: '', base: null, offset: 0, span: 1, vol: 0 });
-          }
+          enqueue({ url: rootUrl, via: '', base: null, offset: 0, span: 1, vol: 0 }, true);
         }
         if (thread.hasChildList && treeKey) {
           let cached = fetchedChildTrees.get(treeKey);
@@ -328,8 +345,9 @@ class Cool18Core {
         const url = item.url;
         const via = item.via || '';
         const curBoard = boardOf(url);
-        const tm = url.match(/tid=(\d+)/i);
+        const tm = url.match(TID_PARAM_RE);
         const curKey = tm ? tidKey(curBoard, tm[1]) : '';
+        if (curKey) queued.delete(curKey);
         if (curKey && seen.has(curKey)) {
           continue;
         }
@@ -351,7 +369,7 @@ class Cool18Core {
             // 单页 fetch 内部已重试过；失败重排队再试两轮，缓解瞬时抽风造成的缺章
             this.log('[重试排队 ' + retry + '/2] ' + url + ': ' + e.message);
             if (curKey) { seen.delete(curKey); }
-            queue.push(Object.assign({}, item, { retry }));
+            enqueue(Object.assign({}, item, { retry }));
             if (!(await waitNext(this._nextDelay(), signal))) {
               this.log('[停止] 用户中断');
               break;
@@ -403,9 +421,7 @@ class Cool18Core {
             const dupSpan = 1 / (allLinks.length + 1);
             allLinks.forEach((link, index) => {
               const linkBoard = link.board || curBoard;
-              if (!seen.has(tidKey(linkBoard, link.tid))) {
-                queue.push({ url: boardBase(linkBoard) + link.tid, via: link.text, base: chapEnd, offset: dupSpan * (index + 1), span: dupSpan, vol });
-              }
+              enqueue({ url: boardBase(linkBoard) + link.tid, via: link.text, base: chapEnd, offset: dupSpan * (index + 1), span: dupSpan, vol });
             });
             onProgress('[' + items.length + '] ' + t.title + '（重复/替换）');
             if (queue.length && !(await waitNext(this._nextDelay(), signal))) break;
@@ -434,16 +450,14 @@ class Cool18Core {
         for (let li = 0; li < linkCount; li++) {
           const lk = allLinks[li];
           const linkBoard = lk.board || curBoard;
-          if (!seen.has(tidKey(linkBoard, lk.tid))) {
-            queue.push({
-              url: boardBase(linkBoard) + lk.tid,
-              via: lk.text,
-              base: childBase,
-              offset: childSpan * (li + 1),
-              span: childSpan,
-              vol: childVol,
-            });
-          }
+          enqueue({
+            url: boardBase(linkBoard) + lk.tid,
+            via: lk.text,
+            base: childBase,
+            offset: childSpan * (li + 1),
+            span: childSpan,
+            vol: childVol,
+          });
         }
         if (queue.length && !(signal && signal.aborted)) {
           if (!(await waitNext(this._nextDelay(), signal))) {
@@ -452,7 +466,9 @@ class Cool18Core {
           }
         }
       }
-      if (queue.length && visitedPages >= this.maxPages) this.log('已达到帖子访问上限 ' + this.maxPages);
+      if (visitedPages >= this.maxPages && queue.some((q) => { const k = urlTidKey(q.url); return !k || !seen.has(k); })) {
+        this.log('已达到帖子访问上限 ' + this.maxPages);
+      }
       items.sort((a, b) =>
         (a.key[0] - b.key[0]) || (a.key[1] - b.key[1]) || (a.key[2] - b.key[2]) || (a.key[3] - b.key[3]) || (a.key[4] - b.key[4]));
       // 缺章检测: 按卷检查章号覆盖, 卷与章的缺口都大声报告
@@ -478,7 +494,8 @@ class Cool18Core {
           if ((signal && signal.aborted) || /已取消/.test(e.message)) { this.log('[停止] 保存已抓内容'); break; }
           if (e && e.isConfigError) throw e;
           failed.push({ url, error: e.message });
-          this.log('[' + (i + 1) + '/' + total + '] 失败跳过: tid=' + url.split('tid=').pop() + ' (' + e.message + ')');
+          const tmFail = String(url || '').match(TID_PARAM_RE);
+          this.log('[' + (i + 1) + '/' + total + '] 失败跳过: tid=' + (tmFail ? tmFail[1] : url) + ' (' + e.message + ')');
           continue;
         }
         items.push({ key: [0, i + 1, 0, i + 1, i + 1], t, url });

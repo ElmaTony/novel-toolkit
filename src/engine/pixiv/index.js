@@ -45,7 +45,7 @@ function emptyContentHint(novel) {
 }
 
 // 章节名行: 已带章节标记（第X章/话/卷…、括号包裹、序章/楔子、繁体終章/後記/尾聲/節/話、Chapter N）就用原标题, 否则补成 "第N话 标题"
-const CHAPTER_MARK_RE = /^\s*(?:[\[【（(]\s*)?(?:第\s*[〇零一二三四五六七八九十百千万萬两兩廿卅卌0-9０-９]+\s*[章节節卷回部集话話]|卷[〇零一二三四五六七八九十百千万萬两兩廿卅卌0-9０-９]+|序章|序言|楔子|引子|尾声|后记|终章|番外|終章|後記|尾聲|chapter\s*\d+)/i;
+const CHAPTER_MARK_RE = /^\s*(?:[\[【（(]\s*)?(?:第\s*[〇零一二三四五六七八九十百千万萬两兩廿卅卌0-9０-９]+\s*[章节節卷回部集话話幕篇]|卷[〇零一二三四五六七八九十百千万萬两兩廿卅卌0-9０-９]+|序章|序言|楔子|引子|尾声|后记|终章|番外|終章|後記|尾聲|(?:chapter|episode|ep\.?)\s*\d+)/i;
 function chapterTitleLine(order, title) {
   const t = String(title || '').trim();
   if (t && CHAPTER_MARK_RE.test(t)) {
@@ -488,13 +488,17 @@ class PixivCore {
     entry.files.sort((a, b) => (Number(a && a.order) || 0) - (Number(b && b.order) || 0));
     const prevCount = entry.count;
     const prevAborted = !!entry.aborted;
+    const prevFailed = Array.isArray(entry.failed) ? entry.failed : [];
+    const prevRestrictedOnly = prevFailed.length > 0 && prevFailed.every((f) => f && f.kind === 'restricted');
+    const curRestrictedOnly = failures.length > 0 && failures.every((f) => f && f.kind === 'restricted');
+    const sameRestricted = prevRestrictedOnly && curRestrictedOnly && prevFailed.length === failures.length;
     entry.count = meta.publishedContentCount;
     entry.aborted = wasAborted;
     entry.fetchedAt = new Date().toISOString();
     entry.failed = failures;
     this.writer.writeUrlNote(dir, seriesUrl(seriesId), meta.title);
     const mergedTarget = path.join(dir, '_合并.txt');
-    const needMerged = !wasAborted && (saved > 0 || reordered || failures.length > 0 || force || prevAborted || prevCount !== meta.publishedContentCount || !entry.mergedFile || !fs.existsSync(mergedTarget));
+    const needMerged = !wasAborted && (saved > 0 || reordered || (failures.length > 0 && !sameRestricted) || force || prevAborted || prevCount !== meta.publishedContentCount || !entry.mergedFile || !fs.existsSync(mergedTarget));
     if (needMerged) this.writeMerged(meta, chapters, dir, entry);
     this.writer.saveManifest();
     ctx.onProgress && ctx.onProgress(total, total, `系列《${meta.title}》完成 新${saved}/跳${skipped}/败${failures.length}`);
@@ -656,8 +660,11 @@ class PixivCore {
         }
         const latestChanged = !!(meta.latestNovelId && knownLatestId && String(meta.latestNovelId) !== knownLatestId);
         const tsAdvanced = !!(meta.lastPublishedTimestamp && entry.lastPublishedTimestamp && meta.lastPublishedTimestamp > entry.lastPublishedTimestamp);
-        const incomplete = !!entry.aborted || (Array.isArray(entry.failed) && entry.failed.length > 0) ||
-          (oldCount > 0 && savedCount < Math.min(oldCount, meta.publishedContentCount)) || localMissing;
+        const failList = Array.isArray(entry.failed) ? entry.failed : [];
+        const restrictedCount = failList.filter((f) => f && f.kind === 'restricted').length;
+        const actionableFailures = failList.length - restrictedCount;
+        const incomplete = !!entry.aborted || actionableFailures > 0 ||
+          (oldCount > 0 && (savedCount + restrictedCount) < Math.min(oldCount, meta.publishedContentCount)) || localMissing;
         if (meta.publishedContentCount > oldCount || latestChanged || tsAdvanced || incomplete) {
           this.log(meta.publishedContentCount > oldCount
             ? `《${entry.title}》${oldCount} → ${meta.publishedContentCount} 章，补抓新章`
@@ -671,6 +678,8 @@ class PixivCore {
           if (result.saved > 0 || meta.publishedContentCount > oldCount || latestChanged || tsAdvanced || localMissing) {
             updates.push({ id: sid, title: entry.title, oldCount: savedCount, newCount: meta.publishedContentCount, saved: result.saved, failures: result.failures.length });
           }
+        } else if (restrictedCount > 0) {
+          this.log(`《${entry.title}》无更新（已存 ${savedCount} 章，另有 ${restrictedCount} 章受限）`);
         } else {
           this.log(`《${entry.title}》无更新（${oldCount} 章）`);
         }
