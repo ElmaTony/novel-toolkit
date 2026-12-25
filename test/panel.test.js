@@ -341,6 +341,26 @@ ok('HTML 注入脚本与 panel-script 模块一致', !!m && m[1].trim() === webv
     const row999 = elements.series.children[0];
     const meta999 = row999 && row999.children[1] && row999.children[1].children[1];
     ok('抓取: 未抓完系列显示待续传微徽标且不破坏行结构', row999 && row999.children.length === 3 && meta999 && meta999.children.some((c) => c.className === 'sbadge' && c.textContent === '待续传'));
+
+    // v0.20.12 主题精修、状态条降级、搜索激活态与跨来源预览提示回归
+    ok('主题: CSS 包含中窄侧栏过渡断点、状态条降级与首卷顶框消除', html.includes('@media (max-width:400px)') && html.includes('.status-line.is-ok') && /ch\.vol:first-child\{[^}]*border-top-color:transparent/.test(html));
+    ok('主题: 高对比度补全 .search.active 与 .status-line.is-warn 轮廓保护', /body\.vscode-high-contrast:not\(\[data-theme\]\) \.search\.active/.test(html) && /body\.vscode-high-contrast-light:not\(\[data-theme\]\) \.status-line\.is-warn/.test(html));
+    ok('抓取: Cookie 已设置时 #cookieStatusLine 附加 is-ok 类名', elements.cookieStatusLine.className === 'status-line card is-ok');
+    listeners.message({ data: { type: 'scrapeState', state: {
+      busy: false, taskText: '', cool18Out: 'x', cool18Proxy: '', pixivOut: 'y',
+      pixivProxy: '', series: [], novelCount: 0, cookieSet: false,
+    } } });
+    ok('抓取: Cookie 未设置时 #cookieStatusLine 切换为 is-warn 类名', elements.cookieStatusLine.className === 'status-line card is-warn');
+    elements.search.value = '第一章';
+    elements.search.listeners.input();
+    ok('目录: 搜索词非空时 #searchBox 附加 active 类名', elements.searchBox.className === 'search active');
+    elements.search.value = '';
+    elements.search.listeners.input();
+    ok('目录: 搜索词清空后 #searchBox 移除 active 类名', elements.searchBox.className === 'search');
+    listeners.message({ data: { type: 'scrapePreview', kind: 'pixiv', text: '识别到：单篇 1', state: 'match' } });
+    ok('预览: state=match 附加 has-match 类名', elements.pixivPreview.className === 'preview has-match');
+    listeners.message({ data: { type: 'scrapePreview', kind: 'cool18', text: '检测到 Pixiv 链接，请切换到「Pixiv 小说」来源', state: 'warn' } });
+    ok('预览: state=warn 附加 is-warn 类名', elements.cool18Preview.className === 'preview is-warn');
   } catch (e) {
     ok('冒烟: 脚本执行异常 ' + (e && e.message), false);
   }

@@ -36,6 +36,8 @@ function archiveFile(filePath) {
 
 function emptyContentHint(novel) {
   const flags = [];
+  if (novel && novel.raw && novel.raw.restrict === 1) flags.push('好P友限定作品');
+  else if (novel && novel.raw && novel.raw.restrict === 2) flags.push('非公开作品');
   if (novel && novel.raw && novel.raw.isLoginOnly) flags.push('登录限定作品');
   if (novel && novel.xRestrict) flags.push('R-18 作品');
   return 'Pixiv 返回了空正文' + (flags.length ? '（' + flags.join(' / ') + '）' : '') +
@@ -411,15 +413,23 @@ class PixivCore {
           forceWrite = true;
         }
       }
+      if (!known && ch.restricted) {
+        const msg = ch.restricted === 'mypixiv' ? '好P友限定章节，当前账号无权查看' : '非公开章节，当前账号无权查看';
+        this.log(`章节 ${ch.id}：${msg}（已跳过，不触发熔断）`);
+        failures.push({ id: ch.id, title: ch.title || '', kind: 'restricted', message: msg });
+        continue;
+      }
       ctx.onProgress && ctx.onProgress(i, total, `《${meta.title}》${pad3(order)} ${known ? known.title : (ch.title || '(新章)')}`);
       try {
         const novel = await this.api.novel(ch.id);
         const rendered = renderContent(novel.content, { ...this.opts, embeddedImages: novel.raw && novel.raw.textEmbeddedImages });
         if (!rendered.text.trim()) {
-          emptyStreak++;
+          const isRestricted = !!(novel.raw && (novel.raw.restrict === 1 || novel.raw.restrict === 2));
           const msg = emptyContentHint(novel);
           this.log(`章节 ${ch.id}（${novel.title}）：${msg}`);
-          failures.push({ id: ch.id, title: novel.title, kind: 'empty', message: msg });
+          failures.push({ id: ch.id, title: novel.title, kind: isRestricted ? 'restricted' : 'empty', message: msg });
+          if (isRestricted) continue;
+          emptyStreak++;
           if (emptyStreak >= 3) {
             this.log('连续 3 章空正文 —— 停止本系列剩余章节。请通过“管理 Cookie”检查 Cookie 是否失效、账号是否开启 R-18 显示，处理后重新抓取即可自动补齐。');
             break;
@@ -510,6 +520,7 @@ class PixivCore {
 
   writeMerged(meta, chapters, dir, entry) {
     const byId = new Map(entry.files.map((f) => [String(f.id), f]));
+    const failedById = new Map((Array.isArray(entry.failed) ? entry.failed : []).map((f) => [String(f && f.id), f]));
     const parts = [`《${meta.title}》`, `作者：${meta.userName}　来源：${seriesUrl(meta.id)}`];
     let missing = 0;
     chapters.forEach((ch) => {
@@ -524,7 +535,11 @@ class PixivCore {
         parts.push(text.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').trimEnd());
       } catch (e) {
         missing++;
-        parts.push(chapterTitleLine(order, rec && rec.title), '', '（本章下载失败，重跑抓取可补上）');
+        const failRec = failedById.get(String(ch.id));
+        const placeholder = (ch.restricted || (failRec && failRec.kind === 'restricted'))
+          ? '（本章为好P友限定或非公开章节，当前账号无权查看）'
+          : '（本章下载失败，重跑抓取可补上）';
+        parts.push(chapterTitleLine(order, rec && rec.title), '', placeholder);
       }
     });
     const merged = path.join(dir, '_合并.txt');
@@ -628,7 +643,18 @@ class PixivCore {
             } catch (_) { localMissing = true; break; }
           }
         }
-        const latestChanged = !!(meta.latestNovelId && entry.latestNovelId && String(meta.latestNovelId) !== String(entry.latestNovelId));
+        let knownLatestId = entry.latestNovelId ? String(entry.latestNovelId) : '';
+        if (!knownLatestId && Array.isArray(entry.files) && entry.files.length > 0 && savedCount >= oldCount) {
+          let maxOrderRec = null;
+          for (const f of entry.files) {
+            if (!f || !f.id) continue;
+            if (!maxOrderRec || (Number(f.order) || 0) >= (Number(maxOrderRec.order) || 0)) {
+              maxOrderRec = f;
+            }
+          }
+          if (maxOrderRec) knownLatestId = String(maxOrderRec.id);
+        }
+        const latestChanged = !!(meta.latestNovelId && knownLatestId && String(meta.latestNovelId) !== knownLatestId);
         const tsAdvanced = !!(meta.lastPublishedTimestamp && entry.lastPublishedTimestamp && meta.lastPublishedTimestamp > entry.lastPublishedTimestamp);
         const incomplete = !!entry.aborted || (Array.isArray(entry.failed) && entry.failed.length > 0) ||
           (oldCount > 0 && savedCount < Math.min(oldCount, meta.publishedContentCount)) || localMissing;

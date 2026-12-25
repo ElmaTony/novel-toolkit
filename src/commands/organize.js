@@ -6,6 +6,7 @@ const transforms = require('../engine/transforms');
 const chapters = require('../engine/chapters');
 const { MODES, convertLines } = require('../engine/zh-convert');
 const { isDocEditor, docLines, docText, eolOf, applyLines, noDoc } = require('../core/editor');
+const { findTabViewColumn } = require('../core/doc');
 const { AnalysisWorker, isLargeDocument } = require('../engine/analysis-worker');
 
 const PREVIEW_SCHEME = 'novel-toolkit-preview';
@@ -126,8 +127,10 @@ async function jumpToEllipsisSingle(editor, singles, panel) {
     const end = new vscode.Position(target.line, col + 1);
     let activeEd = editor;
     if (vscode.window && typeof vscode.window.showTextDocument === 'function' && editor.document.uri) {
+      const tabColumn = findTabViewColumn(editor.document.uri, vscode.window.tabGroups);
+      const viewColumn = tabColumn !== undefined ? tabColumn : editor.viewColumn;
       try {
-        activeEd = (await vscode.window.showTextDocument(editor.document, { viewColumn: editor.viewColumn, preserveFocus: false })) || editor;
+        activeEd = (await vscode.window.showTextDocument(editor.document, { viewColumn, preserveFocus: false })) || editor;
       } catch (_) { /* ignore */ }
     }
     if (!activeEd || !activeEd.document || activeEd.document.isClosed || target.line >= activeEd.document.lineCount) {
@@ -466,7 +469,8 @@ function registerOrganizeCommands({ reg, panel, checker, cfg }) {
     }
     const myGen = ++_t2sGeneration;
 
-    const targetColumn = editor.viewColumn;
+    const tabColumn = findTabViewColumn(editor.document && editor.document.uri, vscode.window && vscode.window.tabGroups);
+    const targetColumn = tabColumn !== undefined ? tabColumn : editor.viewColumn;
     let doc;
     let startVersion;
     let mode = MODES.SMART;

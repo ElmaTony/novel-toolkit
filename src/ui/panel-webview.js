@@ -335,6 +335,8 @@ function renderScrape(state) {
   $('pixivMeta').textContent = '输出：' + state.pixivOut + ' · 代理：' + state.pixivProxy;
   $('cookieChip').textContent = state.cookieSet ? 'Cookie 已设置' : 'Cookie 未设置';
   $('cookieChip').className = 'cookie ' + (state.cookieSet ? 'ok' : 'warn');
+  const statusLine = $('cookieStatusLine');
+  if (statusLine) statusLine.className = 'status-line card ' + (state.cookieSet ? 'is-ok' : 'is-warn');
   const series = state.series || [];
   $('seriesCount').textContent = series.length ? String(series.length) : '';
   const box = $('series');
@@ -440,8 +442,11 @@ function bindPreview(id, kind) {
 bindPreview('pixivInput', 'pixiv');
 bindPreview('cool18Input', 'cool18');
 function syncSearchClear() {
+  const val = $('search').value;
   const btn = $('searchClearBtn');
-  if (btn) btn.hidden = !$('search').value;
+  if (btn) btn.hidden = !val;
+  const box = $('searchBox');
+  if (box) box.className = 'search' + (val.trim() ? ' active' : '');
 }
 function clearSearchFilter(refocus) {
   $('search').value = '';
@@ -577,6 +582,7 @@ window.addEventListener('message', (event) => {
   } else if (message.type === 'scrapePreview') {
     const el = $(message.kind === 'cool18' ? 'cool18Preview' : 'pixivPreview');
     el.textContent = message.text;
+    el.className = 'preview' + (message.state === 'match' ? ' has-match' : message.state === 'warn' ? ' is-warn' : '');
   } else if (message.type === 'task') {
     scrape = { busy: !!message.running, taskText: message.text || '' };
     if (message.running) {

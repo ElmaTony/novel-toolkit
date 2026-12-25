@@ -283,7 +283,7 @@ async function main() {
       if (url.includes('/novels/all')) throw new Error('404');
       if (url.includes('/profile/all')) return { novelSeries: [{ id: '10' }, { id: '10' }], novels: { '101': null, '102': null } };
       if (url.includes('/ajax/novel/series/90')) return { id: '90', title: '重复页', userId: '1', userName: '甲', publishedContentCount: 60 };
-      if (url.includes('/series_content/90')) return { page: { seriesContents: Array.from({ length: 30 }, (_, i) => ({ id: String(1000 + i), series: { contentOrder: 30 - i } })) } };
+      if (url.includes('/series_content/90')) return { page: { seriesContents: Array.from({ length: 30 }, (_, i) => ({ id: String(1000 + i), series: { contentOrder: 60 - i } })) } };
       throw new Error('unexpected ' + url);
     },
   });
@@ -3537,6 +3537,268 @@ async function main() {
     eq([updateCalls17, scrapeCalls17], [0, 1], 'PanelManager refresh(scope=scrape) 仅刷新抓取状态不重扫目录');
     await pm17.handle({ command: 'refresh' });
     eq([updateCalls17, scrapeCalls17], [1, 2], 'PanelManager 无 scope refresh 仍全量刷新');
+  }
+
+  // ── 18. v0.20.12 全面审查、线上抓取缺陷、核心边界与主题宿主回归 ──
+  {
+    const c18P = require('../src/engine/cool18/parse');
+    const { buildMergedName: buildM18 } = require('../src/engine/cool18/core');
+    const { Fetcher: PxF18 } = require('../src/engine/pixiv/fetcher');
+    const { Api: PxApi18 } = require('../src/engine/pixiv/api');
+    const { renderContent: render18 } = require('../src/engine/pixiv/render');
+    const { PixivCore: PxCore18 } = require('../src/engine/pixiv/index');
+    const { requestHttpBuffer: reqBuf18 } = require('../src/engine/http');
+    const { t2s: t2s18 } = require('../src/engine/zh-convert');
+
+    // 18.1 cool18 parse: tid 词界、外部/管理链接过滤、跨板块 board、多章顿号与圆括号纯中文序号、礼物/无内容过滤
+    eq(c18P.parseEntries('https://www.cool18.com/bbs4/index.php?uptid=111111&rootid=222222&postid=333333'), [], 'parseEntries 不误配 uptid/rootid/postid');
+    eq(c18P.isCool18ish('foo?uptid=123'), false, 'isCool18ish 不误配 uptid=');
+    const noisyThread18 = c18P.extractThread(
+      '<html><h1 class="main-title">【测试】</h1><pre>　　正文。' +
+      '<a href="https://evil.example/a?tid=999999">外部假链</a>' +
+      '<a href="index.php?app=sys&act=threadmanage&tid=888888">[版主管理]</a>' +
+      '<a href="https://www.cool18.com/bbs6/index.php?app=forum&act=threadview&tid=777777">跨板下一章</a>' +
+      '<a href="index.php?app=forum&act=threadview&tid=666666">同板章</a>' +
+      '</pre></html>'
+    );
+    eq(noisyThread18.links, [{ tid: 777777, text: '跨板下一章', board: 'bbs6' }, { tid: 666666, text: '同板章' }], 'extractThread 过滤外部与管理链接并仅对非默认板块附加 board');
+    eq(noisyThread18.body.includes('外部假链'), true, 'bodyToText 保留外部普通链接文字不误删');
+    eq(
+      c18P.bodyToText('第1章 开始\n　　第一段\n硬换行。\n\n第2章 续\n　　第二段。'),
+      '第1章 开始\n　　第一段硬换行。\n第2章 续\n　　第二段。',
+      'bodyToText 将全角缩进帖中的空行识别为段落边界，避免无缩进章节标题粘连且保留单换行合并'
+    );
+
+    eq(c18P.chapterKey('我妈说这次是我故意报复（第六、七章）[原创]', 1), [0, 6, 0, 1, 7], 'chapterKey 解析顿号双章（第六、七章）');
+    eq(c18P.chapterKey('【测试】第1、2、3章', 2), [0, 1, 0, 2, 3], 'chapterKey 解析多章列举第1、2、3章');
+    eq(c18P.chapterKey('【某书】（一）', 3), [0, 1, 0, 3, 1], 'chapterKey 解析圆括号中文单章（一）');
+    eq(c18P.chapterKey('【某书】（三下）', 4), [0, 3, 3, 4, 3], 'chapterKey 解析圆括号中文带部序（三下）');
+    eq(c18P.chapterKey('【某书】（一-三）', 5), [0, 1, 0, 5, 3], 'chapterKey 解析圆括号中文区间（一-三）');
+    eq(c18P.chapterKey('【一念永恒】', 6)[0], 1e9, 'chapterKey 不误把【】书名中文数字当章号');
+
+    const giftFilt = c18P.filterFollowupChapters([
+      { tid: '1', uid: '10', username: '读者A', size: '71', subject: '(^-^) 安全地带 给 楼主 赠送一双高跟鞋！' },
+      { tid: '2', uid: '20', username: '楼主', size: '0', subject: '圣诞快乐！ (无内容)' },
+      { tid: '3', uid: '20', username: '楼主', size: '5000', subject: '【正书】第2章' },
+    ], { tid: '100', uid: '20', author: '楼主', title: '【正书】第1章' });
+    eq(giftFilt.links.map((x) => x.tid), [3], 'filterFollowupChapters 过滤赠送礼物与无内容跟帖');
+
+    // 18.2 cool18 core: buildMergedName 保留含空格英文作者名、剥除孤立 [ 与无括号区间
+    eq(buildM18([{ key: [0, 1, 0, 1, 3], t: { title: '【青春猪头少年】（1-3）作者：none wn『独爱』', author: 'up' }, url: '' }]), '青春猪头少年【1-3】作者：none_wn.txt', 'buildMergedName 保留含空格英文作者名 none wn');
+    eq(buildM18([{ key: [0, 1, 0, 1, 6], t: { title: '**辞旧迎新**[暗黑高校 番外篇（6完）', author: 'pig' }, url: '' }]), '暗黑高校_番外篇【完】作者：pig.txt', 'buildMergedName 剥除双星活动前缀后的孤立半边 [');
+    eq(buildM18([{ key: [0, 56, 0, 1, 95], t: { title: '妻瞒洛城风云 56-95章 作者：MUSE ［完本］', author: 'up' }, url: '' }]), '妻瞒洛城风云【完】作者：MUSE.txt', 'buildMergedName 剥除无括号范围 56-95章');
+
+    // 18.3 Pixiv fetcher: 代理第 1 次连接错误保持代理重试，连续失败才翻转通道
+    {
+      const f18 = new PxF18({ proxy: 'http://127.0.0.1:7897', maxRetries: 2, intervalMs: 200 });
+      const usedFlags = [];
+      f18._request = async () => {
+        usedFlags.push(f18._useProxy);
+        throw new Error('ECONNRESET');
+      };
+      const origSleep = require('../src/engine/async').sleep;
+      const fastFetcher = load('src/engine/pixiv/fetcher.js', {
+        '../async': { sleep: async () => {} },
+      });
+      const ff = new fastFetcher.Fetcher({ proxy: 'http://127.0.0.1:7897', maxRetries: 2, intervalMs: 200 });
+      ff._request = async () => {
+        usedFlags.push(ff._useProxy);
+        throw new Error('ECONNRESET');
+      };
+      await assert.rejects(() => ff.getJson('https://www.pixiv.net/ajax/novel/1'), /网络失败/); pass++;
+      eq(usedFlags, [true, true, false], 'Pixiv Fetcher 代理首轮抖动不立刻切直连，连续失败才翻转');
+      void f18; void origSleep;
+    }
+
+    // 18.4 Pixiv api: restricted 标记与 seriesAll 以 minOrder <= 1 收敛不因 publishedContentCount 偏小漏章
+    {
+      const fakeApiF = {
+        async getJson(url) {
+          if (url.includes('/ajax/novel/series/555')) {
+            return { id: '555', title: '受限测试', userId: '1', userName: '作者', publishedContentCount: 30 };
+          }
+          if (url.includes('last_order=2')) {
+            return { page: { seriesContents: [
+              { id: '1', series: { id: 555, viewableType: 3, contentOrder: 1 }, title: '公开第1话', textLength: 500 },
+            ] } };
+          }
+          return { page: { seriesContents: Array.from({ length: 30 }, (_, idx) => {
+            const ord = 31 - idx;
+            if (ord === 30) return { id: String(100 + ord), series: { id: 555, viewableType: 2, contentOrder: ord } };
+            return { id: String(100 + ord), series: { id: 555, viewableType: 3, contentOrder: ord }, title: '话' + ord, textLength: 100 };
+          }) } };
+        },
+      };
+      const api18 = new PxApi18(fakeApiF);
+      const pageRes = await api18.seriesContentPage('555', 0, 30);
+      eq(pageRes[1].restricted, 'mypixiv', 'seriesContentPage 标记缺 title/textLength 的 viewableType=2 为 mypixiv');
+      eq(pageRes[2].restricted, undefined, 'seriesContentPage 不误标 viewableType=3 (R-18)');
+      const allRes = await api18.seriesAll('555');
+      eq(allRes.chapters.length, 31, 'seriesAll 在 publishedContentCount 滞后时仍翻至 minOrder=1 不漏章');
+    }
+
+    // 18.5 Pixiv render: 大小写不敏感、双向嵌套、[uploadedimage] 兜底 URL
+    eq(render18('[B:[I:粗斜]] [[RB:[b:漢字]>かんじ]] [b:[[rb:本字>读音]]] [JUMP:2]', { rubyKeep: true }).text, '粗斜 漢字（かんじ） 本字（读音） [→第2页]', 'Pixiv render 支持大小写不敏感与 [b:]/[[rb:]] 双向嵌套');
+    eq(render18('[uploadedimage:42]', { embeddedImages: { '42': { urls: { customSize: 'https://i.pximg.net/custom.jpg' } } } }).text, '［内嵌插图］https://i.pximg.net/custom.jpg', 'Pixiv render 内嵌图片兜底取 urls 中首个 https URL');
+
+    // 18.6 Pixiv index: 预跳过 restricted 不触发熔断 + 占位文案 + 旧版无 latestNovelId 检出替换
+    {
+      const rRoot = folder('px18-restricted');
+      const rCore = new PxCore18({ outputRoot: rRoot, saveUrlNote: false });
+      const fetchedNovels = [];
+      rCore.api = {
+        async seriesAll() {
+          return {
+            meta: { id: '777', title: '混合受限', userId: '1', userName: '作者', publishedContentCount: 4 },
+            chapters: [
+              { id: '1', order: 1, restricted: 'mypixiv' },
+              { id: '2', order: 2, restricted: 'private' },
+              { id: '3', order: 3, restricted: 'mypixiv' },
+              { id: '4', order: 4 },
+            ],
+          };
+        },
+        async novel(id) {
+          fetchedNovels.push(id);
+          return { id, title: '公开第四话', userId: '1', userName: '作者', content: '公开正文。', tags: [] };
+        },
+      };
+      const rRes = await rCore.downloadSeries('777');
+      eq([fetchedNovels, rRes.saved, rRes.failures.length], [['4'], 1, 3], 'downloadSeries 预跳过 restricted 章节不请求接口且不触发熔断');
+      const mergedTxt = fs.readFileSync(rRes.mergedFile, 'utf8');
+      eq(mergedTxt.includes('好P友限定或非公开章节'), true, 'writeMerged 对 restricted 章节写入准确占位文案');
+
+      // 旧版无 latestNovelId 通过 entry.files 尾章 ID 检出同章数替换
+      const legUpdRoot = folder('px18-legupd');
+      const luCore = new PxCore18({ outputRoot: legUpdRoot, saveUrlNote: false });
+      const luDir = luCore.writer.seriesDir('作者', '1', '旧清单', '888');
+      const luF1 = luCore.writer.chapterPathInDir(luDir, 1, '旧1');
+      fs.writeFileSync(luF1, '第1话 旧1\r\n\r\n正文1\r\n', 'utf8');
+      luCore.writer.manifest.series['888'] = {
+        title: '旧清单', author: '作者', userId: '1', dir: luCore.writer.relative(luDir), count: 1,
+        files: [{ id: '10', order: 1, title: '旧1', file: luCore.writer.relative(luF1) }],
+      };
+      luCore.api = {
+        async seriesMeta() { return { id: '888', title: '旧清单', userId: '1', userName: '作者', publishedContentCount: 1, latestNovelId: '11' }; },
+        async seriesAll() { return { meta: { id: '888', title: '旧清单', userId: '1', userName: '作者', publishedContentCount: 1, latestNovelId: '11' }, chapters: [{ id: '11', order: 1 }] }; },
+        async novel(id) { return { id, title: '新1', userId: '1', userName: '作者', content: '新正文', tags: [] }; },
+      };
+      const luUpd = await luCore.checkUpdates();
+      eq(luUpd.updates.length, 1, 'checkUpdates 旧版无 latestNovelId 时借尾章 ID 检出同章数替换');
+    }
+
+    // 18.7 ScrapeManager.snapshot 按 fetchedAt 倒序排列
+    {
+      const snapRoot18 = folder('px18-snap-order');
+      fs.writeFileSync(path.join(snapRoot18, 'pixiv-manifest.json'), JSON.stringify({
+        novels: {},
+        series: {
+          old: { title: '老系列', author: 'A', count: 1, files: [{ id: '1' }], fetchedAt: '2026-01-01T00:00:00Z' },
+          none: { title: '无时间', author: 'B', count: 1, files: [{ id: '2' }] },
+          newer: { title: '新系列', author: 'C', count: 1, files: [{ id: '3' }], fetchedAt: '2026-12-01T00:00:00Z' },
+        },
+      }), 'utf8');
+      const { ScrapeManager: SM18 } = load('src/service/scrape.js', {
+        vscode: {
+          workspace: { getConfiguration: () => ({ get: (_k, d) => d, inspect: () => undefined }) },
+          window: { createOutputChannel: () => ({ appendLine() {}, show() {}, dispose() {} }) },
+        },
+      });
+      const sm18 = new SM18({ subscriptions: [], globalState: { get: () => [], update: async () => {} } });
+      sm18.pixivOutputRoot = () => snapRoot18;
+      sm18.cool18OutputRoot = () => snapRoot18;
+      eq(sm18.snapshot().series.map((s) => s.id), ['newer', 'old', 'none'], 'ScrapeManager.snapshot 已抓系列按 fetchedAt 倒序排列');
+    }
+
+    // 18.8 http.js 非默认端口保留 Host；transforms.js ’n’；chapters.js 双括号与第零卷；zh-convert 动词与食物干
+    {
+      const seenHosts = [];
+      const http18 = require('http');
+      const srv18 = http18.createServer((req, res) => {
+        seenHosts.push(req.headers.host);
+        res.writeHead(200);
+        res.end('ok');
+      });
+      await new Promise((r) => srv18.listen(0, '127.0.0.1', r));
+      const p18 = srv18.address().port;
+      try {
+        await reqBuf18('http://127.0.0.1:' + p18 + '/t', {});
+        eq(seenHosts[0], '127.0.0.1:' + p18, 'requestHttpBuffer 非默认端口保留 Host:port');
+      } finally {
+        await new Promise((r) => srv18.close(r));
+      }
+      eq(transforms.quoteIssues('’n’ 流行于 ’90s，中文“测试”正常。'), [], 'quoteIssues 句首与中文旁的 ’n’ 不误报孤立引号');
+      eq(chapters.unifyChapterNumbers(['【第1卷（上）】 第2章 启程']).lines[0], '【第一卷（上）】 第二章 启程', 'unifyChapterNumbers 一次转完【第1卷（上）】 第2章');
+      const zVolWarn = chapters.chapterGaps(['第零卷', '第一章', '第二章', '第一卷', '第二章']);
+      eq(zVolWarn.warnings.some((w) => w.includes('第1卷从第2章起')), true, 'chapterGaps 前卷仅 2 章时次卷从第 2 章起仍报警告');
+      const zVolWarn2 = chapters.chapterGaps(['第一卷', '第一章', '第二章', '第三章', '第零卷', '第二章']);
+      eq(zVolWarn2.warnings.some((w) => w.includes('第0卷从第2章起')), true, 'chapterGaps 正确使用第零卷真实卷号 0');
+      eq(t2s18('他對著《秘笈》研究，她望著《家書》流淚，曹雪芹著《紅樓夢》'), '他对着《秘笈》研究，她望着《家书》流泪，曹雪芹著《红楼梦》', 'zh-convert 扩充书名号前动词并保护曹雪芹著');
+      eq(t2s18('豆腐乾、葡萄乾、蘿蔔乾，把衣服弄乾、耗乾體力，大乾坤'), '豆腐干、葡萄干、萝卜干，把衣服弄干、耗干体力，大乾坤', 'zh-convert 转换豆腐乾/葡萄乾/蘿蔔乾/弄乾/耗乾并保留大乾坤');
+    }
+
+    // 18.9 commands/files.js & organize.js 优先使用 tabGroups 真实栏位；panel.js updateSeq 防乱序与跨来源预览
+    {
+      let renameShownOpts = null;
+      const rDoc = { uri: { scheme: 'file', fsPath: path.join(root, 'ren18.txt'), toString: () => 'file:///ren18.txt' }, isDirty: false, isClosed: false };
+      fs.writeFileSync(rDoc.uri.fsPath, 'hi');
+      const rCmds = {};
+      load('src/commands/files.js', {
+        vscode: {
+          Uri: { file: (p) => ({ fsPath: p, toString: () => 'file:///' + p }) },
+          window: {
+            tabGroups: { all: [{ viewColumn: 2, tabs: [{ input: { uri: rDoc.uri } }] }] },
+            showInputBox: async () => 'ren18-new.txt',
+            showInformationMessage: async () => {},
+            showErrorMessage: async (m) => { throw new Error(m); },
+            showWarningMessage: async () => {},
+            showTextDocument: async (_d, o) => { renameShownOpts = o; return { document: _d }; },
+          },
+          workspace: {
+            fs: { rename: async () => {} },
+            openTextDocument: async (u) => ({ uri: u }),
+          },
+        },
+        '../core/editor': { noDoc() {} },
+      }).registerFileCommands({ reg: (n, fn) => { rCmds[n] = fn; }, panel: { editor: () => ({ document: rDoc, viewColumn: 1 }), scheduleUpdate() {} }, checker: {} });
+      await rCmds.renameFile();
+      eq(renameShownOpts && renameShownOpts.viewColumn, 2, 'renameFile 优先使用 tabGroups 真实栏位而非陈旧 viewColumn');
+
+      let resolveFirst;
+      const seqDoc1 = { version: 1, lineCount: 9000, isClosed: false, fileName: 'slow.txt', isDirty: false, uri: { toString: () => 'file:///slow.txt' }, lineAt: () => ({ text: '正文' }) };
+      const seqDoc2 = { version: 1, lineCount: 1, isClosed: false, fileName: 'fast.txt', isDirty: false, uri: { toString: () => 'file:///fast.txt' }, getText: () => '第一章 快', lineAt: () => ({ text: '第一章 快' }) };
+      let activeSeqEd = { document: seqDoc1, selection: { active: { line: 0 } } };
+      const seqMsgs = [];
+      const { PanelManager: Pm18 } = load('src/ui/panel.js', {
+        vscode: {
+          window: {
+            get activeTextEditor() { return activeSeqEd; },
+            createStatusBarItem: () => ({ show() {}, hide() {} }),
+          },
+          workspace: { getConfiguration: () => ({ get: (_k, d) => d }) },
+          commands: { executeCommand: async () => {} },
+          StatusBarAlignment: { Right: 1 },
+        },
+        '../service/scrape': { parseCool18Entries: c18P.parseEntries, parsePixivInput: require('../src/engine/pixiv/parseInput').parseInput },
+      });
+      const pm18 = new Pm18({ subscriptions: [] }, { canCheck: () => true, appliesTo: () => true, counts: () => ({ ws: 0, mid: 0, short: 0, quote: 0, ready: true }) }, { log() {} });
+      pm18.panel = { webview: { postMessage: (m) => seqMsgs.push(m) } };
+      pm18.analysis = { run: () => new Promise((res) => { resolveFirst = res; }), dispose() {} };
+      const pSlow = pm18.update();
+      activeSeqEd = { document: seqDoc2, selection: { active: { line: 0 } } };
+      await pm18.update();
+      resolveFirst([{ line: 0, title: '旧慢章', kind: 'chapter' }]);
+      await pSlow;
+      const updNames = seqMsgs.filter((m) => m.type === 'update').map((m) => m.fileName);
+      eq(updNames, ['fast.txt'], 'PanelManager.update 使用 updateSeq 拦截过期慢任务覆盖');
+
+      seqMsgs.length = 0;
+      await pm18.handle({ command: 'scrapePreview', kind: 'cool18', text: 'https://www.pixiv.net/novel/123456' });
+      eq(seqMsgs[0].state, 'warn', 'scrapePreview 在 cool18 粘贴 Pixiv 链接时提示切换来源');
+      seqMsgs.length = 0;
+      await pm18.handle({ command: 'scrapePreview', kind: 'pixiv', text: 'https://www.cool18.com/bbs4/index.php?tid=123456' });
+      eq(seqMsgs[0].state, 'warn', 'scrapePreview 在 Pixiv 粘贴 cool18 链接时提示切换来源');
+    }
   }
 
   console.log('===== 审查回归：通过 ' + pass + '，失败 0 =====');

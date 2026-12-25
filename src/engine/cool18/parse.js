@@ -97,15 +97,23 @@ const ANCHOR_RE = /<a\b[^>]*?\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))[^>]*
 
 const isValidUid = (v) => /^[1-9]\d*$/.test(String(v || '').trim());
 
+const isCool18HostUrl = (rawUrl) => {
+  const s = String(rawUrl || '').trim();
+  if (!/^https?:\/\//i.test(s)) return true;
+  try {
+    const host = new URL(s).hostname.toLowerCase();
+    return /(?:^|\.)(?:cool18|6park)\.com$/.test(host);
+  } catch (_) {
+    return /(?:cool18|6park)\.com/i.test(s);
+  }
+};
+
+const NON_VIEW_ACT_RE = /(?:^|[?&])act=(?:threadmanage|achildlist|post|reply|del|edit)\b/i;
+
+const TID_PARAM_RE = /(?<![a-zA-Z0-9_])tid=(\d+)/i;
+
 function filterCool18Urls(line) {
-  return String(line || '').replace(/https?:\/\/[^\s"'<>，。；、）)】\]]+/gi, (rawUrl) => {
-    try {
-      const host = new URL(rawUrl).hostname.toLowerCase();
-      return /(?:^|\.)(?:cool18|6park)\.com$/.test(host) ? rawUrl : ' ';
-    } catch (_) {
-      return /(?:cool18|6park)\.com/i.test(rawUrl) ? rawUrl : ' ';
-    }
-  });
+  return String(line || '').replace(/https?:\/\/[^\s"'<>，。；、）)】\]]+/gi, (rawUrl) => (isCool18HostUrl(rawUrl) ? rawUrl : ' '));
 }
 
 function extractThread(page, opts = {}) {
@@ -129,17 +137,23 @@ function extractThread(page, opts = {}) {
   const linkIndexByTid = new Map();
   for (const am of stripHtmlNoise(bodyHtml).matchAll(ANCHOR_RE)) {
     const href = unescapeEntities(am[1] || am[2] || am[3] || '');
-    const tm = href.match(/tid=(\d+)/i);
+    if (!isCool18HostUrl(href) || NON_VIEW_ACT_RE.test(href)) continue;
+    const tm = href.match(TID_PARAM_RE);
     if (tm) {
       const tid = Number(tm[1]);
       const text = cleanText(am[4]);
+      const boardM = href.match(/(?:^|\/)(bbs\d+)\//i);
+      const board = boardM ? boardM[1].toLowerCase() : '';
       if (linkIndexByTid.has(tid)) {
         const existing = links[linkIndexByTid.get(tid)];
         if (!existing.text && text) existing.text = text;
+        if (!existing.board && board && board !== 'bbs4') existing.board = board;
         continue;
       }
       linkIndexByTid.set(tid, links.length);
-      links.push({ tid, text });
+      const entry = { tid, text };
+      if (board && board !== 'bbs4') entry.board = board;
+      links.push(entry);
     }
   }
 
@@ -245,7 +259,10 @@ function bodyToText(bodyHtml, opts = {}) {
     .replace(/[\x00\x01]/g, '')
     .replace(/<B>\s*<font[^>]*>\s*/gi, '')
     .replace(/<\/font[^>]*>\s*<\/B>/gi, '')
-    .replace(ANCHOR_RE, (full, h1, h2, h3) => (/tid=\d+/i.test(unescapeEntities(h1 || h2 || h3 || '')) ? '' : full));
+    .replace(ANCHOR_RE, (full, h1, h2, h3) => {
+      const href = unescapeEntities(h1 || h2 || h3 || '');
+      return isCool18HostUrl(href) && !NON_VIEW_ACT_RE.test(href) && TID_PARAM_RE.test(href) ? '' : full;
+    });
 
   const hasParaTags = /<p(?:\s|>|\/)/i.test(html);
 
@@ -260,6 +277,9 @@ function bodyToText(bodyHtml, opts = {}) {
   if (!hasFullwidthIndent && !hasParaTags) {
     const plain = collapseBlankRuns(text.split(WRAP));
     return opts.cleanAds === false ? plain : stripAdLines(plain, opts.onRemove);
+  }
+  if (hasFullwidthIndent) {
+    text = text.replace(/\x01(?:[ \t\u00a0]*\x01)+/g, PARA);
   }
 
   const paras = [];
@@ -415,7 +435,9 @@ const PART_MAP = { 前: 1, 上: 1, 中: 2, 下: 3, 后: 3, 後: 3 };
 const C18_NUM_CHARS = '〇零一二三四五六七八九十百千万萬两兩廿卅卌0-9０-９';
 const VOL_TOKEN_RE = new RegExp('第\\s*([' + C18_NUM_CHARS + ']{1,8})(?:\\s*[-~～至到]\\s*第?\\s*([' + C18_NUM_CHARS + ']{1,8}))?\\s*卷(?![章节節话話回集部])|(?:^|[(\\[【\\s》】)）\\]])卷([' + C18_NUM_CHARS + ']{1,8})(?:\\s*[-~～至到]\\s*([' + C18_NUM_CHARS + ']{1,8}))?', 'g');
 const CHAP_RANGE_RE = new RegExp('第\\s*([' + C18_NUM_CHARS + ']{1,8})\\s*(?:[章节節回部集话話]\\s*[-~～至到]\\s*第?\\s*([' + C18_NUM_CHARS + ']{1,8})(?:\\s*[章节節回部集话話])?(?![0-9０-９])|[-~～至到]\\s*第?\\s*([' + C18_NUM_CHARS + ']{1,8})\\s*[章节節回部集话話])');
+const CHAP_LIST_RE = new RegExp('第\\s*([' + C18_NUM_CHARS + ']{1,8}(?:\\s*[、,，和与及]\\s*第?\\s*[' + C18_NUM_CHARS + ']{1,8}){1,9})\\s*[章节節回部集话話]');
 const CHAP_SINGLE_RE = new RegExp('第\\s*([' + C18_NUM_CHARS + ']{1,8})\\s*[章节節回部集话話]', 'g');
+const PAREN_CN_CHAP_RE = /[（(]\s*([〇零一二三四五六七八九十百千万萬两兩廿卅卌]{1,6})(?:\s*[-~～至到、,，]\s*([〇零一二三四五六七八九十百千万萬两兩廿卅卌]{1,6}))?\s*[上中下前后後]?\s*[）)]/;
 const PART_RANGE_START_RE = new RegExp('(?:\\d{1,4}|[' + C18_NUM_CHARS + ']{1,8})(?:\\s*[章节節卷回部集话話])?\\s*[（(\\[【]?\\s*([上中下前后後])\\s*[）)\\]】]?\\s*[-~～至到]\\s*第?\\s*(?:\\d{1,4}|[' + C18_NUM_CHARS + ']{1,8})');
 const PART_RANGE_ONLY_TAIL_RE = new RegExp('(?:\\d{1,4}|[' + C18_NUM_CHARS + ']{1,8})(?:\\s*[章节節卷回部集话話])?\\s*[-~～至到]\\s*第?\\s*(?:\\d{1,4}|[' + C18_NUM_CHARS + ']{1,8})(?:\\s*[章节節卷回部集话話])?\\s*[（(\\[【]?\\s*([上中下前后後])(?![〇零一二三四五六七八九十百千万萬两兩廿卅卌0-9０-９\\u4e00-\\u9fff])');
 
@@ -458,6 +480,19 @@ function chapterKey(text, tid) {
     if (a !== null && b !== null) {
       chap = Math.min(a, b);
       chapEnd = Math.max(a, b);
+    }
+  }
+  if (chap === null) {
+    const lm = sRest.match(CHAP_LIST_RE);
+    if (lm) {
+      const nums = lm[1]
+        .split(/\s*[、,，和与及]\s*第?\s*/)
+        .map((tok) => parseBoundNumber(tok.trim()))
+        .filter((n) => n !== null);
+      if (nums.length >= 2) {
+        chap = Math.min(...nums);
+        chapEnd = Math.max(...nums);
+      }
     }
   }
   if (chap === null) {
@@ -525,6 +560,18 @@ function chapterKey(text, tid) {
         chapEnd = nums[0];
       }
     }
+    if (chap === null) {
+      // 圆括号内纯中文数字序号/区间，如（一）（三下）（一-三）（一、二）；不匹配【】避免误伤书名
+      const pm = sRest.match(PAREN_CN_CHAP_RE);
+      if (pm) {
+        const a = cnNumeral(pm[1]);
+        const b = pm[2] ? cnNumeral(pm[2]) : a;
+        if (a > 0 && a <= 10000 && b > 0 && b <= 10000) {
+          chap = Math.min(a, b);
+          chapEnd = Math.max(a, b);
+        }
+      }
+    }
   }
   if (vol === null && chap === null) {
     return [1e9, 0, part, tid, 0]; // 解析不出任何编号的排最后
@@ -560,7 +607,7 @@ function extractBookCore(title) {
     .trim();
 }
 
-const LIKE_REWARD_RE = /给\s+.+\s+(?:点[“"']?赞[”"']?支持|献上一支玫瑰花|打赏|赠送.*银元)/;
+const LIKE_REWARD_RE = /给\s+.+\s+(?:点[“"']?赞[”"']?支持|献上一支玫瑰花|打赏|赠送[^\n]{0,20}(?:银元|玫瑰|鲜花|高跟鞋|跑车|啤酒|咖啡|礼物|！|!))/;
 
 // 从 achildlist 跟帖树 JSON 中筛选真正的续更子帖，过滤评论与点赞通知
 function filterFollowupChapters(rawList, rootInfo = {}) {
@@ -592,6 +639,10 @@ function filterFollowupChapters(rawList, rootInfo = {}) {
       continue;
     }
     const size = Number(item.size) || 0;
+    if (size === 0 && /[（(]无内容[）)]\s*$/.test(subject)) {
+      filteredCount++;
+      continue;
+    }
     const rawItemUid = String(item.uid || '').trim();
     const itemUid = isValidUid(rawItemUid) ? rawItemUid : '';
     const itemUser = item.username ? cleanText(item.username) : '';
@@ -654,7 +705,7 @@ function parseSearchResults(page) {
     const innerHtml = m[4];
     const text = cleanText(innerHtml);
     const href = unescapeEntities(m[1] || m[2] || m[3] || '');
-    const tidM = href.match(/tid=(\d+)/i);
+    const tidM = href.match(TID_PARAM_RE);
     if (!tidM || !text) {
       continue;
     }
@@ -702,7 +753,7 @@ function sanitizeName(name) {
 function parseEntries(text, logFn = () => {}) {
   const entries = [];
   const seen = new Set();
-  const boardUrlRe = /cool18\.com\/(bbs\d+)\/[^\s"'<>]*?tid=(\d+)/gi;
+  const boardUrlRe = /cool18\.com\/(bbs\d+)\/[^\s"'<>]*?(?<![a-zA-Z0-9_])tid=(\d+)/gi;
   const pushTid = (board, tid) => {
     const b = normalizeBoard(board);
     const key = b + ':' + tid;
@@ -726,7 +777,7 @@ function parseEntries(text, logFn = () => {}) {
         pushTid(bh[1], bh[2]);
       }
       // 同一行可能还混有不带域名的裸 tid=...
-      for (const tm of scanLine.matchAll(/tid=(\d+)/gi)) {
+      for (const tm of scanLine.matchAll(/(?<![a-zA-Z0-9_])tid=(\d+)/gi)) {
         const pos = tm.index;
         const inBoardHit = covered.some(([st, ed]) => pos >= st && pos < ed);
         if (!inBoardHit) {
@@ -735,7 +786,7 @@ function parseEntries(text, logFn = () => {}) {
       }
       continue;
     }
-    const tidMatches = [...scanLine.matchAll(/tid=(\d+)/gi)];
+    const tidMatches = [...scanLine.matchAll(/(?<![a-zA-Z0-9_])tid=(\d+)/gi)];
     if (tidMatches.length) {
       for (const tm of tidMatches) {
         pushTid('bbs4', tm[1]);
@@ -755,7 +806,7 @@ function parseEntries(text, logFn = () => {}) {
 }
 
 function isCool18ish(text) {
-  return /cool18\.com|tid=\d+|(?:^|\s)\d{6,}(?:\s|$)/im.test(String(text || ''));
+  return /cool18\.com|(?<![a-zA-Z0-9_])tid=\d+|(?:^|\s)\d{6,}(?:\s|$)/im.test(String(text || ''));
 }
 
 module.exports = {

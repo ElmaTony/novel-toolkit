@@ -24,6 +24,7 @@ class PanelManager {
     this.cursorLine = -1;
     this.lastRenderedDirty = null;
     this.scrapeStateSeq = 0;
+    this.updateSeq = 0;
     this.disposed = false;
     this.chapterCache = new WeakMap();
     this.analysis = new AnalysisWorker();
@@ -194,21 +195,30 @@ class PanelManager {
     }
     if (msg.command === 'openSettings') {
       const extId = (this.context && this.context.extension && this.context.extension.id) || 'localtools.novel-toolkit';
-      vscode.commands.executeCommand('workbench.action.openSettings', '@ext:' + extId);
+      await vscode.commands.executeCommand('workbench.action.openSettings', '@ext:' + extId);
       return;
     }
     if (msg.command === 'scrapePreview') {
       const kind = msg.kind;
+      const rawText = String(msg.text || '');
       const items = kind === 'cool18'
-        ? parseCool18Entries(String(msg.text || ''))
-        : parsePixivInput(String(msg.text || ''));
+        ? parseCool18Entries(rawText)
+        : parsePixivInput(rawText);
       let detail;
+      let state = 'idle';
       if (kind === 'cool18') {
-        detail = items.length === 1
-          ? '识别到 1 个帖子（点「爬全本」自动跟随章节链，或「按列表批量」仅抓本帖）'
-          : items.length > 1
-            ? '识别到 ' + items.length + ' 个帖子（点「按列表批量」按顺序抓取；「爬全本」仅从第 1 条出发）'
-            : '（粘贴 cool18 链接或帖子 ID，每行一个）';
+        if (items.length === 1) {
+          state = 'match';
+          detail = '识别到 1 个帖子（点「爬全本」自动跟随章节链，或「按列表批量」仅抓本帖）';
+        } else if (items.length > 1) {
+          state = 'match';
+          detail = '识别到 ' + items.length + ' 个帖子（点「按列表批量」按顺序抓取；「爬全本」仅从第 1 条出发）';
+        } else if (/pixiv\.net|novel\/|users\//i.test(rawText) && parsePixivInput(rawText).length > 0) {
+          state = 'warn';
+          detail = '检测到 Pixiv 链接，请切换到「Pixiv 小说」来源';
+        } else {
+          detail = '（粘贴 cool18 链接或帖子 ID，每行一个）';
+        }
       } else {
         const c = { novel: 0, series: 0, user: 0 };
         items.forEach((t) => { c[t.type]++; });
@@ -216,9 +226,17 @@ class PanelManager {
         if (c.novel) parts.push('单篇 ' + c.novel);
         if (c.series) parts.push('系列 ' + c.series);
         if (c.user) parts.push('作者 ' + c.user);
-        detail = items.length ? '识别到：' + parts.join(' · ') : '（支持 novel/series/users 链接和裸 ID）';
+        if (items.length) {
+          state = 'match';
+          detail = '识别到：' + parts.join(' · ');
+        } else if (/cool18\.com|(?<![a-zA-Z0-9_])tid=\d+/i.test(rawText)) {
+          state = 'warn';
+          detail = '检测到 cool18 链接，请切换到「cool18 书屋」来源';
+        } else {
+          detail = '（支持 novel/series/users 链接和裸 ID）';
+        }
       }
-      this.post({ type: 'scrapePreview', kind, text: detail });
+      this.post({ type: 'scrapePreview', kind, text: detail, state });
       return;
     }
     if (msg.command === 'cool18Grab') {
@@ -320,7 +338,7 @@ class PanelManager {
       return;
     }
     if (msg.command === 'renameFile') {
-      vscode.commands.executeCommand('novelToolkit.renameFile');
+      await vscode.commands.executeCommand('novelToolkit.renameFile');
       return;
     }
   }
@@ -412,6 +430,7 @@ class PanelManager {
     if (!this.panel) {
       return;
     }
+    const seq = ++this.updateSeq;
     const ed = this.editor();
     if (!ed) {
       this.lastRenderedDirty = false;
@@ -441,7 +460,7 @@ class PanelManager {
       }
       entries = [];
     }
-    if (doc.isClosed || doc.version !== version || this.editor() !== ed) return;
+    if (seq !== this.updateSeq || doc.isClosed || doc.version !== version || this.editor() !== ed) return;
     this.cursorLine = ed.selection.active.line;
     const pattern = vscode.workspace.getConfiguration('novelToolkit').get('chapterPattern');
     const cached = version !== undefined ? this.chapterCache.get(doc) : null;

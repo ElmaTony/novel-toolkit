@@ -215,6 +215,51 @@ const page = (title, body, links) => {
     });
     const r4 = await core4.scrape([BBS + 300], { deep: true });
     ok('跟帖树: 主帖总区间不掩盖跟帖续更缺章（缺第 3 章）', r4.missing.join('|').includes('3'));
+
+    // 实测样式多章主帖（标题 56-95章，正文实含 第56~61章）+ 跟帖 62-66/67-71/72-95 → 0 误报缺章
+    const tmp5 = makeTemp('c18-child-multibody-');
+    const mbChild = [
+      { tid: '401', uptid: '400', uid: '555', username: '楼主', size: '12000', subject: '【测试长篇】62-66' },
+      { tid: '402', uptid: '400', uid: '555', username: '楼主', size: '12000', subject: '【测试长篇】67-71' },
+      { tid: '403', uptid: '400', uid: '555', username: '楼主', size: '12000', subject: '【测试长篇】72-95' },
+    ];
+    const mbBody = [56, 57, 58, 59, 60, 61].map((n) => '第' + n + '章 标题' + n + '\n　　正文内容。').join('\n\n');
+    const mbPages = {
+      400: wrapPage('【测试长篇】56-95章 作者：甲', mbBody, { rootid: 400, uid: '555', author: '楼主' }),
+      401: wrapPage('【测试长篇】62-66', '　　62-66正文。', { rootid: 400, uid: '555', author: '楼主' }),
+      402: wrapPage('【测试长篇】67-71', '　　67-71正文。', { rootid: 400, uid: '555', author: '楼主' }),
+      403: wrapPage('【测试长篇】72-95', '　　72-95正文。', { rootid: 400, uid: '555', author: '楼主' }),
+    };
+    const core5 = new Cool18Core({
+      outputRoot: tmp5,
+      fetchPage: async (url) => {
+        if (url.includes('act=achildlist&tid=400')) return JSON.stringify(mbChild);
+        const tm = url.match(/tid=(\d+)/);
+        return mbPages[tm[1]];
+      },
+      delayMs: 0,
+      log: () => {},
+    });
+    const r5 = await core5.scrape([BBS + 400], { deep: true });
+    ok('跟帖树: 多章主帖正文含 56-61 章配 62-95 跟帖不误报缺章', r5.count === 4 && r5.missing.length === 0);
+
+    // 跨板块帖内链接跟随（bbs4 -> bbs6）
+    const tmp6 = makeTemp('c18-crossboard-');
+    const fetchedCross = [];
+    const core6 = new Cool18Core({
+      outputRoot: tmp6,
+      fetchPage: async (url) => {
+        fetchedCross.push(url);
+        if (url.includes('/bbs4/') && url.includes('tid=500')) {
+          return '<html><h1 class="main-title">【跨板书】第1章</h1><div id="content-section"><pre>　　第一章。<a href="https://www.cool18.com/bbs6/index.php?app=forum&act=threadview&tid=600">第2章</a></pre></div></html>';
+        }
+        return '<html><h1 class="main-title">【跨板书】第2章</h1><div id="content-section"><pre>　　第二章跨板正文。</pre></div></html>';
+      },
+      delayMs: 0,
+      log: () => {},
+    });
+    const r6 = await core6.scrape([BBS + 500], { deep: true });
+    ok('跨板块: bbs4 帖内链向 bbs6 可跟随抓取且保留板块路径', r6.count === 2 && fetchedCross.some((u) => u.includes('/bbs6/') && u.includes('tid=600')));
   }
 })().then(() => {
   console.log('\n===== cool18 core：通过 ' + pass + '，失败 ' + fail + ' =====');

@@ -11,6 +11,7 @@ const path = require('path');
 const { BBS4, BBS4_CHILD_LIST, boardBase, boardChildListBase, extractThread, extractBookCore, filterFollowupChapters, chapterKey, sanitizeName, parseSearchResults } = require('./parse');
 const { fetchPage } = require('./fetcher');
 const { sleep } = require('../async');
+const chapters = require('../chapters');
 
 // 可中断的等待: 中断返回 false
 async function waitNext(ms, signal) {
@@ -38,14 +39,26 @@ function buildMergedName(items) {
 
   let author = '';
   let bareTailAuthor = '';
-  const cleanAuthor = (raw) => String(raw || '')
-    .replace(/[\s（(【】）)\[\]［］『』「」《》:：].*$/, '')
-    .replace(/(?:第?\s*\d+\s*[-~～]\s*\d+).*$/, '')
-    .trim();
+  const TRAILING_TAG_RE = /(?:\s*(?:\[[^\]]{1,12}\]|［[^］]{1,12}］|『[^』]{1,12}』))+\s*$/;
+  const cleanAuthor = (raw) => {
+    let a = String(raw || '')
+      .replace(/[（(【】）)\[\]［］『』「」《》:：].*$/, '')
+      .replace(/\s*(?:第?\s*\d+\s*[-~～]\s*\d+|第\s*\d+\s*[章节回]|作者[:：_\s]|作[:：]|完结|完結|完本|全文完).*$/, '')
+      .replace(/\s+完\s*$/, '')
+      .trim();
+    if (/\s/.test(a)) {
+      const restAfterSpace = a.slice(a.search(/\s+/)).trim();
+      if (a.length > 24 || /[\u4e00-\u9fa5]/.test(restAfterSpace)) {
+        a = a.split(/\s+/)[0];
+      }
+    }
+    return a.trim();
+  };
   for (const it of items) {
-    const tStr = String((it && it.t && it.t.title) || '');
-    const am = tStr.match(/(?:作者[:：_\s]+|作[:：]\s*)([^\s（(【】）)\[\]［］『』「」《》]+)/)
-      || tStr.replace(/【[^】]*】|《[^》]*》/g, ' ').match(/作者([^\s（(【】）)\[\]［］『』「」《》]+)/);
+    const tRaw = String((it && it.t && it.t.title) || '');
+    const tClean = tRaw.replace(TRAILING_TAG_RE, '').trim();
+    const am = tClean.match(/(?:作者[:：_\s]+|作[:：]\s*)([^\n（(【】）)\[\]［］『』「」《》]+)/)
+      || tClean.replace(/【[^】]*】|《[^》]*》/g, ' ').match(/作者([^\n（(【】）)\[\]［］『』「」《》]+)/);
     if (am) {
       const cleanedAuthor = cleanAuthor(am[1]);
       if (cleanedAuthor) {
@@ -54,7 +67,7 @@ function buildMergedName(items) {
       }
     }
   }
-  const strippedTitle = title.replace(/(?:\s*(?:\[[^\]]{1,12}\]|［[^］]{1,12}］|『[^』]{1,12}』))+\s*$/, '').trim();
+  const strippedTitle = title.replace(TRAILING_TAG_RE, '').trim();
   if (!author) {
     const tm = strippedTitle.match(/(?:完[）)]|[）)]|\d+\s*完|】\s*完)\s*([^\s（(【】）)\[\]［］『』「」《》]{2,24})\s*$/);
     if (tm) {
@@ -108,8 +121,10 @@ function buildMergedName(items) {
   if (!book) {
     const baseBook = strippedTitle
       .replace(/^\s*\*+[^*]{1,16}\*+\s*/, '')
-      .replace(/[（(]\s*第?\s*[0-9０-９.]+\s*[-－—–~～]\s*[0-9０-９.]+\s*[章节節回部集话話]?\s*完?\s*[）)]/g, '')
+      .replace(/^\s*\[\s*(?=[^\]\n]+$)/, '')
+      .replace(/[（(]\s*第?\s*[0-9０-９.]+\s*(?:[-－—–~～]\s*[0-9０-９.]+)?\s*[章节節回部集话話]?\s*完?\s*[）)]/g, '')
       .replace(/[（(]\s*\d+\s*-\s*\d+\s*完?\s*[）)]/g, '')
+      .replace(/(?:^|\s)[0-9０-９.]+\s*[-－—–~～]\s*[0-9０-９.]+\s*(?:[章节節回部集话話]|完)?/g, ' ')
       .replace(/(?:作者|作)[:：_][^）)】\]]*/g, '')
       .replace(/\s+$/, '');
     let cleaned = baseBook;
@@ -247,7 +262,8 @@ class Cool18Core {
         const board = boardOf(currentUrl);
         const pushUnique = (lk) => {
           const tidStr = String(lk.tid);
-          const key = tidKey(board, tidStr);
+          const linkBoard = lk.board || board;
+          const key = tidKey(linkBoard, tidStr);
           if (!tidStr || added.has(key) || seen.has(key)) return;
           added.add(key);
           merged.push(lk);
@@ -386,8 +402,9 @@ class Cool18Core {
             prev.childCount = Math.max(prev.childCount || 0, allLinks.length);
             const dupSpan = 1 / (allLinks.length + 1);
             allLinks.forEach((link, index) => {
-              if (!seen.has(tidKey(curBoard, link.tid))) {
-                queue.push({ url: boardBase(curBoard) + link.tid, via: link.text, base: chapEnd, offset: dupSpan * (index + 1), span: dupSpan, vol });
+              const linkBoard = link.board || curBoard;
+              if (!seen.has(tidKey(linkBoard, link.tid))) {
+                queue.push({ url: boardBase(linkBoard) + link.tid, via: link.text, base: chapEnd, offset: dupSpan * (index + 1), span: dupSpan, vol });
               }
             });
             onProgress('[' + items.length + '] ' + t.title + '（重复/替换）');
@@ -416,9 +433,10 @@ class Cool18Core {
         const childVol = numbered ? vol : itemVol;
         for (let li = 0; li < linkCount; li++) {
           const lk = allLinks[li];
-          if (!seen.has(tidKey(curBoard, lk.tid))) {
+          const linkBoard = lk.board || curBoard;
+          if (!seen.has(tidKey(linkBoard, lk.tid))) {
             queue.push({
-              url: boardBase(curBoard) + lk.tid,
+              url: boardBase(linkBoard) + lk.tid,
               via: lk.text,
               base: childBase,
               offset: childSpan * (li + 1),
@@ -528,12 +546,27 @@ function findGaps(items) {
     const vol = it.cover.vol;
     const a = it.key[1];
     let b = it.key[4] || it.key[1];
-    // 若该帖为目录索引帖（标题标示区间且含多条帖内/跟帖链接，且同卷存在落在该区间内的分章帖），只认领起始章 a 避免掩盖子章缺口
+    // 若该帖为目录索引帖或含多章的主帖（标题标示区间且含多条帖内/跟帖链接，且同卷存在落在该区间内的分章帖）：
+    // 先将 b 收缩为 a 避免纯目录帖掩盖缺章，再补充正文中真实存在的章号（< 首个子帖起始章）避免多章主帖误报缺章
     const branchLinks = Math.max(it.t && Array.isArray(it.t.links) ? it.t.links.length : 0, it.childCount || 0);
+    let bodyCovered = null;
     if (b > a && branchLinks >= 2) {
       const starts = volStarts.get(vol) || [];
-      if (starts.some((s) => s > a && s <= b)) {
+      const childStarts = starts.filter((s) => s > a && s <= b);
+      if (childStarts.length) {
+        const firstChildStart = Math.min(...childStarts);
         b = a;
+        if (it.t && typeof it.t.body === 'string' && it.t.body) {
+          const bodyLines = it.t.body.split(/\r?\n/);
+          const found = [];
+          for (const entry of chapters.chapterEntries(bodyLines)) {
+            const n = chapters.chapterNumber(entry.title);
+            if (n !== null && Number.isInteger(n) && n > a && n < firstChildStart) {
+              found.push(n);
+            }
+          }
+          if (found.length) bodyCovered = found;
+        }
       }
     }
     if (!vols.has(vol)) {
@@ -545,6 +578,12 @@ function findGaps(items) {
     } else {
       for (let n = a; n <= b; n++) {
         v.covered.add(n);
+      }
+      if (bodyCovered) {
+        for (const n of bodyCovered) {
+          v.covered.add(n);
+          if (n > v.max) v.max = n;
+        }
       }
     }
     v.min = Math.min(v.min, a);

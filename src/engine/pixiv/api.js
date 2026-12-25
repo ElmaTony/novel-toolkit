@@ -78,6 +78,9 @@ class Api {
       .map((x) => {
         const entry = { id: String(x.id), order: Number(x.series && x.series.contentOrder) || 0 };
         if (typeof x.title === 'string' && x.title) entry.title = x.title;
+        if (x.series && (x.series.viewableType === 1 || x.series.viewableType === 2) && x.title === undefined && x.textLength === undefined) {
+          entry.restricted = x.series.viewableType === 2 ? 'mypixiv' : 'private';
+        }
         return entry;
       })
       .filter((c) => /^\d+$/.test(c.id));
@@ -90,7 +93,7 @@ class Api {
     const seenIds = new Set();
     let lastOrder = 0;
     let pages = 0;
-    const maxPages = meta.publishedContentCount ? Math.ceil(meta.publishedContentCount / 30) + 5 : 200;
+    const maxPages = meta.publishedContentCount ? Math.max(20, Math.ceil(meta.publishedContentCount / 30) + 10) : 200;
     for (;;) {
       const page = await this.seriesContentPage(id, lastOrder, 30);
       pages++;
@@ -102,8 +105,8 @@ class Api {
       if (!positiveOrders.length) break;
       const minOrder = Math.min(...positiveOrders);
       if (lastOrder && minOrder >= lastOrder) break;
+      if (minOrder <= 1) break;
       lastOrder = minOrder;
-      if (meta.publishedContentCount && seenIds.size >= meta.publishedContentCount) break;
     }
     collected.sort((a, b) => a.order - b.order);
     // 去重（万一跨页重叠）

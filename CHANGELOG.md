@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.20.12
+
+- **cool18 抓取引擎修复与升级（基于线上实测）**：
+  - 加固 `tid=` 词界校验（`(?<![a-zA-Z0-9_])tid=`），防止误配 `uptid=` / `rootid=` / `postid=`；`extractThread` 过滤非 `cool18.com` / `6park.com` 外部站点链接与非阅读页 `act=` 链接（`threadmanage`/`achildlist`/`post`/`reply`/`del`/`edit`），同时保留跨板块 `bbsX` 链接并在 `Cool18Core` 中跟随抓取（`bodyToText` 保留外部普通链接文字不误删）。
+  - 修复 `bodyToText` 在全角缩进帖中未把连续空行（`\n\n` / `<br><br>`）转为强段落边界的缺陷，防止无缩进章节标题或分隔线粘连到上一段正文末尾（单个硬换行仍正常合并）。
+  - 升级 `chapterKey` 与 `filterFollowupChapters`：支持顿号/逗号多章列举（如 `（第六、七章）`、`第1、2、3章`）与圆括号纯中文数字序号/区间（如 `（一）`、`（三下）`、`（一-三）`，不匹配 `【】` 避免误伤书名）；过滤赠送礼物打赏通知与 `(无内容)` 空跟帖。
+  - 修复 `buildMergedName` 截断含空格英文作者名（如 `none wn`）、剥除双星活动前缀后的孤立半边 `[` 与无括号章号区间（如 `56-95章`）；修复 `findGaps` 对多章主帖+跟帖树的缺章误报（扫描主帖正文内真实章号，仅补足 `< 首个子帖起始章` 的区间）。
+- **Pixiv 抓取引擎修复与升级（基于线上实测）**：
+  - `pixiv/fetcher.js`：代理偶发连接/TLS 错误首轮先保持代理通道重试一次，连续失败才翻转通道，避免立即切到不通直连。
+  - `pixiv/api.js` & `pixiv/index.js`：识别 `series_content` 中缺 `title`/`textLength` 的 `viewableType: 1/2`（非公开/好P友限定）章节并在 `downloadSeries` 预跳过（不误标 `viewableType: 3` R-18 作品，不触发 `emptyStreak` 熔断，`_合并.txt` 写入准确占位文案）；`seriesAll` 以 `minOrder <= 1` 结束翻页防止 `publishedContentCount` 滞后漏章；`checkUpdates` 在旧版 manifest 缺 `latestNovelId` 时借尾章 ID 检出同章数替换更新。
+  - `pixiv/render.js`：全部官方标记正则支持大小写不敏感，补齐 `[b:]/[i:]` 与 `[[rb:]]`/`[[emphasismark:]]` 双向嵌套还原，`[uploadedimage:...]` 补充首个 `https?://` URL 兜底。
+  - `service/scrape.js`：`snapshot()` 已抓系列按 `fetchedAt` 倒序排列（无时间记录的旧项保持原顺序置后）。
+- **核心引擎、网络层与宿主修复**：
+  - `engine/http.js`：非默认端口 HTTP/HTTPS 请求在缺失 `Host` 头时补齐 `Host: u.host` 与 `port`，并记录 `tunnelSocket` 在超时/取消/异常路径兜底销毁防半开隧道泄漏。
+  - `engine/transforms.js`：修复 `quoteIssues` 中 `’n’` 位于句首或中文旁时漏替换后置撇号造成误报的缺陷。
+  - `engine/chapters.js`：`unifyChapterNumbers` 兼容 `【第1卷（上）】 第2章` 一次转汉字；`chapterGaps` 正确使用第零卷真实卷号 `0` 并放宽独立编卷次卷条件至 `min <= prevMax`。
+  - `engine/zh-convert.js`：书名号前动作动词补充 `对望瞧照按跟顺沿凭护守撕烧`（修复 `對著《秘笈》`/`望著《家書》` 漏转且继续保护 `曹雪芹著《紅樓夢》`）；补充 `弄搞耗甩脱` 与双字食物词 `豆腐/葡萄/萝卜/红薯/地瓜/芒果/桂圆/龙眼/荔枝` + `乾` 转 `干`。
+  - `commands/files.js` & `commands/organize.js`：重命名、孤立点号跳转及繁简预览均优先复用 `tabGroups` 真实栏位。
+  - `ui/panel.js`：`openSettings`/`renameFile` 补齐 `await` 纳入异常捕获；`update()` 新增 `updateSeq` 防并发乱序覆盖；`scrapePreview` 补充跨来源链接粘贴警示（cool18 粘贴 Pixiv 链接 / Pixiv 粘贴 cool18 链接）。
+- **朱墨工作台主题显示效果完善**：
+  - `#cookieStatusLine` 增加 `.is-ok`/`.is-warn` 降级类以兼容旧版 VS Code（Chromium < 105）语义色标与渐染；校对三卡强化状态描边并防止 `0 ✓` 折行，新增 `@media (max-width:400px)` 中窄侧栏过渡断点与 `@media (max-width:340px)` 紧凑断点。
+  - 精修「宣纸（浅色）」与「夜墨（深色）」视觉层次：新增主按钮墨影（`--btn-shadow` / `--btn-shadow-hover`）与底栏微影（`--chrome-bottom-shadow`）；宽面板左栏改用 `clamp(300px,42%,368px)`；文稿栏改为顶部对齐且悬停铅笔染朱；目录首行吸顶卷标题消除双顶线、普通章节悬停增加细微导引条、搜索框支持 `.search.active` 态；分段按钮悬停与选中态增加内高光、实时预览区分 `.has-match` 与 `.is-warn`；主题浮标增加朱砂圆点与柔和入场动画（尊重 `prefers-reduced-motion`）。
+  - 高对比度深/浅色补全 `.check.warn`/`.ok`/`.paused`、`.search.active`、`.status-line.is-ok`/`.is-warn` 与 `.preview.is-warn` 轮廓保护。
+
 ## 0.20.11
 
 - **网络层局部重构与抓取可靠性修复**：

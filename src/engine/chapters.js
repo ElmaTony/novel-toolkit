@@ -202,7 +202,7 @@ function numToCn(num) {
 const CH_ARABIC_AT_HEAD_RE = /^(\s*(?:[\[【（(]\s*)?)(第\s*)([0-9０-９]+)\s*(?=[章节節卷回部集话話])/;
 const VOL_ARABIC_RE = /^(\s*(?:[\[【（(]\s*)?卷)([0-9０-９]+)/;
 const CN_VOL_AT_HEAD_RE = /^(\s*(?:[\[【（(]\s*)?(?:第\s*[〇零一二三四五六七八九十百千万萬两兩廿卅卌]{1,9}\s*卷(?![章节節话話回集部])|卷[〇零一二三四五六七八九十百千万萬两兩廿卅卌]{1,9}))/;
-const AFTER_VOL_CH_RE = /^(\s*[\]】）)]?(?:\s*[\[【（(][^\]】）)\n]{1,6}[\]】）)])?\s*(?:[\[【（(]\s*)?)(第\s*)([0-9０-９]+)\s*(?=[章节節回部集话話])/;
+const AFTER_VOL_CH_RE = /^(\s*[\]】）)]?(?:\s*[\[【（(][^\]】）)\n]{1,6}[\]】）)])?\s*[\]】）)]?\s*(?:[\[【（(]\s*)?)(第\s*)([0-9０-９]+)\s*(?=[章节節回部集话話])/;
 
 function fwToInt(s) {
   let v = 0;
@@ -427,8 +427,8 @@ function chapterGaps(lines, pattern) {
           detail: '位于「' + prevLastEntry.title.slice(0, 25) + '」与「' + firstEntry.title.slice(0, 25) + '」之间（第 ' + (firstEntry.line + 1) + ' 行）',
           line: firstEntry.line,
         });
-      } else if (numberedGroupIdx > 0 && min > 1 && min <= 20 && min < prevMax && firstEntry) {
-        const volNumLabel = g.volNum || (numberedGroupIdx + 1);
+      } else if (numberedGroupIdx > 0 && min > 1 && min <= 20 && min <= prevMax && firstEntry) {
+        const volNumLabel = g.volNum !== null ? g.volNum : (numberedGroupIdx + 1);
         const warnLabel = '第' + volNumLabel + '卷从第' + min + '章起';
         warnings.push(warnLabel);
         warningIssues.push({

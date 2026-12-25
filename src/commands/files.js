@@ -6,6 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { noDoc } = require('../core/editor');
+const { findTabViewColumn } = require('../core/doc');
 
 function registerFileCommands({ reg, panel, checker }) {
   reg('renameFile', async () => {
@@ -60,7 +61,8 @@ function registerFileCommands({ reg, panel, checker }) {
     }
     const newPath = path.join(dir, clean);
     const newUri = vscode.Uri.file(newPath);
-    const viewColumn = editor.viewColumn;
+    const tabColumn = findTabViewColumn(doc.uri, vscode.window && vscode.window.tabGroups);
+    const viewColumn = tabColumn !== undefined ? tabColumn : editor.viewColumn;
     const oldUriStr = doc.uri && typeof doc.uri.toString === 'function' ? doc.uri.toString() : '';
     const stateSnap = checker && typeof checker.snapshotState === 'function' ? checker.snapshotState(doc.uri) : null;
     try {

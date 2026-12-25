@@ -150,8 +150,9 @@ const QIAN_PREV_CHECK = new Set([...'大康北南后']);
 const GAN_NEXT = new Set([...'净燥涸旱裂渴涩瘪巴枯脆杯粮果货菜肉鱼贝丝片粉面冰尸柴草花叶洗呕咳笑哭嚎瞪急着等坐看站靠吃拿领股红白酪爹娘妈爸亲瘦爽躁饭']);
 const GAN_PREFIX_KIN = ['乾儿子', '乾女儿', '乾妹妹', '乾姐姐', '乾哥哥', '乾弟弟', '乾断食'];
 const GAN_PREV_FOOD = new Set([...'饼肉豆鱼果菜笋梅虾茶木']);
+const GAN_PREV2_FOOD = new Set(['豆腐', '葡萄', '萝卜', '红薯', '地瓜', '芒果', '桂圆', '龙眼', '荔枝']);
 const GAN_FOUR_WORDS = new Set(['外强中乾', '乳臭未乾', '口乾舌燥', '唇乾口燥', '精血枯乾', '天乾物燥', '外乾内湿']);
-const GAN_VERB_PREV = new Set([...'喝吃吸擦拭抹拧晒晾烤烘吹沥抽榨哭流烧煮熬风阴冻']);
+const GAN_VERB_PREV = new Set([...'喝吃吸擦拭抹拧晒晾烤烘吹沥抽榨哭流烧煮熬风阴冻弄搞耗甩脱']);
 const GAN_VERB_NEXT = new Set([...'了掉净透完光干着过的得地机，。！？；：、”’」） 眼泪水汗酒茶血衣服头发身体']);
 const GAN_STATE_PREV2 = new Set(['还没', '已经', '尚未', '不曾', '快要']);
 const GAN_STATE_PREV1 = new Set([...'没未不半全变发口舌唇嗓服衣泪汗血水墨漆泥土地路鞋袜被巾布纸皮脸手喉咙井河池塘泉']);
@@ -310,6 +311,7 @@ function decideAmbiguous(ch, i, s1, raw, tone, getTokenAt) {
         if (s1.startsWith(kw, i)) return '干';
       }
       if (GAN_PREV_FOOD.has(prev)) return '干';
+      if (i >= 2 && GAN_PREV2_FOOD.has(s1.slice(i - 2, i))) return '干';
       for (let off = 0; off < 4; off++) {
         const start = i - off;
         if (start >= 0 && start + 4 <= n && GAN_FOUR_WORDS.has(s1.slice(start, start + 4))) {
@@ -355,7 +357,7 @@ function decideAmbiguous(ch, i, s1, raw, tone, getTokenAt) {
         if (s1[i + 1] === '长' && ZHE_ZHI_NEXT.has(s1[i + 2])) return '着';
         return '著';
       }
-      if ((next === '《' || next === '〈') && (!prev || !'看读翻写抄念捧拿抱指盯见听放摆藏带夹留托提举背握掀借买揣捂压踩枕靠贴摸攥拎塞垫递抢夺收扔丢'.includes(prev))) return '著';
+      if ((next === '《' || next === '〈') && (!prev || !'看读翻写抄念捧拿抱指盯见听放摆藏带夹留托提举背握掀借买揣捂压踩枕靠贴摸攥拎塞垫递抢夺收扔丢对望瞧照按跟顺沿凭护守撕烧'.includes(prev))) return '著';
       if (ZHU_AFTER_NEXT.has(next) && !ACTION_VERBS_BEFORE_ZHU.has(prev)) {
         const isActionZuo =
           next === '作' &&

@@ -172,8 +172,9 @@ class Fetcher {
         }
         const waitMs = [3000, 8000, 20000][Math.min(attempt, 2)];
         this.log(`网络错误(${netErr ? netErr.message : 'HTTP ' + res.status})，${waitMs / 1000}s 后重试: ${url}`);
-        // 仅连接/隧道错误才翻转通道；收到 HTTP 5xx 说明当前通道连通正常，避免误切到不通的直连白等超时
-        if (netErr) this._flipChannel();
+        // 仅连接/隧道错误才翻转通道；代理偶发抖动时首轮先保持代理重试一次，避免立即切到不通直连
+        // 收到 HTTP 5xx 说明当前通道连通正常，同样不翻转
+        if (netErr && this.proxy && !(this._useProxy && attempt === 0)) this._flipChannel();
         try { await sleep(waitMs, this.signal); }
         catch (_) { throw new PixivError('network', '已取消', { url }); }
         continue;

@@ -25,11 +25,19 @@ function requestHttpBuffer(urlStr, opts = {}) {
   return new Promise((resolve, reject) => {
     let settled = false;
     let activeTarget = null;
+    let tunnelSocket = null;
     let totalTimer = null;
+    const destroyTunnelSocket = () => {
+      if (tunnelSocket && !tunnelSocket.destroyed && typeof tunnelSocket.destroy === 'function') {
+        try { tunnelSocket.destroy(); } catch (_) { /* ignore */ }
+      }
+      tunnelSocket = null;
+    };
     const done = (fn, val) => {
       if (settled) return;
       settled = true;
       if (totalTimer) { clearTimeout(totalTimer); totalTimer = null; }
+      if (fn === reject) destroyTunnelSocket();
       fn(val);
     };
 
@@ -73,11 +81,16 @@ function requestHttpBuffer(urlStr, opts = {}) {
     const defaultPort = isHttps ? 443 : 80;
     const targetPort = Number(u.port) || defaultPort;
     const cleanHost = u.hostname.replace(/^\[|\]$/g, '');
+    const hasHostHeader = Object.keys(headers || {}).some((k) => k.toLowerCase() === 'host');
+    const finalHeaders = (u.port && !hasHostHeader)
+      ? Object.assign({}, headers, { Host: u.host })
+      : headers;
     const base = {
       hostname: cleanHost,
+      port: targetPort,
       path: u.pathname + u.search,
       method: 'GET',
-      headers,
+      headers: finalHeaders,
       timeout: timeoutMs,
       signal: signal || undefined,
     };
@@ -152,6 +165,7 @@ function requestHttpBuffer(urlStr, opts = {}) {
           socket.destroy();
           return;
         }
+        tunnelSocket = socket;
         if (typeof tunnel.setTimeout === 'function') tunnel.setTimeout(0);
         if (res.statusCode !== 200) {
           socket.destroy();

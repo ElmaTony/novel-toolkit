@@ -558,12 +558,15 @@ class ScrapeManager {
         const manifest = stat ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
         series = Object.entries((manifest && manifest.series) || {})
           .filter(([, e]) => e && typeof e === 'object' && !Array.isArray(e))
-          .map(([id, e]) => {
+          .map(([id, e], idx) => {
             const savedLen = Array.isArray(e.files) ? e.files.length : 0;
             const totalLen = e.count || savedLen;
             const count = totalLen > savedLen ? (savedLen + '/' + totalLen) : totalLen;
-            return { id, title: e.title || id, author: e.author || '', count };
-          });
+            const ts = e.fetchedAt ? Date.parse(e.fetchedAt) : NaN;
+            return { id, title: e.title || id, author: e.author || '', count, _ts: Number.isFinite(ts) ? ts : -Infinity, _idx: idx };
+          })
+          .sort((a, b) => (b._ts - a._ts) || (a._idx - b._idx))
+          .map(({ id, title, author, count }) => ({ id, title, author, count }));
         novelCount = Object.keys((manifest && manifest.novels) || {}).length;
         this.snapshotCache = { key, series, novelCount };
       } else ({ series, novelCount } = this.snapshotCache);
