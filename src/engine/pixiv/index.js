@@ -52,8 +52,34 @@ function emptyContentHint(novel) {
 
 const isR18FailRecord = (f) => !!(f && f.kind === 'empty' && (f.r18Hidden === true || /R-18\s*(?:章节|作品)/.test(f.message || '')));
 
-// 章节名行: 已带章节标记（支持开头带书名括号如【书名】第X章、第X章/话/卷/巻/幕/篇…、序章/前言/楔子/前篇/前編/间章/番外/番外編/外伝/あとがき、繁体終章/後記/尾聲/節/話、Chapter/Episode/EP./Ch./Part/Act/Scene/Stage/Prologue/Epilogue/Interlude）就用原标题, 否则补成 "第N话 标题"
-const CHAPTER_MARK_RE = /^\s*(?:[\[【《（(][^\]】》）)\n]{1,36}[\]】》）)]\s*)?(?:[\[【（(]\s*)?(?:第\s*[〇零一二三四五六七八九十百千万萬两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖拾佰仟0-9０-９]+\s*[章节節卷巻回部集话話幕篇]|[卷巻][〇零一二三四五六七八九十百千万萬两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖拾佰仟0-9０-９]+|序章|序言|前言|楔子|引子|尾声|后记|终章|最终章|最終章|番外編|番外编|番外|終章|後記|尾聲|前传|前傳|后传|後傳|前篇|中篇|后篇|後篇|上篇|下篇|前編|中編|後編|上編|下編|间章|間章|幕间|幕間|外传|外傳|外伝|プロローグ|エピローグ|あとがき|(?:chapter|episode|ep\.?|ch\.?|part|act\.?|scene\.?|stage\.?)\s*\d+(?:\.\d+)?|(?:prologue|epilogue|interlude)(?=$|[\s:：\-—–]))/i;
+// 章节名行: 已带章节标记（支持开头带书名括号如【书名】第X章、第X章/话/卷/巻/幕/篇…、序章/前言/楔子/前篇/前編/间章/番外/番外編/外伝/あとがき、繁体終章/最終話/後記/尾聲/節/話、Chapter/Episode/EP./Ch./Part/Act/Scene/Stage/Prologue/Epilogue/Interlude）就用原标题, 否则补成 "第N话 标题"
+const CHAPTER_MARK_RE = /^\s*(?:[\[【《（(][^\]】》）)\n]{1,36}[\]】》）)]\s*)?(?:[\[【（(]\s*)?(?:第\s*[〇零一二三四五六七八九十百千万萬两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖拾佰仟0-9０-９]+\s*[章节節卷巻回部集话話幕篇]|[卷巻][〇零一二三四五六七八九十百千万萬两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖拾佰仟0-9０-９]+|序章|序言|前言|楔子|引子|尾声|后记|终章|最终章|最終章|最终话|最終話|番外編|番外编|番外|終章|後記|尾聲|前传|前傳|后传|後傳|前篇|中篇|后篇|後篇|上篇|下篇|前編|中編|後編|上編|下編|间章|間章|幕间|幕間|外传|外傳|外伝|プロローグ|エピローグ|あとがき|(?:chapter|episode|ep\.?|ch\.?|part|act\.?|scene\.?|stage\.?)\s*\d+(?:\.\d+)?|(?:prologue|epilogue|interlude)(?=$|[\s:：\-—–]))/i;
+const HEAD_VOL_PREFIX_RE = /^\s*(?:[\[【《（(][^\]】》）)\n]{1,36}[\]】》）)]\s*)?(?:[\[【（(]\s*)?(?:第\s*[〇零一二三四五六七八九十百千万萬两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖拾佰仟0-9０-９]{1,9}\s*[卷巻部]|[卷巻][〇零一二三四五六七八九十百千万萬两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖拾佰仟0-9０-９]{1,9})(?:(?:\s*[·・：:—–\-|｜/／]\s*|\s+)(?!第\s*[〇零一二三四五六七八九十百千万萬两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖拾佰仟0-9０-９]{1,9}\s*[章节節回话話幕篇])[^。！？；\n\s·・｜|/／]{1,20}|\s*[《【（(][^》】）)\n]{1,24}[》】）)])?(?:\s*[·・：:—–\-|｜/／]\s*|\s+)(?=(?:[\[【（(]\s*)?(?:第\s*[〇零一二三四五六七八九十百千万萬两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖拾佰仟0-9０-９]{1,9}\s*[章节節回话話幕篇]|(?:chapter|episode|ep\.?|ch\.?|part|act\.?)\s*\d+))/i;
+
+function dedupeChapterPayload(headLine, novelTitle, renderedText) {
+  const bodyTrimmedStart = renderedText.replace(/^\n+/, '');
+  const nlIdx = bodyTrimmedStart.indexOf('\n');
+  const firstBodyLine = (nlIdx >= 0 ? bodyTrimmedStart.slice(0, nlIdx) : bodyTrimmedStart).trim();
+  const normHead = (s) => String(s || '').trim().replace(/[\s\u3000]+/g, ' ');
+  const looseKey = (s) => String(s || '').replace(/[\s\u3000，,、：:·・—–\-|｜/／【】\[\]（）()《》]/g, '').toLowerCase();
+  const normFirst = normHead(firstBodyLine);
+  if (!normFirst) return headLine + '\n\n' + renderedText;
+  if (normFirst === normHead(headLine) || (CHAPTER_MARK_RE.test(firstBodyLine) && normFirst === normHead(novelTitle))) {
+    return bodyTrimmedStart;
+  }
+  if (CHAPTER_MARK_RE.test(firstBodyLine)) {
+    const strippedHead = headLine.replace(HEAD_VOL_PREFIX_RE, '').replace(/\s*[\]】）)]\s*$/, '').trim();
+    const kFirst = looseKey(firstBodyLine);
+    const kHead = looseKey(headLine);
+    const kStripped = looseKey(strippedHead);
+    if (kFirst && (kFirst === kHead || (kStripped && kFirst === kStripped))) {
+      // 保留含卷前缀的完整 headLine，去掉正文首行重复标题及其紧随空行
+      const restBody = nlIdx >= 0 ? bodyTrimmedStart.slice(nlIdx + 1).replace(/^\n+/, '') : '';
+      return restBody ? (headLine + '\n\n' + restBody) : headLine;
+    }
+  }
+  return headLine + '\n\n' + renderedText;
+}
 
 function enrichNotFoundNoCookie(err, hasCookie, targetLabel) {
   if (!hasCookie && err instanceof PixivError && err.kind === 'notfound' && !/未配置\s*Cookie/.test(err.message)) {
@@ -500,17 +526,9 @@ class PixivCore {
         }
         emptyStreak = 0;
         const file = this.writer.chapterPathInDir(dir, order, novel.title);
-        // 首行 = 章节名（网页上的”第X章 XXXX”），供章节导航与合并版直接识别；若正文首行已自带相同章节标题（忽略全半角空白差异）则不重复双写
+        // 首行 = 章节名（网页上的”第X章 XXXX”），供章节导航与合并版直接识别；若正文首行已自带相同或去卷前缀的章节标题则去重防双写
         const headLine = chapterTitleLine(order, novel.title);
-        const bodyTrimmedStart = rendered.text.replace(/^\n+/, '');
-        const firstBodyLine = (bodyTrimmedStart.split('\n')[0] || '').trim();
-        const normHead = (s) => String(s || '').trim().replace(/[\s\u3000]+/g, ' ');
-        const normFirst = normHead(firstBodyLine);
-        const duplicateHead = !!normFirst && (
-          normFirst === normHead(headLine) ||
-          (CHAPTER_MARK_RE.test(firstBodyLine) && normFirst === normHead(novel.title))
-        );
-        const chapterPayload = duplicateHead ? bodyTrimmedStart : (headLine + '\n\n' + rendered.text);
+        const chapterPayload = dedupeChapterPayload(headLine, novel.title, rendered.text);
         const r = this.writer.saveText(file, chapterPayload, { overwrite: forceWrite, backup: true });
         if (!r.skipped) {
           saved++;
@@ -545,10 +563,13 @@ class PixivCore {
     } finally { if (!savedInLoop) this.writer.saveManifest(); }
     const wasAborted = !!(ctx.signal && ctx.signal.aborted);
     let pruned = 0;
-    if (!wasAborted) {
+    const emptyRemoteWithLocal = chapters.length === 0 && entry.files.length > 0;
+    if (emptyRemoteWithLocal) {
+      this.log(`系列《${meta.title}》远端返回空章节列表（可能需登录/权限受限或临时异常），已保留既有本地记录与合并文件`);
+    } else if (!wasAborted) {
       const remoteIds = new Set(chapters.map((c) => String(c.id)));
       const beforeLen = entry.files.length;
-      if (remoteIds.size > 0 || chapters.length === 0) {
+      if (remoteIds.size > 0) {
         entry.files = entry.files.filter((f) => f && remoteIds.has(String(f.id)));
         pruned = beforeLen - entry.files.length;
         if (pruned > 0) {
@@ -567,13 +588,13 @@ class PixivCore {
     const prevUnactionableOnly = prevFailed.length > 0 && prevFailed.every(isUnactionableFail);
     const curUnactionableOnly = failures.length > 0 && failures.every(isUnactionableFail);
     const sameUnactionable = prevUnactionableOnly && curUnactionableOnly && failSig(prevFailed) === failSig(failures);
-    entry.count = meta.publishedContentCount;
+    if (!emptyRemoteWithLocal) entry.count = meta.publishedContentCount;
     entry.aborted = wasAborted;
     entry.fetchedAt = new Date().toISOString();
     entry.failed = failures;
     this.writer.writeUrlNote(dir, seriesUrl(seriesId), meta.title);
     const mergedTarget = path.join(dir, '_合并.txt');
-    const needMerged = !wasAborted && (saved > 0 || reordered || pruned > 0 || (prevFailed.length > 0 && failures.length === 0) || (failures.length > 0 && !sameUnactionable) || force || prevAborted || prevCount !== meta.publishedContentCount || !entry.mergedFile || !fs.existsSync(mergedTarget));
+    const needMerged = !wasAborted && !emptyRemoteWithLocal && (saved > 0 || reordered || pruned > 0 || (prevFailed.length > 0 && failures.length === 0) || (failures.length > 0 && !sameUnactionable) || force || prevAborted || prevCount !== meta.publishedContentCount || !entry.mergedFile || !fs.existsSync(mergedTarget));
     if (needMerged) this.writeMerged(meta, chapters, dir, entry);
     this.writer.saveManifest();
     ctx.onProgress && ctx.onProgress(total, total, `系列《${meta.title}》完成 新${saved}/跳${skipped}/败${failures.length}`);
@@ -600,7 +621,9 @@ class PixivCore {
   writeMerged(meta, chapters, dir, entry) {
     const byId = new Map(entry.files.map((f) => [String(f.id), f]));
     const failedById = new Map((Array.isArray(entry.failed) ? entry.failed : []).map((f) => [String(f && f.id), f]));
-    const parts = [`《${meta.title}》`, `作者：${meta.userName}　来源：${seriesUrl(meta.id)}`];
+    const rawTitle = String(meta.title || '').trim();
+    const displayTitle = rawTitle.startsWith('《') ? rawTitle : `《${rawTitle}》`;
+    const parts = [displayTitle, `作者：${meta.userName}　来源：${seriesUrl(meta.id)}`];
     let missing = 0;
     chapters.forEach((ch) => {
       const rec = byId.get(String(ch.id));

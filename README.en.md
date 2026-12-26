@@ -140,7 +140,7 @@ Press `Alt+F10` / `Alt+F11` or click **$(book) 小说工具箱** in the status b
   - Detects leading whitespace (distinguishing ASCII spaces, Tabs, `UTF-8 BOM`, and fullwidth/NBSP; blank lines ignored by default), stray spaces between CJK characters, and trailing whitespace, while ignoring English spacing, CJK–Latin spacing, and valid chapter-heading separators.
   - `Alt+F8` / `Shift+Alt+F8` step through exact character ranges matching the panel counts 1:1.
 - **Punctuation Stubs &amp; Quote Pairs**:
-  - **Punctuation stubs** (`Alt+F7` / `Shift+Alt+F7`): Flags non-ellipsis punctuation lines up to `shortLineMaxChars` (default `2`), leaving kana, fullwidth alphanumerics, and longer divider lines untouched.
+  - **Punctuation stubs** (`Alt+F7` / `Shift+Alt+F7`): Flags non-ellipsis, non-divider (`＊`/`※`/`◇`) punctuation lines up to `shortLineMaxChars` (default `2`), leaving kana, fullwidth alphanumerics, and longer divider lines untouched.
   - **Quote pairs**: Matches `「」`, `『』`, `“”`, and `‘’` sequentially per line—catching closing-before-opening inversions while exempting common English apostrophes (`don’t`, `James’`, `doin’`).
 
 ### Formatting &amp; Chapters
@@ -148,7 +148,7 @@ Press `Alt+F10` / `Alt+F11` or click **$(book) 小说工具箱** in the status b
 - **Smart Line-Wrap Merging**: Uses leading indentation, sentence-ending punctuation, and opening dialogue quotes to detect natural paragraph starts even when almost every line is indented (`smartParagraphs`), while splitting inline multi-space breaks and preserving chapter headings and dividers.
 - **Indentation &amp; Blank Lines**: Strips all leading indentation, removes blank lines, normalizes blank lines before chapters to exactly one (except the first chapter), or adds/normalizes first-line indentation (`indentString`, defaulting to two fullwidth spaces) with optional chapter skipping.
 - **Chapter Detection, Gap Checks &amp; Numeral Unification**:
-  - Built-in detection supports `【Title】`/`《Title》` prefixes, `第X章/节/卷/巻/回/部/集/话/幕/篇` (including Traditional `節/話`, Japanese `巻`, `廿/卅/卌`, `兩/萬/億`, and financial Chinese numerals `壹贰叁…`), `卷N`, inline volume+chapter lines (including `第一卷·Subtitle 第一章`, `第一卷之一`, `第一部第N章`) and standalone `第X部` volume grouping when chapters are present, automatic filtering of bracketed chapter-ending banners, `前言/序章/楔子/前篇/前編/间章/外传/外伝/尾声/番外/番外編/終章/後記/尾聲/プロローグ/あとがき`, `Chapter/Episode/EP./Ch./Part/Act N/Prologue/Epilogue`, dash/colon-delimited titles, and contextual fallback for unspaced or period-ended titles. Providing a valid `novelToolkit.chapterPattern` switches strictly to that regex.
+  - Built-in detection supports `【Title】`/`《Title》` prefixes, `第X章/节/卷/巻/回/部/集/话/幕/篇` (including Traditional `節/話`, Japanese `巻`, `廿/卅/卌`, `兩/萬/億`, and financial Chinese numerals `壹贰叁…`), `卷N`, inline volume+chapter lines (including `第一卷・第N章`, `第一卷·Subtitle·第N章`, `第一卷《Subtitle》｜第N章`, `第一卷之一`, `第一部第N章`) and standalone `第X部` volume grouping when chapters are present, automatic filtering of bracketed chapter-ending banners, `前言/序章/楔子/前篇/前編/间章/外传/外伝/尾声/番外/番外編/終章/最終話/後記/尾聲/プロローグ/あとがき`, `Chapter/Episode/EP./Ch./Part/Act N/Prologue/Epilogue`, dash/colon-delimited titles, and contextual fallback for unspaced or period-ended titles. Providing a valid `novelToolkit.chapterPattern` switches strictly to that regex.
   - **Missing, Duplicate &amp; Out-of-Order Checks**: Scans per volume for skipped, duplicated, or reversed chapter numbers, warns on non-1 starts or cross-volume gaps, and offers quick-jump localization.
   - **Unify Chapter Numerals**: Converts leading Arabic/fullwidth digits in recognized chapter headings (including combined volume+chapter prefixes) to Chinese numerals in one pass without altering body text.
 
@@ -201,7 +201,7 @@ Supports thread URLs or IDs (single or multi-line, including multi-board `bbsX` 
 - **Full-Book Crawl &amp; List Mode**:
   - A single entry defaults to full-book crawling, following linked chapters and serialized follow-up replies while filtering out likes, gift notices, empty replies, and comments; multiple entries scrape in list order.
   - Built-in cross-book guards filter unrelated old-work/recommended links and standalone unrelated same-author replies so separate novels never mix into one book.
-  - Keyword search defaults to main threads with automatic second-page pagination and deduplication, excluding header sticky posts.
+  - Keyword search defaults to main threads with automatic second-page pagination and deduplication (automatically falling back to all posts if main-thread search returns zero results), excluding header sticky posts.
 - **3-Level Ordering, Deduplication &amp; Gap Reporting**:
   - Orders threads by **volume → chapter → part (上/中/下)** across Chinese/financial numerals, parenthesized ranges (including `0`-based ranges, open ranges like `15-`, `+番外`, and standalone `（上/中/下）`), dotted volume-chapter notations, combined part/volume/chapter titles, and comma-listed / `上/中/下卷`. Prequels, extras, and multi-part endings are isolated so they never overwrite main chapters; duplicate chapter+part threads keep the longer body, and gap detection inspects multi-chapter root posts accurately.
 - **Cleaning &amp; Safe Output**:

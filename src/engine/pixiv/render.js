@@ -15,8 +15,8 @@ function renderContent(raw, opts = {}) {
   text = text.replace(/\[\[jumpuri:([^\[\]:>]+):([^\[\]>]+)\]\]/gi, (m, label, url) => `${label.trim()}（${url.trim()}）`);
   text = text.replace(/\[jumpuri:([^\[\]>]+?)\s*>\s*([^\[\]\s]+)\s*\]/gi, (m, label, url) => `${label.trim()}（${url.trim()}）`);
   text = text.replace(/\[jumpuri:([^\[\]:>]+):([^\[\]>]+)\]/gi, (m, label, url) => `${label.trim()}（${url.trim()}）`);
-  text = text.replace(/\[pixivimage:(\d+)(?:-(\d+))?\]/gi, (m, id, page) => `［插图］https://www.pixiv.net/artworks/${id}${page ? '（P' + page + '）' : ''}`);
-  text = text.replace(/\[uploadedimage:(\d+(?:-\d+)?)\]/gi, (m, rawId) => {
+  text = text.replace(/\[pixivimage:(\d+)(?:-(\d+))?\](?=([^\r\n\s]?))/gi, (m, id, page, after) => `［插图］https://www.pixiv.net/artworks/${id}${page ? '（P' + page + '）' : ''}${after ? '\n' : ''}`);
+  text = text.replace(/\[uploadedimage:(\d+(?:-\d+)?)\](?=([^\r\n\s]?))/gi, (m, rawId, after) => {
     const baseId = rawId.split('-')[0];
     const entry = embeddedImages && (embeddedImages[rawId] || embeddedImages[baseId]);
     const urls = entry && entry.urls && typeof entry.urls === 'object' ? entry.urls : null;
@@ -28,7 +28,7 @@ function renderContent(raw, opts = {}) {
       urls['240mw'] ||
       Object.values(urls).find((u) => typeof u === 'string' && /^https?:\/\//i.test(u))
     );
-    return url ? `［内嵌插图］${url}` : '［内嵌插图］';
+    return url ? `［内嵌插图］${url}${after ? '\n' : ''}` : '［内嵌插图］';
   });
   // 循环剥离 [b:]/[i:] 与 [chapter:]，兼容双向嵌套（[chapter:[b:标题]] 与 [b:[chapter:标题]]）及单层普通方括号
   const INLINE_BI_RE = /\[(?:b|i):((?:[^\[\]\n]|\[(?![a-zA-Z][a-zA-Z0-9_]*:)[^\[\]\n]*\])+)\]/gi;
@@ -44,7 +44,7 @@ function renderContent(raw, opts = {}) {
     const next = text
       .replace(INLINE_BI_RE, '$1')
       .replace(CHAPTER_TAG_RE, '$1')
-      .replace(/\[(?:b|i):((?:(?!\[newpage\])[^\[\]]){1,500})\]/gi, '$1');
+      .replace(/\[(?:b|i):((?:(?!\[newpage\])(?:[^\[\]]|\[(?![a-zA-Z][a-zA-Z0-9_]*:)[^\[\]\n]*\])){1,5000})\]/gi, '$1');
     if (next === text) break;
     text = next;
   }

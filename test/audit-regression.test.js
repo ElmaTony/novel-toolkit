@@ -4920,6 +4920,153 @@ async function main() {
     );
   }
 
+  // ── 25. v0.20.20 双站线上抓取与核心引擎深度审查回归 ──
+  {
+    const c25P = require('../src/engine/cool18/parse');
+    const { Cool18Core: C25Core, buildMergedName: buildM25 } = require('../src/engine/cool18/core');
+    const { PixivCore: PxCore25 } = require('../src/engine/pixiv/index');
+    const { renderContent: render25 } = require('../src/engine/pixiv/render');
+    const { t2s: t2s25 } = require('../src/engine/zh-convert');
+
+    // 25.1 cool18 跟帖树过滤楼主提问/闲聊短回复，且 EXTRA_VOL 主帖下无编号跟帖不反超抢占目录名与合并名
+    const chatFilt25 = c25P.filterFollowupChapters(JSON.stringify([
+      { tid: '14657106', uid: '52646662', username: 'pig', size: '742', subject: '有什么平台可以安全的发无限制的付费内容？' },
+      { tid: '14657107', uid: '52646662', username: 'pig', size: '900', subject: '感谢大家支持，下周继续更新' },
+      { tid: '14657108', uid: '52646662', username: 'pig', size: '500', subject: '番外补充说明' },
+      { tid: '14657109', uid: '52646662', username: 'pig', size: '3200', subject: '继续后续剧情' },
+    ]), { tid: '14657102', rootTid: 14657102, uid: '52646662', author: 'pig', title: '**辞旧迎新**[暗黑高校 番外篇：狂野圣诞节（6完）' });
+    eq(chatFilt25.links.map((x) => x.tid), [14657108, 14657109], 'filterFollowupChapters 拦截楼主低字数提问与闲聊回复，保留真实番外与长续更');
+
+    {
+      const exDir = folder('c25-extra-root-order');
+      const wrapEx = (title, body, rootid = 600) =>
+        '<h1 class="main-title">' + title + '</h1>送交者: <a>作者甲</a> 于 2026-12-26 02:00' +
+        '<div id="content-section"><pre>' + body + '</pre></div><ul class="thread-list"></ul><input type="hidden" name="rootid" value="' + rootid + '"/>';
+      const exPages = {
+        600: wrapEx('【暗黑高校】番外篇（6完）作者：作者甲', '　　番外正文。'),
+        601: wrapEx('补充长续篇', '　　长篇续更正文。'),
+      };
+      const exTree = [{ tid: '601', uid: '1', username: '作者甲', size: '4000', subject: '补充长续篇' }];
+      const exCore = new C25Core({
+        outputRoot: exDir,
+        delayMs: 0,
+        fetchPage: async (u) => (u.includes('achildlist') ? JSON.stringify(exTree) : exPages[u.match(/tid=(\d+)/)[1]]),
+        log: () => {},
+      });
+      const exRes = await exCore.scrape([pageUrl(600)], { deep: true });
+      eq(exRes.files, ['001_【暗黑高校】番外篇（6完）作者：作者甲.txt', '002_补充长续篇.txt'], 'EXTRA_VOL 主帖稳排无编号跟帖之前，不被反超抢占目录与合并名');
+      eq(path.basename(exRes.outDir).includes('暗黑高校'), true, 'EXTRA_VOL 主帖保留原书输出目录名');
+    }
+
+    // 25.2 cool18 清理 <center><b>楼主设置：谢绝布衣用户参与回复交流</b></center> 及紧贴的 贴主:...编辑 尾注
+    const removed25 = [];
+    const cleanedSetting = c25P.bodyToText(
+      '　　有点反胃。\n<br>贴主:G406023127于2026_12_18 7:19:18编辑<center><b>楼主设置：谢绝布衣用户参与回复交流</b></center>',
+      { cleanAds: true, onRemove: (l) => removed25.push(l) }
+    );
+    eq([cleanedSetting, removed25.length], ['　　有点反胃。', 2], 'cool18 bodyToText 切分 <center> 并同时清理贴主编辑与楼主设置回复提示');
+
+    // 25.3 cool18 三段小数点区间、翻译：作者、无括号含副标题括号章名、searchCool18 主帖无结果自动回退
+    eq(c25P.chapterKey('【乳胶女神们的生活】1.1.1-1.4.108cxz32426', 1), [101, 1, 0, 1, 108], 'chapterKey 识别三段部卷章区间 1.1.1-1.4.108');
+    eq(buildM25([{ key: [101, 1, 0, 1, 108], t: { title: '【乳胶女神们的生活】1.1.1-1.4.108cxz32426', author: 'up' } }]), '乳胶女神们的生活【1.1.1-1.4.108】作者：cxz32426.txt', 'buildMergedName 保留三段小数点区间并提取紧贴裸作者');
+    eq(buildM25([{ key: [0, 1, 0, 2, 1], t: { title: '【老师，您愿意与学生（结婚实习）吗？】（序-1）翻译：路人Q『校园』', author: 'u71oz' } }]), '老师，您愿意与学生（结婚实习）吗？【1-1】作者：路人Q.txt', 'buildMergedName 识别「翻译：」署名不回退搬运工');
+    eq(buildM25([{ key: [0, 8, 0, 3, 8], t: { title: '我妈说这次是我故意报复（第八章 妈妈的檀香皂）[原创]『红绿』', author: '爱补玉' } }]), '我妈说这次是我故意报复【8-8】作者：爱补玉.txt', 'buildMergedName 剥除无括号标题中含副标题的括号章节名');
+    eq(c25P.extractBookCore('**辞旧迎新**[暗黑高校 - 清纯人妻（6完）'), '暗黑高校 - 清纯人妻', 'extractBookCore 剥除活动前缀后的孤立左方括号');
+
+    {
+      const searchCalls25 = [];
+      const { ScrapeManager: Sm25 } = load('src/service/scrape.js', {
+        vscode: {
+          window: { createOutputChannel: () => ({ appendLine() {}, show() {}, dispose() {} }), showInformationMessage() {} },
+          workspace: { getConfiguration: () => ({ get: (_k, d) => d }) },
+        },
+      });
+      const sm25 = new Sm25({ subscriptions: [] });
+      sm25.buildCool18 = () => ({
+        async search(kw, opts) {
+          searchCalls25.push({ kw, firstOnly: !!opts.firstOnly });
+          return opts.firstOnly ? [] : [{ tid: 999, title: '续更回复命中' }];
+        },
+      });
+      const sr25 = await sm25.searchCool18('特定续更');
+      eq([sr25.length, searchCalls25.length, searchCalls25[0].firstOnly, searchCalls25[1].firstOnly], [1, 2, true, false], 'searchCool18 主帖搜空后自动回退全帖范围重搜');
+    }
+
+    // 25.4 Pixiv 长跨行 [i:...] 剥离、连续内嵌插图分行、去卷前缀重复章节头消重、双书名号防叠写、最終話防重拼、空列表保护本地记录
+    const longItalic = '[i:' + '昔铁围长夜未旦，血曜临渊。\n\n'.repeat(60) + '是为二界相续之法。]';
+    const rLong25 = render25(longItalic);
+    eq([rLong25.text.includes('[i:'), rLong25.text.endsWith('是为二界相续之法。'), rLong25.unknown.length], [false, true, 0], 'renderContent 干净剥离超过 500 字的长跨行 [i:...]');
+    const rImgs25 = render25('[uploadedimage:1][uploadedimage:2]《天坠圣客章》曰：', {
+      embeddedImages: {
+        '1': { urls: { original: 'https://i.pximg.net/a.png' } },
+        '2': { urls: { original: 'https://i.pximg.net/b.png' } },
+      },
+    });
+    eq(rImgs25.text, '［内嵌插图］https://i.pximg.net/a.png\n［内嵌插图］https://i.pximg.net/b.png\n《天坠圣客章》曰：', 'renderContent 连续内嵌插图紧贴正文时自动分行不粘连 URL');
+
+    {
+      const px25Root = folder('px25-series');
+      const px25 = new PxCore25({ outputRoot: px25Root, saveUrlNote: false });
+      px25.api.seriesAll = async () => ({
+        meta: { id: '250', title: '《霧冠紀》阿爾比昂未竟之書', userId: '25', userName: '作者', publishedContentCount: 3 },
+        chapters: [
+          { id: '2501', order: 1, title: '第一卷 如此生活三十年  第三章 南林一日' },
+          { id: '2502', order: 2, title: '第一卷 如此生活三十年  第十二章 好邻居坏邻居' },
+          { id: '2503', order: 3, title: '最終話　いってきます' },
+        ],
+      });
+      px25.api.novel = async (id) => {
+        if (id === '2501') return { id, title: '第一卷 如此生活三十年  第三章 南林一日', userId: '25', userName: '作者', content: '第三章 南林一日\n\n南林正文。', tags: [] };
+        if (id === '2502') return { id, title: '第一卷 如此生活三十年  第十二章 好邻居坏邻居', userId: '25', userName: '作者', content: '第十二章 好邻居，坏邻居\n\n邻居正文。', tags: [] };
+        return { id, title: '最終話　いってきます', userId: '25', userName: '作者', content: '终话正文。', tags: [] };
+      };
+      const res25 = await px25.downloadSeries('250');
+      const merged25 = fs.readFileSync(res25.mergedFile, 'utf8');
+      eq(merged25.startsWith('《霧冠紀》阿爾比昂未竟之書\r\n'), true, 'writeMerged 书名已带《开头时不再叠写双书名号《《');
+      eq((merged25.match(/第三章 南林一日/g) || []).length, 1, 'downloadSeries 消除正文首行去卷前缀重复章节头（保留完整卷+章头）');
+      eq((merged25.match(/第十二章 好邻居/g) || []).length, 1, 'downloadSeries 消除含标点差异的去卷前缀重复章节头');
+      eq(merged25.includes('第3话 最終話'), false, 'Pixiv 最終話 不重复拼接第3话');
+
+      // 模拟远端异常返回空章节列表（chapters=[]）时，必须保护既有本地记录与 _合并.txt 不被清空覆写
+      px25.api.seriesAll = async () => ({
+        meta: { id: '250', title: '《霧冠紀》阿爾比昂未竟之書', userId: '25', userName: '作者', publishedContentCount: 0 },
+        chapters: [],
+      });
+      await px25.downloadSeries('250');
+      eq(px25.writer.manifest.series['250'].files.length, 3, 'downloadSeries 远端异常返回空章节列表时不清空既有 manifest 记录');
+      eq(fs.readFileSync(res25.mergedFile, 'utf8'), merged25, 'downloadSeries 远端异常返回空章节列表时不覆写破坏既有 _合并.txt');
+    }
+
+    // 25.5 chapters / transforms：四大高频带卷章节格式归 chapter、编号与转汉字同步、装饰分隔符短行豁免
+    const volChapLines25 = [
+      '第一卷・第001章　帝星殞落',
+      '【第一卷・第 2 章：東京灣的遺言】',
+      '第一卷·缘起·第3章·裂缝里掉下来的人',
+      '第一卷《霧都撿到一條龍》｜    第四章　吃故事長大的幼龍',
+      '最終話　旅立ち',
+      '第一卷 風起雲湧',
+    ];
+    const vcEnts25 = chapters.chapterEntries(volChapLines25);
+    eq(vcEnts25.map((e) => [e.line, e.kind]), [[0, 'chapter'], [1, 'chapter'], [2, 'chapter'], [3, 'chapter'], [4, 'chapter'], [5, 'volume']], 'chapters 精准区分日文中点・/双中点副标题/书名号｜带卷章节与独立卷行');
+    eq([0, 1, 2, 3].map((i) => chapters.chapterNumber(volChapLines25[i])), [1, 2, 3, 4], 'chapterNumber 准确解析四类带卷章节编号');
+    eq(chapters.chapterGaps(volChapLines25.slice(0, 4)).totalMissing, 0, 'chapterGaps 对四类带卷章节连续识别 0 缺章');
+    eq(
+      chapters.unifyChapterNumbers(['第1卷・第001章 标题', '【第1卷・第 2 章：标题】', '第1卷·缘起·第3章·标题', '第1卷《卷名》｜第4章 标题']).lines,
+      ['第一卷・第一章 标题', '【第一卷・第二章：标题】', '第一卷·缘起·第三章·标题', '第一卷《卷名》｜第四章 标题'],
+      'unifyChapterNumbers 同步支持四类带卷章节号转汉字'
+    );
+    eq(transforms.isShortPunctLine('＊', 2), false, 'isShortPunctLine 豁免独立场景分隔星号 ＊');
+    eq(transforms.isShortPunctLine('※', 2), false, 'isShortPunctLine 豁免独立场景分隔符号 ※');
+    eq(transforms.isShortPunctLine('。', 2), true, 'isShortPunctLine 继续严格拦截残留句号短行');
+
+    // 25.6 zh-convert 13 万字真实繁体 Pixiv 体检收敛：乾硬/乾掉/乾布/乾地上/舔乾、将於/请於/须於，保护覆纸/大乾/於先生
+    eq(
+      t2s25('表面乾硬的乾地上放著乾布，幼龍被舔乾後，那口乾掉的井將於四點前封閉，請於此處覆紙修補，大乾王朝的於先生說。'),
+      '表面干硬的干地上放着干布，幼龙被舔干后，那口干掉的井将于四点前封闭，请于此处覆纸修补，大乾王朝的於先生说。',
+      'zh-convert 精准收敛乾硬/乾地上/乾布/舔乾/乾掉/将於/请於并保护覆纸/大乾/於先生'
+    );
+  }
+
   console.log('===== 审查回归：通过 ' + pass + '，失败 0 =====');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

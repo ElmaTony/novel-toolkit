@@ -289,13 +289,14 @@ const DOMAIN_RE = /(?:cool18|6park)\.com/i;
 const SENTENCE_PUNCT_RE = /[。！？；]/;
 const POSTER_EDIT_LINE_RE = /^(?:[\[【(（]\s*)?[贴帖]主[:：]\s*[^\n\r\x00\x01]{1,40}?\s*于\s*\d{4}[_/\-]\d{1,2}[_/\-]\d{1,2}\s+\d{1,2}:\d{2}(?::\d{2})?\s*[编編][辑輯](?:\s*[\]】)）])?$/;
 const POSTER_EDIT_INLINE_RE = /(?:\x01+|[ \t]*)(?=(?:[\[【(（]\s*)?[贴帖]主[:：]\s*[^\n\r\x00\x01]{1,40}?\s*于\s*\d{4}[_/\-]\d{1,2}[_/\-]\d{1,2}\s+\d{1,2}:\d{2}(?::\d{2})?\s*[编編][辑輯])/g;
+const POSTER_SETTING_LINE_RE = /^(?:[\[【(（]\s*)?(?:楼主|樓主|贴主|帖主)设置[:：]\s*(?:谢绝|謝絕|禁止|仅限|僅限)[^\n\r\x00\x01]{0,40}(?:回复|回覆|评论|評論|交流|查看)[^\n\r\x00\x01]{0,20}(?:\s*[\]】)）])?$/;
 const PAYWALL_DETECT_RE = /(?:设置本帖为[:：]\s*赠送[^\n]{0,40}金豆[^\n]{0,30}解锁|查看如何免费获得酷18金豆)/;
 const PAYWALL_AD_LINE_RE = /^(?:↓+\s*[^\n]{1,40}设置本帖为[:：]\s*赠送[^\n]{0,50}解锁[^\n]{0,20}↓+|》+\s*查看如何免费获得酷18金豆\s*《+(?:\s*或\s*点击此处[^\n]{0,40})?)$/;
 
 function isAdLine(line) {
   const t = String(line || '').trim();
   if (!t || t.length > 160) { return false; }
-  if (POSTER_EDIT_LINE_RE.test(t) || PAYWALL_AD_LINE_RE.test(t)) { return true; }
+  if (POSTER_EDIT_LINE_RE.test(t) || POSTER_SETTING_LINE_RE.test(t) || PAYWALL_AD_LINE_RE.test(t)) { return true; }
   if (DOMAIN_RE.test(t)) {
     // 纯域名/链接行：允许删除；一旦像正文句子（含句读）就保留
     return !SENTENCE_PUNCT_RE.test(t) && (t.length <= 120 || /^(?:https?:\/\/|www\.)/i.test(t));
@@ -343,6 +344,7 @@ function bodyToText(bodyHtml, opts = {}) {
 
   html = html
     .replace(/<\/?p(?:\s[^>]*)?>/gi, PARA)
+    .replace(/<\/?center(?:\s[^>]*)?>/gi, PARA)
     .replace(/<hr(?:\s[^>]*)?\/?>/gi, PARA)
     .replace(/<br\s*\/?>/gi, WRAP)
     .replace(/<\/(?:div|h[1-6]|li|blockquote)\s*>/gi, WRAP);
@@ -614,7 +616,7 @@ function chapterKey(text, tid) {
   let standalonePartFound = false;
   let standaloneIntroFound = false;
   if (part === 0) {
-    const outsideClean = outsideBook.replace(/(?:作者|作家|译者|譯者|原著|续写|續寫|作)[:：_\s]+[^\s()【】\[\]［］『』〖〗]+/g, ' ');
+    const outsideClean = outsideBook.replace(/(?:作者|作家|译者|譯者|翻译|翻譯|原著|续写|續寫|作)[:：_\s]+[^\s()【】\[\]［］『』〖〗]+/g, ' ');
     const spm = outsideClean.match(STANDALONE_PAREN_PART_RE) || s.match(STANDALONE_AFTER_BRACKET_PART_RE);
     if (spm) {
       part = PART_MAP[spm[1]] || 0;
@@ -693,8 +695,27 @@ function chapterKey(text, tid) {
     }
   }
   if (chap === null) {
-    // 无"第X章": 在剥离卷号后的剩余文本里优先解析 V.C1-V.C2 小数点卷章区间（允许 .0 卷首）与 (V.C) 单节
-    const dotRange = sRest.match(/(?:^|[^\d.])(\d{1,3})\.(\d{1,4})\s*[-~～]+\s*(\d{1,3})\.(\d{1,4})(?![\d.])/);
+    // 无"第X章": 优先解析三段部卷章区间（如 1.1.1-1.4.108）与两段 V.C1-V.C2 小数点卷章区间（允许 .0 卷首）与 (V.C) 单节
+    const dotTripleRange = sRest.match(/(?:^|[^\d.])(\d{1,2})\.(\d{1,3})\.(\d{1,4})\s*[-~～]+\s*(\d{1,2})\.(\d{1,3})\.(\d{1,4})(?![\d.])/);
+    if (dotTripleRange) {
+      const p1 = Number(dotTripleRange[1]);
+      const v1 = Number(dotTripleRange[2]);
+      const c1 = Number(dotTripleRange[3]);
+      const p2 = Number(dotTripleRange[4]);
+      const v2 = Number(dotTripleRange[5]);
+      const c2 = Number(dotTripleRange[6]);
+      if (p1 > 0 && p2 > 0 && v1 >= 0 && v2 >= 0 && c1 >= 0 && c2 >= 0 && (c1 > 0 || c2 > 0) && c1 <= 10000 && c2 <= 10000) {
+        if (vol === null) vol = p1 * 100 + v1;
+        if (p1 === p2 && v1 === v2) {
+          chap = Math.min(c1, c2);
+          chapEnd = Math.max(c1, c2);
+        } else {
+          chap = c1;
+          chapEnd = c2;
+        }
+      }
+    }
+    const dotRange = chap === null ? sRest.match(/(?:^|[^\d.])(\d{1,3})\.(\d{1,4})\s*[-~～]+\s*(\d{1,3})\.(\d{1,4})(?![\d.])/) : null;
     if (dotRange) {
       const v1 = Number(dotRange[1]);
       const c1 = Number(dotRange[2]);
@@ -750,7 +771,7 @@ function chapterKey(text, tid) {
     }
     if (chap === null) {
       const sNum = sRest
-        .replace(/(?:作者|作家|译者|譯者|原著|续写|續寫|作)[:：_\s]+[^\s（）()【】\[\]［］『』〖〗]+/g, ' ')
+        .replace(/(?:作者|作家|译者|譯者|翻译|翻譯|原著|续写|續寫|作)[:：_\s]+[^\s（）()【】\[\]［］『』〖〗]+/g, ' ')
         .replace(/【[^】\n]{1,60}】/g, ' ')
         .replace(/《[^》\n]{1,60}》/g, ' ')
         .replace(/\[[^\]]*[^\d\s][^\]]*\]/g, ' ')
@@ -829,11 +850,12 @@ function extractBookCore(title) {
   if (explicit) return explicit;
   return s
     .replace(/^\s*\*+[^*]{1,16}\*+\s*/, '')
+    .replace(/^\s*\[\s*(?=[^\]\n]+$)/, '')
     .replace(/(?:\s*(?:\[[^\]]{1,12}\]|［[^］]{1,12}］|『[^』]{1,12}』|〖[^〗]{1,16}〗))+\s*$/, '')
-    .replace(new RegExp('[（(]\\s*第?\\s*(?:[0-9０-９.]+|[' + C18_CN_DIGITS + ']{1,8})(?:\\s*(?:[-－—–~～至到]+|[、,，])\\s*(?:[0-9０-９.]+|[' + C18_CN_DIGITS + ']{1,8}))?\\s*[章节節回部集话話]?\\s*[上中下前后後]?(?:\\s*' + PAREN_NUM_SUFFIX_RE + ')?\\s*(?:完结|完結|完本|全文完|全集|全)?\\s*[）)](?:\\s*[:：\\-—–].*)?$', 'g'), '')
+    .replace(new RegExp('[（(]\\s*第?\\s*(?:[0-9０-９.]+|[' + C18_CN_DIGITS + ']{1,8})(?:\\s*(?:[-－—–~～至到]+|[、,，])\\s*(?:[0-9０-９.]+|[' + C18_CN_DIGITS + ']{1,8}))?\\s*[章节節回部集话話]?\\s*[上中下前后後]?(?:\\s*' + PAREN_NUM_SUFFIX_RE + ')?\\s*(?:完结|完結|完本|全文完|全集|全)?(?:\\s+[^）)]{1,24})?\\s*[）)](?:\\s*[:：\\-—–].*)?$', 'g'), '')
     .replace(new RegExp('[（(]\\s*第?\\s*(?:[0-9０-９.]+|[' + C18_CN_DIGITS + ']{1,8})(?:\\s*(?:[-－—–~～至到]+|[、,，])\\s*(?:[0-9０-９.]+|[' + C18_CN_DIGITS + ']{1,8}))?\\s*[章节節回部集话話]?\\s*[上中下前后後]?(?:\\s*' + PAREN_NUM_SUFFIX_RE + ')?\\s*(?:完结|完結|完本|全文完|全集|全)?\\s*[）)]', 'g'), '')
     .replace(/(?:^|\s)[0-9０-９.]+\s*[-－—–~～]+\s*[0-9０-９.]+\s*完?/g, ' ')
-    .replace(/(?:作者|作家|译者|譯者|原著|作)[:：_\s][^\s）)】\]]*/g, '')
+    .replace(/(?:作者|作家|译者|譯者|翻译|翻譯|原著|作)[:：_\s][^\s）)】\]]*/g, '')
     .replace(/\s*章节\s*[0-9０-９]+\s*(?:原创|原創)?\s*$/g, '')
     .replace(/\s*(?:[（(]\s*(?:完|全|全集|全本|完结|完結)\s*[）)]|【\s*(?:完|全|全集|全本|完结|完結)\s*】|完)\s*$/g, '')
     .replace(new RegExp('\\s*(?:[（(]\\s*)?第\\s*[' + C18_NUM_CHARS + ']{1,9}\\s*[章节節回部集话話](?:\\s*[）)])?\\s*$', 'g'), '')
@@ -841,6 +863,8 @@ function extractBookCore(title) {
 }
 
 const LIKE_REWARD_RE = /给\s+.+\s+(?:点[“"']?赞[”"']?支持|献上一支玫瑰花|打赏|赠送[^\n]{0,20}(?:银元|玫瑰|鲜花|高跟鞋|跑车|啤酒|咖啡|礼物|！|!))/;
+const FOLLOWUP_HINT_RE = /(?:序章|序言|楔子|引子|番外|外传|外傳|后传|後傳|后记|後記|尾声|尾聲|完[结結]篇|大[结結]局|续写|續寫|续更|續更|补档|補檔|前传|前傳)/;
+const NON_CHAPTER_CHAT_RE = /^(?:请问|請問|求助|求问|求問|感谢|感謝|谢谢|謝謝|回复|回覆|抱歉|不好意思|大家|有人|有什么|有什麼|哪里有|哪裡有|怎么|怎麼|为什|為什)/;
 
 // 从 achildlist 跟帖树 JSON 中筛选真正的续更子帖，过滤评论与点赞通知
 function filterFollowupChapters(rawList, rootInfo = {}) {
@@ -894,9 +918,13 @@ function filterFollowupChapters(rawList, rootInfo = {}) {
       (rootBookNorm.length >= 2 && normalizeBookKey(subject).includes(rootBookNorm))
     );
     const hasChapKey = chapterKey(subject, tid)[0] < 1e8;
+    const hasFollowupHint = FOLLOWUP_HINT_RE.test(subject);
+    const looksLikeChat = (/[？?]\s*$/.test(subject) || NON_CHAPTER_CHAT_RE.test(subject)) && !hasChapKey && !sameBook;
 
     const accepted = samePoster
-      ? (size >= 500 || (size >= 200 && (sameBook || hasChapKey)))
+      ? (sameBook || hasChapKey || hasFollowupHint
+        ? (size >= 200 && !(looksLikeChat && size < 1500))
+        : (looksLikeChat ? size >= 6000 : size >= 2500))
       : (size >= 1500 && sameBook);
     if (!accepted) {
       filteredCount++;

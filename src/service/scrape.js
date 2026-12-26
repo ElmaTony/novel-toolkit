@@ -258,7 +258,12 @@ class ScrapeManager {
     this.lastSearchError = '';
     this.task(true, '正在搜索 cool18…');
     try {
-      const result = await this.buildCool18().search(keyword, { signal: controller.signal, firstOnly: true });
+      const core = this.buildCool18();
+      let result = await core.search(keyword, { signal: controller.signal, firstOnly: true });
+      if (!controller.signal.aborted && result.length === 0) {
+        this.log('搜索「' + keyword + '」未命中主帖，自动回退全帖范围重搜');
+        result = await core.search(keyword, { signal: controller.signal, firstOnly: false });
+      }
       if (controller.signal.aborted) {
         this.lastSearchStatus = 'aborted';
         this.task(false, '搜索已取消');

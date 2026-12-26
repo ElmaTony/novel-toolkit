@@ -62,7 +62,7 @@ function buildMergedName(items) {
   for (const it of authorScanOrder) {
     const tRaw = String((it && it.t && it.t.title) || '');
     const tClean = tRaw.replace(TRAILING_TAG_RE, '').trim();
-    const explicitAm = tClean.match(/(?:(?:作者|作家|译者|譯者|原著)[:：_\s]+|作[:：]\s*)([^\n（(【】）)\[\]［］『』「」《》〖〗]+)/);
+    const explicitAm = tClean.match(/(?:(?:作者|作家|译者|譯者|翻译|翻譯|原著)[:：_\s]+|作[:：]\s*)([^\n（(【】）)\[\]［］『』「」《》〖〗]+)/);
     if (explicitAm) {
       const cleanedAuthor = cleanAuthor(explicitAm[1]);
       if (cleanedAuthor) {
@@ -78,7 +78,7 @@ function buildMergedName(items) {
         break;
       }
     }
-    const tightAm = tClean.replace(/【[^】]*】|《[^》]*》/g, ' ').match(/(?:作者|作家|译者|譯者|原著)([^\n（(【】）)\[\]［］『』「」《》〖〗]+)/);
+    const tightAm = tClean.replace(/【[^】]*】|《[^》]*》/g, ' ').match(/(?:作者|作家|译者|譯者|翻译|翻譯|原著)([^\n（(【】）)\[\]［］『』「」《》〖〗]+)/);
     if (tightAm && !/[？?！!，,。；;]/.test(tightAm[1])) {
       const cleanedAuthor = cleanAuthor(tightAm[1]);
       if (cleanedAuthor && cleanedAuthor.length <= 16 && !BARE_AUTHOR_NOISE_RE.test(cleanedAuthor)) {
@@ -100,7 +100,7 @@ function buildMergedName(items) {
     for (const it of authorScanOrder) {
       const candTitle = String((it && it.t && it.t.title) || '').replace(TRAILING_TAG_RE, '').trim();
       const tm = candTitle.match(/(?:完[）)]|[）)]|\d+\s*完|】\s*完)\s*([^\s（(【】）)\[\]［］『』「」《》〖〗:：\-—–、，。！？；]{2,24})\s*$/)
-        || candTitle.match(/(?:^|[\s】》）)])\d+\s*[-－—–~～]+\s*\d+(?:\s*[章节節回部集话話])?\s*([^\s（(【】）)\[\]［］『』「」《》〖〗:：\-—–、，。！？；]{2,24})\s*$/);
+        || candTitle.match(/(?:^|[\s】》）)])\d+(?:\.\d+){0,2}\s*[-－—–~～]+\s*\d+(?:\.\d+){0,2}(?:\s*[章节節回部集话話])?\s*([^\s（(【】）)\[\]［］『』「」《》〖〗:：\-—–、，。！？；]{2,24})\s*$/);
       if (tm && isPlausibleBareAuthor(tm[1])) {
         const cleanedBare = tm[1].replace(/\.+$/, '').trim();
         author = cleanedBare;
@@ -133,30 +133,41 @@ function buildMergedName(items) {
   const ends = rangeItems
     .map((it) => (it.key[4] || (it.cover ? it.cover.b : it.key[1])))
     .filter((n) => Number.isInteger(n) && n > 0 && n < 1e8);
-  // 若全部编号帖使用小数点卷章写法（如 66.3-66.7 或 1.1-2.11），保留小数点范围避免丢卷号
+  // 若全部编号帖使用小数点卷章写法（如 66.3-66.7、1.1-2.11 或三段 1.1.1-1.4.108），保留完整小数点范围避免丢卷号
   const dotPoints = [];
   for (const it of rangeItems) {
     const tFold = foldFW((it.t && it.t.title) || '').replace(/(\d)．(\d)/g, '$1.$2');
+    const dm3 = tFold.match(/(?:^|[^\d.])(\d{1,2})\.(\d{1,3})\.(\d{1,4})\s*[-~～]+\s*(\d{1,2})\.(\d{1,3})\.(\d{1,4})(?![\d.])/);
+    if (dm3) {
+      dotPoints.push(
+        { p: Number(dm3[1]), v: Number(dm3[2]), c: Number(dm3[3]), raw: dm3[1] + '.' + dm3[2] + '.' + dm3[3] },
+        { p: Number(dm3[4]), v: Number(dm3[5]), c: Number(dm3[6]), raw: dm3[4] + '.' + dm3[5] + '.' + dm3[6] }
+      );
+      continue;
+    }
     const dm = tFold.match(/(?:^|[^\d.])(\d{1,3})\.(\d{1,4})\s*[-~～]+\s*(\d{1,3})\.(\d{1,4})(?![\d.])/);
     if (dm) {
-      dotPoints.push({ v: Number(dm[1]), c: Number(dm[2]) }, { v: Number(dm[3]), c: Number(dm[4]) });
+      dotPoints.push(
+        { p: 0, v: Number(dm[1]), c: Number(dm[2]), raw: dm[1] + '.' + dm[2] },
+        { p: 0, v: Number(dm[3]), c: Number(dm[4]), raw: dm[3] + '.' + dm[4] }
+      );
     } else {
       const ds = tFold.match(/\(\s*(\d{1,3})\.(\d{1,4})(?:\s*[上中下前后後])?(?:\s*[-~～至到]?\s*(?:完结|完結|完本|完))?\s*\)/);
-      if (ds) dotPoints.push({ v: Number(ds[1]), c: Number(ds[2]) });
+      if (ds) dotPoints.push({ p: 0, v: Number(ds[1]), c: Number(ds[2]), raw: ds[1] + '.' + ds[2] });
     }
   }
   const allDotItems = rangeItems.length > 0 && dotPoints.length > 0 && rangeItems.every((it) => {
     const tFold = foldFW((it.t && it.t.title) || '').replace(/(\d)．(\d)/g, '$1.$2');
-    return /(?:^|[^\d.])\d{1,3}\.\d{1,4}\s*[-~～]+\s*\d{1,3}\.\d{1,4}(?![\d.])|\(\s*\d{1,3}\.\d{1,4}(?:\s*[上中下前后後])?(?:\s*[-~～至到]?\s*(?:完结|完結|完本|完))?\s*\)/.test(tFold);
+    return /(?:^|[^\d.])\d{1,2}\.\d{1,3}\.\d{1,4}\s*[-~～]+\s*\d{1,2}\.\d{1,3}\.\d{1,4}(?![\d.])|(?:^|[^\d.])\d{1,3}\.\d{1,4}\s*[-~～]+\s*\d{1,3}\.\d{1,4}(?![\d.])|\(\s*\d{1,3}\.\d{1,4}(?:\s*[上中下前后後])?(?:\s*[-~～至到]?\s*(?:完结|完結|完本|完))?\s*\)/.test(tFold);
   });
   let tag;
   if (complete) {
     tag = '【完】';
   } else if (allDotItems) {
-    dotPoints.sort((a, b) => (a.v - b.v) || (a.c - b.c));
+    dotPoints.sort((a, b) => (a.p - b.p) || (a.v - b.v) || (a.c - b.c));
     const firstPt = dotPoints[0];
     const lastPt = dotPoints[dotPoints.length - 1];
-    tag = '【' + firstPt.v + '.' + firstPt.c + '-' + lastPt.v + '.' + lastPt.c + '】';
+    tag = '【' + firstPt.raw + '-' + lastPt.raw + '】';
   } else if (starts.length && ends.length) {
     let minStart = starts[0];
     for (let i = 1; i < starts.length; i++) if (starts[i] < minStart) minStart = starts[i];
@@ -216,12 +227,12 @@ function buildMergedName(items) {
       .replace(/^\s*\*+[^*]{1,16}\*+\s*/, '')
       .replace(/\*+\s*$/, '')
       .replace(/^\s*\[\s*(?=[^\]\n]+$)/, '')
-      .replace(/[（(]\s*(?:(?:前传|前傳|番外篇?|外传|外傳|后传|後傳|后记|後記|尾声|尾聲|续|續|补|補)\s*[-—–:：]?\s*)?第?\s*(?:[0-9０-９.]+|[〇零一二三四五六七八九十百千万萬两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖拾佰仟]{1,8})(?:\s*(?:[-－—–~～至到]+|[、,，])\s*(?:[0-9０-９.]+|[〇零一二三四五六七八九十百千万萬两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖拾佰仟]{1,8}))?\s*[章节節回部集话話]?\s*[上中下前后後]?(?:\s*(?:重写版|重寫版|修改版|修订版|修訂版|精校版|重制版|重製版|加长版|加長版|完整版|未删减版|未刪減版|补|補|续|續))?\s*(?:完结|完結|完本|全文完|全集|全|完)?\s*[）)](?:\s*[:：\-—–].*)?$/g, '')
+      .replace(/[（(]\s*(?:(?:前传|前傳|番外篇?|外传|外傳|后传|後傳|后记|後記|尾声|尾聲|续|續|补|補)\s*[-—–:：]?\s*)?第?\s*(?:[0-9０-９.]+|[〇零一二三四五六七八九十百千万萬两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖拾佰仟]{1,8})(?:\s*(?:[-－—–~～至到]+|[、,，])\s*(?:[0-9０-９.]+|[〇零一二三四五六七八九十百千万萬两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖拾佰仟]{1,8}))?\s*[章节節回部集话話]?\s*[上中下前后後]?(?:\s*(?:重写版|重寫版|修改版|修订版|修訂版|精校版|重制版|重製版|加长版|加長版|完整版|未删减版|未刪減版|补|補|续|續))?\s*(?:完结|完結|完本|全文完|全集|全|完)?(?:\s+[^）)]{1,24})?\s*[）)](?:\s*[:：\-—–].*)?$/g, '')
       .replace(/[（(]\s*(?:(?:前传|前傳|番外篇?|外传|外傳|后传|後傳|后记|後記|尾声|尾聲|续|續|补|補)\s*[-—–:：]?\s*)?第?\s*(?:[0-9０-９.]+|[〇零一二三四五六七八九十百千万萬两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖拾佰仟]{1,8})(?:\s*(?:[-－—–~～至到]+|[、,，])\s*(?:[0-9０-９.]+|[〇零一二三四五六七八九十百千万萬两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖拾佰仟]{1,8}))?\s*[章节節回部集话話]?\s*[上中下前后後]?\s*(?:完结|完結|完本|全文完|全集|全|完)?\s*[）)]/g, '')
       .replace(/[（(]\s*\d+\s*-\s*\d+\s*完?\s*[）)]/g, '')
       .replace(/(?:^|\s)[0-9０-９.]+\s*[-－—–~～]+\s*[0-9０-９.]+\s*(?:[章节節回部集话話]|完)?/g, ' ')
       .replace(/\s*[-—–]?\s*(?:短篇完结|短篇完結|全本\s*\d+\s*[章节回]?(?:含后记|含後記)?)\s*[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]*$/u, '')
-      .replace(/\s*(?:(?:前部|后部|後部|续写|續寫|原著)?(?:作者|作家|译者|譯者|原著|改编者?|改編者?|续写|續寫|润色|潤色)(?:[:：_]|\s+)|作[:：_]|by\s*[:：]?\s+).*$/gi, '')
+      .replace(/\s*(?:(?:前部|后部|後部|续写|續寫|原著)?(?:作者|作家|译者|譯者|翻译|翻譯|原著|改编者?|改編者?|续写|續寫|润色|潤色)(?:[:：_]|\s+)|作[:：_]|by\s*[:：]?\s+).*$/gi, '')
       .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]+$/u, '')
       .replace(/\s+$/, '');
     let cleaned = baseBook;
@@ -514,8 +525,9 @@ class Cool18Core {
         // 确定本书权威书名并拦截通过帖内正文链接或跟帖树爬到的跨书旧文/推荐帖
         const explicitTitle = extractExplicitBookTitle(t.title);
         if (item.isSeed || item.isRootBacktrack) {
-          if (explicitTitle && (!rootBook || item.isRootBacktrack)) {
-            rootBook = explicitTitle;
+          const seedBook = explicitTitle || (extractBookCore(t.title).length >= 3 ? extractBookCore(t.title) : '');
+          if (seedBook && (!rootBook || item.isRootBacktrack)) {
+            rootBook = seedBook;
           }
         } else if ((item.source === 'bodyLink' || item.source === 'childTree') && rootBook && explicitTitle && !isRelatedBook(rootBook, explicitTitle)) {
           this.log('[跳过跨书帖] tid=' + (tm ? tm[1] : '') + ' 《' + explicitTitle + '》（与当前书《' + rootBook + '》无关，已阻断继续扩散）');
@@ -602,8 +614,14 @@ class Cool18Core {
             itemVol = 0;
             sortChap = 0;
           } else if (item.source === 'childTree') {
-            itemVol = item.vol >= 0 && item.vol < EXTRA_VOL ? item.vol : 0;
-            sortChap = INTRO_TITLE_RE.test(t.title) ? -1 : 1e8;
+            if (INTRO_TITLE_RE.test(t.title)) {
+              itemVol = item.vol >= 0 && item.vol < EXTRA_VOL ? item.vol : 0;
+              sortChap = -1;
+            } else {
+              // 若父主帖位于 EXTRA_VOL（如独立番外主帖），其无编号跟帖保留在 EXTRA_VOL 末尾，避免落回 vol=0 反超主帖抢占目录与书名
+              itemVol = item.vol === EXTRA_VOL ? EXTRA_VOL : (item.vol >= 0 && item.vol < EXTRA_VOL ? item.vol : 0);
+              sortChap = 1e8;
+            }
           } else if (item.base !== null && item.base !== undefined) {
             sortChap = item.base + (item.offset || 0);
             itemVol = item.vol >= 0 && item.vol < EXTRA_VOL ? item.vol : 0;
@@ -620,7 +638,11 @@ class Cool18Core {
         const parentSpan = numbered ? 1 : (item.span || 1);
         const childSpan = parentSpan / (linkCount + 1);
         const childBase = numbered ? chapEnd : (!isSpecialVol && item.base !== null && item.base !== undefined ? sortChap : null);
-        const childVol = numbered ? vol : (isSpecialVol ? (item.vol >= 0 && item.vol < EXTRA_VOL ? item.vol : 0) : itemVol);
+        const childVol = numbered
+          ? vol
+          : (vol === EXTRA_VOL
+            ? EXTRA_VOL
+            : (isSpecialVol ? (item.vol >= 0 && item.vol < EXTRA_VOL ? item.vol : 0) : itemVol));
         for (let li = 0; li < linkCount; li++) {
           const lk = allLinks[li];
           const linkBoard = lk.board || curBoard;
