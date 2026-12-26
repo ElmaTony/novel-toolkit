@@ -36,13 +36,21 @@ function archiveFile(filePath) {
 
 function emptyContentHint(novel) {
   const flags = [];
-  if (novel && novel.raw && novel.raw.restrict === 1) flags.push('好P友限定作品');
-  else if (novel && novel.raw && novel.raw.restrict === 2) flags.push('非公开作品');
+  const restrict = novel && novel.raw ? novel.raw.restrict : 0;
+  const isR18 = !!(novel && novel.xRestrict > 0);
+  if (restrict === 1) flags.push('好P友限定作品');
+  else if (restrict === 2) flags.push('非公开作品');
   if (novel && novel.raw && novel.raw.isLoginOnly) flags.push('登录限定作品');
-  if (novel && novel.xRestrict) flags.push('R-18 作品');
-  return 'Pixiv 返回了空正文' + (flags.length ? '（' + flags.join(' / ') + '）' : '') +
-    ' —— Cookie 可能已失效，或账号未开启“浏览R-18作品”显示设置';
+  if (isR18) flags.push('R-18 作品');
+  const reason = (restrict === 1 || restrict === 2)
+    ? '当前账号无权查看该受限作品'
+    : isR18
+      ? 'Cookie 可能已失效，或账号未开启“浏览R-18作品”显示设置'
+      : 'Cookie 可能已失效，或该作品需要登录权限查看';
+  return 'Pixiv 返回了空正文' + (flags.length ? '（' + flags.join(' / ') + '）' : '') + ' —— ' + reason;
 }
+
+const isR18FailRecord = (f) => !!(f && f.kind === 'empty' && (f.r18Hidden === true || /R-18\s*(?:章节|作品)/.test(f.message || '')));
 
 // 章节名行: 已带章节标记（支持开头带书名括号如【书名】第X章、第X章/话/卷/幕/篇…、序章/楔子/前篇/间章/番外/番外編、繁体終章/後記/尾聲/節/話、Chapter/Episode/EP./Ch./Part N）就用原标题, 否则补成 "第N话 标题"
 const CHAPTER_MARK_RE = /^\s*(?:[\[【《（(][^\]】》）)\n]{1,36}[\]】》）)]\s*)?(?:[\[【（(]\s*)?(?:第\s*[〇零一二三四五六七八九十百千万萬两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖拾佰仟0-9０-９]+\s*[章节節卷回部集话話幕篇]|卷[〇零一二三四五六七八九十百千万萬两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖拾佰仟0-9０-９]+|序章|序言|楔子|引子|尾声|后记|终章|番外編|番外编|番外|終章|後記|尾聲|前篇|中篇|后篇|後篇|上篇|下篇|间章|間章|幕间|幕間|外传|外傳|プロローグ|エピローグ|(?:chapter|episode|ep\.?|ch\.?|part)\s*\d+)/i;
@@ -461,7 +469,7 @@ class PixivCore {
       if (!known && skipHiddenR18 && ch.maybeR18Hidden) {
         const msg = 'R-18 章节不可见（请检查有效 Cookie 并开启“浏览R-18作品”显示设置后重跑补齐）';
         this.log(`章节 ${ch.id}：${msg}（已跳过，继续抓取剩余全年龄章节）`);
-        failures.push({ id: ch.id, title: ch.title || '', kind: 'empty', message: msg });
+        failures.push({ id: ch.id, title: ch.title || '', kind: 'empty', r18Hidden: true, message: msg });
         continue;
       }
       ctx.onProgress && ctx.onProgress(i, total, `《${meta.title}》${pad3(order)} ${known ? known.title : (ch.title || '(新章)')}`);
@@ -470,9 +478,12 @@ class PixivCore {
         const rendered = renderContent(novel.content, { ...this.opts, embeddedImages: novel.raw && novel.raw.textEmbeddedImages });
         if (!rendered.text.trim()) {
           const isRestricted = !!(novel.raw && (novel.raw.restrict === 1 || novel.raw.restrict === 2));
+          const isR18Hidden = !isRestricted && !!(novel.xRestrict > 0 || ch.maybeR18Hidden);
           const msg = emptyContentHint(novel);
           this.log(`章节 ${ch.id}（${novel.title}）：${msg}`);
-          failures.push({ id: ch.id, title: novel.title, kind: isRestricted ? 'restricted' : 'empty', message: msg });
+          const failEntry = { id: ch.id, title: novel.title, kind: isRestricted ? 'restricted' : 'empty', message: msg };
+          if (isR18Hidden) failEntry.r18Hidden = true;
+          failures.push(failEntry);
           if (isRestricted) continue;
           emptyStreak++;
           if (emptyStreak >= 3) {
@@ -489,8 +500,16 @@ class PixivCore {
         }
         emptyStreak = 0;
         const file = this.writer.chapterPathInDir(dir, order, novel.title);
-        // 首行 = 章节名（网页上的”第X章 XXXX”），供章节导航与合并版直接识别
-        const r = this.writer.saveText(file, chapterTitleLine(order, novel.title) + '\n\n' + rendered.text, { overwrite: forceWrite, backup: true });
+        // 首行 = 章节名（网页上的”第X章 XXXX”），供章节导航与合并版直接识别；若正文首行已自带相同章节标题则不重复双写
+        const headLine = chapterTitleLine(order, novel.title);
+        const bodyTrimmedStart = rendered.text.replace(/^\n+/, '');
+        const firstBodyLine = (bodyTrimmedStart.split('\n')[0] || '').trim();
+        const duplicateHead = !!firstBodyLine && (
+          firstBodyLine === headLine.trim() ||
+          (CHAPTER_MARK_RE.test(firstBodyLine) && firstBodyLine === String(novel.title || '').trim())
+        );
+        const chapterPayload = duplicateHead ? bodyTrimmedStart : (headLine + '\n\n' + rendered.text);
+        const r = this.writer.saveText(file, chapterPayload, { overwrite: forceWrite, backup: true });
         if (!r.skipped) {
           saved++;
           // 章节标题改名且重抓成功时，将旧路径文件（及伴随 .meta.json）归档为 .bak，避免目录残留两份同序号章节
@@ -540,16 +559,18 @@ class PixivCore {
     const prevCount = entry.count;
     const prevAborted = !!entry.aborted;
     const prevFailed = Array.isArray(entry.failed) ? entry.failed : [];
-    const prevRestrictedOnly = prevFailed.length > 0 && prevFailed.every((f) => f && f.kind === 'restricted');
-    const curRestrictedOnly = failures.length > 0 && failures.every((f) => f && f.kind === 'restricted');
-    const sameRestricted = prevRestrictedOnly && curRestrictedOnly && prevFailed.length === failures.length;
+    const isUnactionableFail = (f) => !!(f && (f.kind === 'restricted' || (!hasCookie && isR18FailRecord(f))));
+    const failSig = (arr) => arr.map((f) => String(f && f.id) + ':' + (f && f.kind === 'restricted' ? 'r' : 'x')).sort().join(',');
+    const prevUnactionableOnly = prevFailed.length > 0 && prevFailed.every(isUnactionableFail);
+    const curUnactionableOnly = failures.length > 0 && failures.every(isUnactionableFail);
+    const sameUnactionable = prevUnactionableOnly && curUnactionableOnly && failSig(prevFailed) === failSig(failures);
     entry.count = meta.publishedContentCount;
     entry.aborted = wasAborted;
     entry.fetchedAt = new Date().toISOString();
     entry.failed = failures;
     this.writer.writeUrlNote(dir, seriesUrl(seriesId), meta.title);
     const mergedTarget = path.join(dir, '_合并.txt');
-    const needMerged = !wasAborted && (saved > 0 || reordered || (failures.length > 0 && !sameRestricted) || force || prevAborted || prevCount !== meta.publishedContentCount || !entry.mergedFile || !fs.existsSync(mergedTarget));
+    const needMerged = !wasAborted && (saved > 0 || reordered || (failures.length > 0 && !sameUnactionable) || force || prevAborted || prevCount !== meta.publishedContentCount || !entry.mergedFile || !fs.existsSync(mergedTarget));
     if (needMerged) this.writeMerged(meta, chapters, dir, entry);
     this.writer.saveManifest();
     ctx.onProgress && ctx.onProgress(total, total, `系列《${meta.title}》完成 新${saved}/跳${skipped}/败${failures.length}`);
@@ -591,7 +612,7 @@ class PixivCore {
       } catch (e) {
         missing++;
         const failRec = failedById.get(String(ch.id));
-        const isR18Fail = !!(failRec && failRec.kind === 'empty' && (/R-18/.test(failRec.message || '') || ch.maybeR18Hidden));
+        const isR18Fail = !!(isR18FailRecord(failRec) || (failRec && failRec.kind === 'empty' && ch.maybeR18Hidden));
         const placeholder = (ch.restricted || (failRec && failRec.kind === 'restricted'))
           ? '（本章为好P友限定或非公开章节，当前账号无权查看）'
           : isR18Fail
@@ -721,7 +742,7 @@ class PixivCore {
         const failList = Array.isArray(entry.failed) ? entry.failed : [];
         const restrictedCount = failList.filter((f) => f && f.kind === 'restricted').length;
         const r18HiddenCount = !this.fetcher.cookie
-          ? failList.filter((f) => f && f.kind === 'empty' && /R-18/.test(f.message || '')).length
+          ? failList.filter(isR18FailRecord).length
           : 0;
         const unactionableCount = restrictedCount + r18HiddenCount;
         const actionableFailures = failList.length - unactionableCount;

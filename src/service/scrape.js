@@ -233,6 +233,9 @@ class ScrapeManager {
       if (result.failed && result.failed.length) {
         msg += '；有 ' + result.failed.length + ' 页多次重试仍失败（详见日志）';
       }
+      if (result.paywalled && result.paywalled.length) {
+        msg += '；其中 ' + result.paywalled.length + ' 帖需站内金豆解锁，仅抓到试读部分（详见日志）';
+      }
       if (result.aborted) msg += '（已中断，仅保存已抓部分）';
     }
     this.task(false, msg);
@@ -564,7 +567,7 @@ class ScrapeManager {
             const count = totalLen > savedLen ? (savedLen + '/' + totalLen) : totalLen;
             const failList = Array.isArray(e.failed) ? e.failed : [];
             const restrictedCount = failList.filter((f) => f && f.kind === 'restricted').length;
-            const r18HiddenCount = failList.filter((f) => f && f.kind === 'empty' && /R-18/.test(f.message || '')).length;
+            const r18HiddenCount = failList.filter((f) => f && f.kind === 'empty' && (f.r18Hidden === true || /R-18\s*(?:章节|作品)/.test(f.message || ''))).length;
             const actionableFailures = failList.length - restrictedCount;
             const restrictedOnly = restrictedCount > 0 && !e.aborted && actionableFailures === 0 && (savedLen + restrictedCount) >= totalLen;
             const r18HiddenOnly = !restrictedOnly && r18HiddenCount > 0 && !e.aborted && (failList.length - restrictedCount - r18HiddenCount) === 0 && (savedLen + restrictedCount + r18HiddenCount) >= totalLen;

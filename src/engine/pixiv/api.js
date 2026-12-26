@@ -148,8 +148,12 @@ class Api {
       }
     };
     let needFallback = false;
+    let profileOk = false;
+    let hasNovelFields = false;
     try {
       const p = await this.f.getJson(`${BASE}/ajax/user/${id}/profile/all`);
+      profileOk = true;
+      hasNovelFields = !!(p && (Object.prototype.hasOwnProperty.call(p, 'novels') || Object.prototype.hasOwnProperty.call(p, 'novelIds') || Object.prototype.hasOwnProperty.call(p, 'novelSeries')));
       harvest(p.novelSeries, seriesIds);
       harvest(p.novelIds, novelIds);
       harvest(p.novels, novelIds);
@@ -166,7 +170,10 @@ class Api {
         harvest(ids, novelIds);
       } catch (e) {
         if (e.kind === 'auth' || e.kind === 'rate') throw e;
-        this.log(`novels/all 不可用(${e.message})，作品列表可能不完整`);
+        // profile/all 已正常返回且包含小说字段（仅为空）时，忽略已下线的 novels/all 404，避免误报列表不完整
+        if (!(profileOk && hasNovelFields && e.kind === 'notfound')) {
+          this.log(`novels/all 不可用(${e.message})，作品列表可能不完整`);
+        }
       }
     }
     seriesIds = Array.from(new Set(seriesIds));

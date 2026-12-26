@@ -392,8 +392,17 @@ ok('HTML 注入脚本与 panel-script 模块一致', !!m && m[1].trim() === webv
     } } });
     const row778 = elements.series.children[0];
     const meta778 = row778 && row778.children[1] && row778.children[1].children[1];
-    ok('抓取: r18HiddenOnly 系列渲染温和「含 R-18」徽标并附 Cookie 提示',
+    ok('抓取: r18HiddenOnly 无 Cookie 时渲染温和「含 R-18」徽标并附 Cookie 提示',
       meta778 && meta778.children.some((c) => c.className === 'sbadge restricted' && c.textContent === '含 R-18' && c.title.includes('Cookie')));
+    elements.series.children.length = 0;
+    listeners.message({ data: { type: 'scrapeState', state: {
+      busy: false, taskText: '', cool18Out: 'x', cool18Proxy: '', pixivOut: 'y',
+      pixivProxy: '', series: [{ id: '779', title: '混排系列2', author: '作者', count: '2/4', r18HiddenOnly: true, r18HiddenCount: 2 }], novelCount: 0, cookieSet: true,
+    } } });
+    const row779 = elements.series.children[0];
+    const meta779 = row779 && row779.children[1] && row779.children[1].children[1];
+    ok('抓取: r18HiddenOnly 已配置 Cookie 时渲染琥珀「可补 R-18」徽标提示续传补齐',
+      meta779 && meta779.children.some((c) => c.className === 'sbadge' && c.textContent === '可补 R-18' && c.title.includes('续传')));
   } catch (e) {
     ok('冒烟: 脚本执行异常 ' + (e && e.message), false);
   }

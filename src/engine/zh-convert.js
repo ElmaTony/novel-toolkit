@@ -147,23 +147,23 @@ const ZHENG_NEXT = new Set([...'兆象候兵募召收用集聘求询讨伐战税
 // ⑧ 乾
 const QIAN_NEXT = new Set([...'坤隆嘉道元阳天罡卦象爻宅造旦州县陵帝皇王后妃朝国宗门派教宫殿清盛世闼连']);
 const QIAN_PREV_CHECK = new Set([...'大康北南后']);
-const GAN_NEXT = new Set([...'净燥涸旱裂渴涩瘪巴枯脆杯粮果货菜肉鱼贝丝片粉面冰尸柴草花叶洗呕咳笑哭嚎瞪急着等坐看站靠吃拿领股红白酪爹娘妈爸亲瘦爽躁饭湿拌煸煎烧炒锅电癣']);
+const GAN_NEXT = new Set([...'净燥涸旱裂渴涩瘪巴枯脆杯粮果货菜肉鱼贝丝片粉面冰尸柴草花叶洗呕咳笑哭嚎瞪急着等坐看站靠吃拿领股红白酪爹娘妈爸亲瘦爽躁饭湿拌煸煎烧炒锅电癣物']);
 const GAN_ZHU_PREFIX = ['乾著急', '乾著眼', '乾著等'];
 const GAN_PREFIX_KIN = ['乾儿子', '乾女儿', '乾妹妹', '乾姐姐', '乾哥哥', '乾弟弟', '乾断食'];
 const GAN_PREV_FOOD = new Set([...'饼肉豆鱼果菜笋梅虾茶木']);
 const GAN_PREV2_FOOD = new Set(['豆腐', '葡萄', '萝卜', '红薯', '地瓜', '芒果', '桂圆', '龙眼', '荔枝', '香菇', '蘑菇', '番薯', '山芋', '紫薯']);
 const GAN_FOUR_WORDS = new Set(['外强中乾', '乳臭未乾', '口乾舌燥', '唇乾口燥', '精血枯乾', '天乾物燥', '外乾内湿', '乾乾净净', '乾乾脆脆', '乾乾巴巴', '乾乾瘪瘪', '乾乾涩涩', '乾乾巴巴']);
 const GAN_VERB_PREV = new Set([...'喝吃吸擦拭抹拧晒晾烤烘吹沥抽榨哭流烧煮熬风阴冻弄搞耗甩脱']);
-const GAN_VERB_NEXT = new Set([...'了掉净透完光干着著过的得地机，。！？；：、”’」） 眼泪水汗酒茶血衣服头发身体']);
+const GAN_VERB_NEXT = new Set([...'了掉净透完光干着著过的得地机之后，。！？；：、”’」） 眼泪水汗酒茶血衣服头发身体']);
 const GAN_STATE_PREV2 = new Set(['还没', '已经', '尚未', '不曾', '快要']);
-const GAN_STATE_PREV1 = new Set([...'没未不半全变发口舌唇嗓服衣泪汗血水墨漆泥土地路鞋袜被巾布纸皮脸手喉咙井河池塘泉']);
+const GAN_STATE_PREV1 = new Set([...'没未不半全变发快难易口舌唇嗓服衣泪汗血水墨漆泥土地路鞋袜被巾布纸皮脸手喉咙井河池塘泉']);
 const GAN_STATE_NEXT = new Set([...'了透呢吗吧啊，。！？；：、”’」） ']);
 
 // ⑨ 於
 const YU_KEEP_NEXT = new Set([...'菟乎戏邑陵潜']);
 const YU_SURNAME_FOLLOW_RE = /^(?:氏|家|府|公|老|总|师|兄|姐|叔|伯|姨|爷|奶|先生|小姐|夫人|大人|公子|姑娘|掌柜|大夫|教授|博士|院长|局长|主任|将军|尚书|侍郎)/;
 const YU_PREP_PREV = new Set([
-  ...'在对关属由至处出源始终等大小高低多少优劣异便利善勇敢乐急忙困死生立位基鉴忠耻苦止流归趋合适见闻载溶亡败重轻强弱先后早晚长短难易安甘免溺偏勤疏习限严志专惯羞懒怯公诸著称了然留存居坐行止发源受制取决求助无济莫过不亚无异有别投身置身致力献身立足着眼归功归咎受惠臣服屈服服务隶属受聘就读毕业受命出生来自周游流连沉迷沉浸',
+  ...'在对关属由至处出源始终等大小高低多少优劣异便利善擅勇敢乐急忙困死生立位基鉴忠耻苦止流归趋合适见闻载溶亡败重轻强弱先后早晚长短难易安甘免溺偏勤疏习限严志专惯羞懒怯公诸著称了然留存居坐行止发源受制取决求助无济莫过不亚无异有别投身置身致力献身立足着眼归功归咎受惠臣服屈服服务隶属受聘就读毕业受命出生来自周游流连沉迷沉浸',
 ]);
 const YU_PREP_NEXT = new Set([
   ...'此斯今心事理法情公私人己我你他她它世无乱万百千各某何其那这年月日春秋冬夏京江海山天下中内前',
@@ -171,12 +171,13 @@ const YU_PREP_NEXT = new Set([
 const YU_SHI_COMMON = new Set([...'无界上人间代道俗']);
 
 // ⑩ 著
-const ZHU_KEEP_PREV = new Set([...'名原专编译合论遗拙巨新近旧显昭卓土久素夙超']);
+const ZHU_KEEP_PREV = new Set([...'名原专编译论遗拙巨新近旧显昭卓土久素夙超']);
+const ZHE_HE_VERB_PREV2 = new Set(['迎合', '配合', '结合', '吻合', '贴合', '闭合', '复合', '撮合', '附合', '融合', '契合', '聚合', '组合', '混合', '咬合', '缝合', '愈合', '弥合', '拼合', '汇合']);
 const ZHE_DA_NEXT = new Set([...'胆肚嗓眼步手嘴舌口']);
 const ZHE_ZHI_NEXT = new Set([...'刀剑枪戟笔鞭扇杖弓盾手杯盏棋子']);
 const ZHU_AFTER_NEXT = new Set([...'作述者名称录书文史言说论定']);
 const ACTION_VERBS_BEFORE_ZHU = new Set([
-  ...'看读拿抱捧翻握举带背夹指盯写抄听念托提拎摸撕藏留放摆塞垫枕压盖披穿戴骑坐站躺走跑跳笑哭喊叫骂问道想望盼等找寻追赶拉扯推拽搂亲吻吃喝咬吞含吐吹吸点烧照映闪露怀持活死睡醒开亮暗关锁敞掩忙急闲守护陪伴跟顺沿朝向对为因凭借趁连随挨靠贴顶冒迎跪趴蹲歪斜侧仰低垂闭睁眯瞪瞥瞄瞧瞅红白青黑冷热痛酸麻痒空满硬软松紧慢快稳悬飘浮游飞流淌滴落摇晃摆动静默忍憋瞒哄骗逼催拦挡记挂牵领引扶搀撑支试学帮',
+  ...'看读拿抱捧翻握举带背夹指盯写抄听念托提拎摸撕藏留放摆塞垫枕压盖披穿戴骑坐站躺走跑跳笑哭喊叫骂问道想望盼等找寻追赶拉扯推拽搂亲吻吃喝咬吞含吐吹吸点烧照映闪露怀持活死睡醒开亮暗关锁敞掩忙急闲守护陪伴跟顺沿朝向对为因凭借趁连随挨靠贴顶冒迎跪趴蹲歪斜侧仰低垂闭睁眯瞪瞥瞄瞧瞅红白青黑冷热痛酸麻痒空满硬软松紧慢快稳悬飘浮游飞流淌滴落摇晃摆动静默忍憋瞒哄骗逼催拦挡记挂牵领引扶搀撑支试学帮接息吟咽闹',
 ]);
 const ZHE_RIGHT_CLOSER = new Set([...'）)]】》']);
 const ZHE_SPOKEN_VERB_BEFORE = new Set([...'用犯管说合数够摸睡找猜碰见买借点烧冻凉吓累饿憋']);
@@ -356,6 +357,7 @@ function decideAmbiguous(ch, i, s1, raw, tone, getTokenAt) {
     case '著': {
       // 1. 保留槽优先
       if (ZHU_KEEP_PREV.has(prev)) return '著';
+      if (prev === '合' && !(i >= 2 && ZHE_HE_VERB_PREV2.has(s1.slice(i - 2, i)))) return '著';
       if (prev === '大') {
         if (ZHE_DA_NEXT.has(next)) return '着';
         return '著';
@@ -372,7 +374,10 @@ function decideAmbiguous(ch, i, s1, raw, tone, getTokenAt) {
           s1[i + 2] &&
           '战答画诗证弊乱怪祟废罢死恶孽秀揖陪梗用为'.includes(s1[i + 2]) &&
           (!prev || !'本一部篇卷其所之的各'.includes(prev));
-        if (!isActionZuo) return '著';
+        const isSpokenShuo =
+          next === '说' &&
+          ((s1[i + 2] && '：:，,「“了道着著给对向'.includes(s1[i + 2])) || !prev || !'立所其之言论'.includes(prev));
+        if (!isActionZuo && !isSpokenShuo) return '著';
       }
       if (ZHE_RIGHT_CLOSER.has(next) && !ACTION_VERBS_BEFORE_ZHU.has(prev)) return '著';
       if (i + 1 === n && !ACTION_VERBS_BEFORE_ZHU.has(prev)) {

@@ -283,8 +283,9 @@ function registerScrapeCommands({ reg, panel, scrape }) {
       panel.postScrapeState();
       return;
     }
-    const sessionMatch = trimmed.match(/(?:^|[;\s])PHPSESSID=([^;\s]+)/i);
-    const hasValidSession = !!(sessionMatch && /^[0-9A-Za-z_%.\-+~]{16,}$/.test(sessionMatch[1]));
+    const sessionMatch = trimmed.match(/(?:^|[;\s])PHPSESSID=(?:"([^"\s;]+)"|'([^'\s;]+)'|([^;\s]+))/i);
+    const sessionVal = sessionMatch ? (sessionMatch[1] || sessionMatch[2] || sessionMatch[3] || '') : '';
+    const hasValidSession = !!(sessionVal && /^[0-9A-Za-z_%.\-+~]{16,}$/.test(sessionVal));
     if (!hasValidSession) {
       if (/^uids=/i.test(trimmed) || /^eyJ/.test(trimmed)) {
         return vscode.window.showErrorMessage(

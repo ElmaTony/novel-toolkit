@@ -4266,7 +4266,7 @@ async function main() {
 
     // 21.1 cool18 书名括号含年份 + 圆括号单章、破折号范围、大写数字、第十一集第十三章、重贴标签
     eq(c21P.chapterKey('【重生诡情2022重编全集 (卷一  虬龙出穴)】(1) 作者: 楚生狂歌', 14261177), [1, 1, 0, 14261177, 1], 'chapterKey 不被书名内年份 2022 污染为 [1..2022]');
-    eq(c21P.chapterKey('【重生诡情 2022重编全集】(番外 朱蒂大婚 1)  作者: 楚生狂歌', 14261434), [0, 1, 0, 14261434, 1], 'chapterKey 裸数字兜底剥除书名内年份 2022');
+    eq(c21P.chapterKey('【重生诡情 2022重编全集】(番外 朱蒂大婚 1)  作者: 楚生狂歌', 14261434), [c21P.EXTRA_VOL, 1, 0, 14261434, 1], 'chapterKey 裸数字兜底剥除书名内年份 2022 并隔离番外虚拟卷');
     eq(c21P.chapterKey('妻情如冰（一百——一百零九）', 14654091), [0, 100, 0, 14654091, 109], 'chapterKey 支持圆括号双破折号中文数字区间');
     eq(c21P.chapterKey('妻情如冰（五十叁）', 14585927), [0, 53, 0, 14585927, 53], 'chapterKey 与 cnNumeral 支持财务大写数字 叁');
     eq(c21P.chapterKey('妻心如刀 第叁十六章 艾沫沫', 52517), [0, 36, 0, 52517, 36], 'chapterKey 支持第叁十六章');
@@ -4406,6 +4406,199 @@ async function main() {
     eq(chapters.chapterEntries(['第壹章 开端', '第叁章 转折']).map((e) => chapters.chapterNumber(e.title)), [1, 3], 'chapters 识别并解析财务大写数字章节');
     eq(transforms.scanLines(['第叁章 转折']).mid, [], 'transforms scanLines 豁免财务大写数字章节分隔空格');
     eq(t2s21('乾乾癟癟、乾乾澀澀，與他不相乾，卻乾坤難料'), '干干瘪瘪、干干涩涩，与他不相干，却乾坤难料', 'zh-convert 准确转换乾乾癟癟/乾乾澀澀/不相乾并保护乾坤');
+  }
+
+  // 22) v0.20.16 全面代码审查与双站线上实测缺陷回归（cool18/Pixiv/chapters/zh-convert/http）
+  {
+    const c22P = require('../src/engine/cool18/parse');
+    const { Cool18Core: C22Core, buildMergedName: bmn22, findGaps: fg22 } = require('../src/engine/cool18/core');
+    const { Api: PxApi22 } = require('../src/engine/pixiv/api');
+    const { Fetcher: PxFetcher22, extractCookie: exCk22 } = require('../src/engine/pixiv/fetcher');
+    const { PixivCore: PxCore22 } = require('../src/engine/pixiv/index');
+    const { t2s: t2s22 } = require('../src/engine/zh-convert');
+    const { requestHttpBuffer } = require('../src/engine/http');
+
+    // 22.1 cool18 行尾全角空格不再误触发全角缩进模式，防止元信息与半角缩进正文粘连
+    const trailingFwHtml = '【《西门采莲》上卷】\n作者：可乐瓶子　　　　　　\n<b><font color="#FF0000">首发独家：</font></b>禁忌书屋\n发布日期：2026-12-23　　　　 \n字数：10207<p></p>    上卷：正文段一。<p></p>    正文段二。';
+    const trailingFwText = c22P.bodyToText(trailingFwHtml);
+    eq(trailingFwText.includes('首发独家：禁忌书屋\n发布日期：2026-12-23'), true, 'cool18 bodyToText 剥除行尾全角空格，元信息不粘连');
+    eq(trailingFwText.includes('　　首发独家'), false, 'cool18 bodyToText 行尾全角空格不再触发全角段首前缀');
+
+    // 22.2 cool18 金豆付费墙识别、清理与告警；含空格用户名/繁体編輯尾注清理；删广告后不留末尾空行
+    const paywallHtml = '<h1 class="main-title">【测试付费书】第十三章</h1><pre>第十三章\n\n试读内容。\n<h3>↓↓↓lhfsmg设置本帖为：赠送总价1金豆礼物后刷新页面解锁全部精彩内容！↓↓↓<br><br>》》查看如何免费获得酷18金豆《《 或 点击此处联系社区资深用户转让金豆 </h3></pre>';
+    const removed22 = [];
+    const pwThread = c22P.extractThread(paywallHtml, { cleanAds: true, onRemove: (l) => removed22.push(l) });
+    eq([pwThread.paywalled, removed22.length, pwThread.body.endsWith('试读内容。')], [true, 2, true], 'cool18 识别金豆解锁付费墙并清理两行引导广告且不留尾空行');
+    const spEditRemoved = [];
+    const spEditBody = c22P.bodyToText('　　正文结尾。\n贴主:Alex Y. Grey于2026_12_25 12:30:00編輯', { cleanAds: true, onRemove: (l) => spEditRemoved.push(l) });
+    eq([spEditBody, spEditRemoved.length], ['　　正文结尾。', 1], 'cool18 isAdLine 清理含空格用户名与繁体編輯尾注');
+    const pwCore = new C22Core({ outputRoot: folder('c22-paywall'), delayMs: 0, fetchPage: async () => paywallHtml });
+    const pwRes = await pwCore.scrape([c22P.BBS4 + '14657619'], { deep: true });
+    eq(pwRes.paywalled.length, 1, 'Cool18Core.scrape 汇总返回 paywalled 列表');
+
+    // 22.3 cool18 同楼主跟帖跨书拦截 + 搬运工繁简书名匹配
+    const crossChildRes = c22P.filterFollowupChapters(JSON.stringify([
+      { tid: '14656106', uid: '51554611', username: '齊人', size: '45178', subject: '【美少女綺思妙想】（完）（非色文）作者：齊人' },
+      { tid: '14656107', uid: '99999', username: '搬运工', size: '12000', subject: '【美少女一家之主】（2）续' },
+    ]), { tid: '14656105', rootTid: 14656105, uid: '51554611', author: '齊人', title: '**辞旧迎新**【美少女一家之主】（完）作者：齊人' });
+    eq(crossChildRes.links.map((x) => x.tid), [14656107], 'filterFollowupChapters 拦截同楼主明确异书跟帖并保留同书续更');
+    const tradSimpChild = c22P.filterFollowupChapters(JSON.stringify([
+      { tid: '2001', uid: '888', username: '热心人', size: '8000', subject: '【欲望都市】（5-6）' },
+    ]), { tid: '2000', rootTid: 2000, uid: '111', author: '楼主', title: '【慾望都市】（1-4）' });
+    eq(tradSimpChild.links.map((x) => x.tid), [2001], 'filterFollowupChapters 非同发帖人续更兼容繁简书名匹配');
+
+    // 22.4 cool18 《仙母种情录》多卷紧贴编号、.0 小数点区间、番外/前传虚拟卷隔离、上中下卷、重写版与防年份拼区间
+    eq(c22P.chapterKey('【仙母种情录】(１.０－２.５７)作者:欢莫平', 14212342), [1, 0, 0, 14212342, 57], 'chapterKey 支持 1.0-2.57 小数点卷首 .0 与全角点');
+    eq(c22P.chapterKey('【仙母种情录】２（１０－１５）', 14490069), [2, 10, 0, 14490069, 15], 'chapterKey 识别书名括号后紧贴卷号 2（10-15）防止跨卷互吞');
+    eq(c22P.chapterKey('【仙母种情录】（番外3 太素金针）', 14551675), [c22P.EXTRA_VOL, 3, 0, 14551675, 3], 'chapterKey 隔离带编号番外至虚拟卷避免吞正文第3章');
+    eq(c22P.chapterKey('【仙母种情录】（前传-仙子藏香１）', 14376038), [c22P.PREQUEL_VOL, 1, 0, 14376038, 1], 'chapterKey 隔离带编号前传至卷首虚拟卷避免吞正文第1章');
+    eq(c22P.chapterKey('【仙母种情录】（番外情镌于天　上）', 14490107)[2], 1, 'chapterKey 无数字番外保留上/中/下部序');
+    eq(c22P.chapterKey('【仙母种情录】（番外情镌于天　下）', 14490109)[2], 3, 'chapterKey 无数字番外下部序排在上/中之后');
+    eq(c22P.chapterKey('**辞旧迎新**《西门采莲》上卷', 14656637), [1, 0, 0, 14656637, 0], 'chapterKey 支持 上卷/中卷/下卷 卷序解析');
+    eq(c22P.chapterKey('【小欢喜之重生方一凡】（35重写版）作者：北斗星司', 14654901), [0, 35, 0, 14654901, 35], 'chapterKey 支持（35重写版）括号尾缀');
+    eq(c22P.chapterKey('测试作品（2024）', 1), [1e9, 0, 0, 1, 0], 'chapterKey 不把无单位纯年份括号（2024）当成第 2024 章');
+    eq(c22P.chapterKey('【测试书】（2024）（1）', 3), [0, 1, 0, 3, 1], 'chapterKey 跳过纯年份括号（2024）命中后续圆括号单章（1）');
+    eq(c22P.chapterKey('重生2023之我的女友 1', 2), [0, 1, 0, 2, 1], 'chapterKey 裸数字兜底不把不相连年份 2023 与 1 错拼成 1-2023 区间');
+
+    // 端到端验证：同一本书同时含正文 1-14、第二卷 2(10-15)、前传1、番外3、番外上/下，全部保留不互吞且按前传→卷一→卷二→番外排序，缺章检测不被虚拟卷干扰
+    {
+      const xmRoot = folder('c22-xianmu-order');
+      const xmPages = {
+        1: '<h1 class="main-title">【测试仙录】（1-5）作者：欢莫平</h1><pre>　　卷一开头。<a href="index.php?tid=2">【测试仙录】2（1-5）</a><a href="index.php?tid=3">【测试仙录】（前传1）</a><a href="index.php?tid=4">【测试仙录】（番外3）</a><a href="index.php?tid=5">【测试仙录】（番外 下）</a><a href="index.php?tid=6">【测试仙录】（番外 上）</a></pre>',
+        2: '<h1 class="main-title">【测试仙录】2（1-5）</h1><pre>　　卷二开头。</pre>',
+        3: '<h1 class="main-title">【测试仙录】（前传1）</h1><pre>　　前传内容。</pre>',
+        4: '<h1 class="main-title">【测试仙录】（番外3）</h1><pre>　　番外三内容。</pre>',
+        5: '<h1 class="main-title">【测试仙录】（番外 下）</h1><pre>　　番外下内容。</pre>',
+        6: '<h1 class="main-title">【测试仙录】（番外 上）</h1><pre>　　番外上内容。</pre>',
+      };
+      const xmCore = new C22Core({ outputRoot: xmRoot, delayMs: 0, fetchPage: async (u) => xmPages[u.match(/tid=(\d+)/)[1]] });
+      const xmRes = await xmCore.scrape([c22P.BBS4 + '1'], { deep: true });
+      eq(xmRes.count, 6, '前传/卷一/卷二/番外全部保留零互吞');
+      eq(xmRes.files.map((f) => f.replace(/^\d+_/, '')), [
+        '【测试仙录】（前传1）.txt',
+        '【测试仙录】（1-5）作者：欢莫平.txt',
+        '【测试仙录】2（1-5）.txt',
+        '【测试仙录】（番外3）.txt',
+        '【测试仙录】（番外_上）.txt',
+        '【测试仙录】（番外_下）.txt',
+      ], '排序严格满足 前传→卷一→卷二→番外编号→番外上/下');
+      eq(fg22([{ cover: { vol: c22P.EXTRA_VOL, a: 3, b: 3 }, key: [c22P.EXTRA_VOL, 3, 0, 4, 3] }]), [], 'findGaps 忽略虚拟番外卷');
+    }
+
+    // 22.5 cool18 buildMergedName 修复冒号副标题当作者、无括号区间裸作者与小数点卷章命名
+    eq(c22P.extractBookCore('阴蒂茎茎（11）：門關上後，她把手指插進自己的後面[原创]『都市』'), '阴蒂茎茎', 'extractBookCore 剥除括号章号后的冒号章节副标题');
+    eq(bmn22([{ key: [0, 11, 0, 1, 11], t: { title: '阴蒂茎茎（11）：門關上後，她把手指插進自己的後面[原创]『都市』', author: 'pointkick' } }]), '阴蒂茎茎【11-11】作者：pointkick.txt', 'buildMergedName 不把冒号章节副标题误当成作者名');
+    eq(bmn22([{ key: [0, 1, 0, 2, 12], t: { title: '【TS的师尊】1-12zhyjd', author: 'up' } }]), 'TS的师尊【1-12】作者：zhyjd.txt', 'buildMergedName 提取无括号区间后紧贴裸作者');
+    eq(bmn22([{ key: [0, 1, 0, 3, 10], t: { title: '【开局秒杀】1-10 绿色系', author: 'up' } }]), '开局秒杀【1-10】作者：绿色系.txt', 'buildMergedName 提取无括号区间后空格分隔裸作者');
+    eq(bmn22([{ key: [66, 3, 0, 4, 7], t: { title: '【赘婿的荣耀】（66.3-66.7） 作者：棺材里的笑声『伦理』', author: 'up' } }]), '赘婿的荣耀【66.3-66.7】作者：棺材里的笑声.txt', 'buildMergedName 小数点卷章保留完整卷点区间');
+    eq(bmn22([{ key: [1, 1, 0, 5, 11], t: { title: '【失踪的飞机杯BE线续写】1.1-2.11作:土御门', author: 'up' } }]), '失踪的飞机杯BE线续写【1.1-2.11】作者：土御门.txt', 'buildMergedName 跨卷小数点区间保留 1.1-2.11');
+
+    // 22.6 Pixiv emptyContentHint 不误标普通空正文为 R-18；正文首行自带相同标题不重复双写；302 登录跳转归类 auth；带引号 Cookie；无小说作者不打误导日志
+    {
+      const p22Root = folder('px22-empty-and-duphead');
+      const px22 = new PxCore22({ outputRoot: p22Root, cookie: '', saveUrlNote: false });
+      px22.api = {
+        async seriesMeta() { return { id: '220', title: '测试系列', userId: '1', userName: '作者', publishedContentCount: 2, latestNovelId: '2202', lastPublishedTimestamp: 100 }; },
+        async seriesAll() {
+          return {
+            meta: { id: '220', title: '测试系列', userId: '1', userName: '作者', publishedContentCount: 2, latestNovelId: '2202', lastPublishedTimestamp: 100 },
+            chapters: [
+              { id: '2201', order: 1, title: '第二十六章 值班室' },
+              { id: '2202', order: 2, title: '普通登录限定章' },
+            ],
+          };
+        },
+        async novel(id) {
+          if (id === '2201') {
+            return { id, title: '第二十六章 值班室', userId: '1', userName: '作者', content: '[chapter:第二十六章 值班室]\n\n值班室正文。', tags: [], xRestrict: 0, raw: { restrict: 0 } };
+          }
+          return { id, title: '普通登录限定章', userId: '1', userName: '作者', content: '', tags: [], xRestrict: 0, raw: { restrict: 0, isLoginOnly: true } };
+        },
+      };
+      const sr22 = await px22.downloadSeries('220');
+      const ch1Txt = fs.readFileSync(px22.writer.safePath(px22.writer.manifest.series['220'].files[0].file), 'utf8');
+      eq((ch1Txt.match(/第二十六章 值班室/g) || []).length, 1, 'Pixiv 系列章节正文首行与标题相同时不再重复双写章节名');
+      eq(sr22.failures[0].r18Hidden, undefined, '非 R-18 登录限定空正文不打 r18Hidden 标记');
+      eq(/R-18/.test(sr22.failures[0].message), false, '非 R-18 空正文提示不混入 R-18 文案');
+      const merged22 = fs.readFileSync(sr22.mergedFile, 'utf8');
+      eq(merged22.includes('本章为 R-18 章节'), false, 'writeMerged 不把非 R-18 登录限定空正文误标为 R-18 占位');
+      const { ScrapeManager: Sm22 } = load('src/service/scrape.js', {
+        vscode: {
+          window: { createOutputChannel: () => ({ appendLine() {}, dispose() {} }) },
+          workspace: { getConfiguration: () => ({ get: (_k, d) => d }) },
+        },
+      });
+      const sm22 = new Sm22({ subscriptions: [] });
+      sm22.pixivOutputRoot = () => p22Root;
+      eq(sm22.snapshot().series[0].r18HiddenOnly, undefined, 'snapshot 不把非 R-18 空正文失败系列误判为 r18HiddenOnly');
+    }
+    {
+      const f22 = new PxFetcher22({ intervalMs: 200, maxRetries: 0 });
+      f22._pace = async () => {};
+      f22._request = async () => ({ status: 302, headers: { location: 'https://accounts.pixiv.net/login' }, text: '', json: null });
+      let authErr22 = null;
+      try { await f22.getJson('https://www.pixiv.net/ajax/novel/1'); } catch (e) { authErr22 = e; }
+      eq(authErr22 && authErr22.kind, 'auth', 'Pixiv Fetcher 302 重定向到 accounts.pixiv.net/login 归类为 auth');
+      eq(exCk22('PHPSESSID="123456_abcdef12345678"'), 'PHPSESSID=123456_abcdef12345678', 'extractCookie 兼容剥除 PHPSESSID 两侧引号');
+      const silentLogs = [];
+      const noNovelApi = new PxApi22({
+        async getJson(u) {
+          if (u.includes('/profile/all')) return { novels: [], novelSeries: [] };
+          const err = new Error('404');
+          err.kind = 'notfound';
+          throw err;
+        },
+      }, { log: (m) => silentLogs.push(m) });
+      const nnw = await noNovelApi.userWorks('21848');
+      eq([nnw.novelIds.length, silentLogs.length], [0, 0], 'Api.userWorks 对 profile/all 正常返回空列表的作者不输出 novels/all 404 误导日志');
+    }
+
+    // 22.7 chapters / transforms 与 Pixiv 书名括号前缀及前篇/间章/外传/Ch./Part/日文序终章对齐；【第1卷】不被误吃
+    const pxChLines = [
+      '【枯荣双鱼】第一章：窭贫终日，莫知我艰',
+      '【枯荣双鱼】 第2章：浣纱血污，寄人篱下',
+      '前篇 初遇',
+      '间章 阴影',
+      '外传 往事',
+      'Ch.12 序幕',
+      'Part 3 终结',
+      'プロローグ',
+      '前篇已经提到过这件事，不再赘述。',
+    ];
+    eq(chapters.chapterEntries(pxChLines).map((e) => e.line), [0, 1, 2, 3, 4, 5, 6, 7], 'chapters 识别书名括号前缀与前篇/间章/外传/Ch./Part/プロローグ且不误判正文');
+    eq(chapters.chapterNumber('【枯荣双鱼】第一章：窭贫终日'), 1, 'chapterNumber 解析书名括号前缀后的章号');
+    eq(chapters.chapterNumber('Ch.12 序幕'), 12, 'chapterNumber 解析 Ch.12');
+    eq(chapters.unifyChapterNumbers(['【枯荣双鱼】第2章 标题', '【第1卷】【第2章】']).lines, ['【枯荣双鱼】第二章 标题', '【第一卷】【第二章】'], 'unifyChapterNumbers 同时支持【书名】第N章与【第1卷】【第2章】');
+    eq(transforms.scanLines(['【枯荣双鱼】 第一卷 第一章 标题', '前篇 初遇']).mid, [], 'scanLines 豁免书名括号前缀与前篇标题内的正常分隔空格');
+
+    // 22.8 zh-convert 实战繁体高频漏转回归（喘息著说/迎合著/乾物女/吹乾之后/快乾/擅於，同时保护合著与包覆）
+    eq(
+      t2s22('她喘息著說：「別鬧」，一邊迎合著他，而那本兩人合著《史記》的乾物女妹妹把頭髮吹乾之後，浴巾沒那麼快乾，她一向擅於整理與包覆。'),
+      '她喘息着说：「别闹」，一边迎合着他，而那本两人合著《史记》的干物女妹妹把头发吹干之后，浴巾没那么快干，她一向擅于整理与包覆。',
+      'zh-convert 精准转换喘息著说/迎合著/乾物女/吹乾之后/快乾/擅於并持续保护合著与包覆'
+    );
+
+    // 22.9 http.js 请求总耗时超时后同时销毁正在读取的响应流
+    {
+      let resDestroyed = false;
+      const fakeHttp22 = {
+        request: (_opts, cb) => {
+          const req = new EventEmitter();
+          req.destroy = () => {};
+          req.end = () => {
+            const res = new EventEmitter();
+            res.statusCode = 200;
+            res.headers = {};
+            res.destroy = () => { resDestroyed = true; };
+            cb(res);
+          };
+          return req;
+        },
+      };
+      await assert.rejects(() => requestHttpBuffer('http://example.com/hang', { timeoutMs: 25, httpModule: fakeHttp22 }), /请求总耗时超时/);
+      pass++;
+      eq(resDestroyed, true, 'http.js 总耗时超时时同步销毁阻塞响应流');
+    }
   }
 
   console.log('===== 审查回归：通过 ' + pass + '，失败 0 =====');

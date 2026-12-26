@@ -25,8 +25,15 @@ function requestHttpBuffer(urlStr, opts = {}) {
   return new Promise((resolve, reject) => {
     let settled = false;
     let activeTarget = null;
+    let activeRes = null;
     let tunnelSocket = null;
     let totalTimer = null;
+    const destroyActiveRes = () => {
+      if (activeRes && !activeRes.destroyed && typeof activeRes.destroy === 'function') {
+        try { activeRes.destroy(); } catch (_) { /* ignore */ }
+      }
+      activeRes = null;
+    };
     const destroyTunnelSocket = () => {
       if (tunnelSocket && !tunnelSocket.destroyed && typeof tunnelSocket.destroy === 'function') {
         try { tunnelSocket.destroy(); } catch (_) { /* ignore */ }
@@ -37,7 +44,12 @@ function requestHttpBuffer(urlStr, opts = {}) {
       if (settled) return;
       settled = true;
       if (totalTimer) { clearTimeout(totalTimer); totalTimer = null; }
-      if (fn === reject) destroyTunnelSocket();
+      if (fn === reject) {
+        destroyActiveRes();
+        destroyTunnelSocket();
+      } else {
+        activeRes = null;
+      }
       fn(val);
     };
 
@@ -109,6 +121,7 @@ function requestHttpBuffer(urlStr, opts = {}) {
         if (res && typeof res.destroy === 'function') res.destroy();
         return;
       }
+      activeRes = res;
       if (acceptRedirects && REDIRECT_CODES.has(res.statusCode) && res.headers && res.headers.location) {
         res.resume();
         return done(resolve, {

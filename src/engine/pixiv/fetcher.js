@@ -31,9 +31,9 @@ function extractCookie(input) {
   const s = String(input || '').replace(/[\r\n\x00-\x1f]+/g, ' ').trim();
   if (!s) return '';
   if (!s.includes('=') && /^[\w%\-+.~]+$/.test(s)) return 'PHPSESSID=' + s;
-  if (/(?:^|[;\s])PHPSESSID=(?:$|[\s;])/i.test(s)) return '';
-  const m = s.match(/(?:^|[;\s])PHPSESSID=([^;\s]+)/i);
-  if (m) return 'PHPSESSID=' + m[1];
+  if (/(?:^|[;\s])PHPSESSID=(?:$|[\s;]|""|'')/i.test(s)) return '';
+  const m = s.match(/(?:^|[;\s])PHPSESSID=(?:"([^"\s;]+)"|'([^'\s;]+)'|([^;\s]+))/i);
+  if (m) return 'PHPSESSID=' + (m[1] || m[2] || m[3]);
   return s;
 }
 
@@ -211,6 +211,11 @@ class Fetcher {
             'Pixiv 返回了非 JSON 页面（可能触发风控挑战或需重新登录，HTTP 200）',
             { status: 200, url }
           );
+        }
+      }
+      if (res.status >= 300 && res.status < 400 && res.headers && res.headers.location) {
+        if (/accounts\.pixiv\.net|\/login\b/i.test(String(res.headers.location))) {
+          throw new PixivError('auth', '需要登录 Pixiv（Cookie 缺失或已失效）', { status: res.status, url });
         }
       }
       const kind = classify(res.status, json);
