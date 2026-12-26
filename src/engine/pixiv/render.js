@@ -33,8 +33,10 @@ function renderContent(raw, opts = {}) {
   const INLINE_BI_RE = /\[(?:b|i):((?:[^\[\]\n]|\[(?![a-zA-Z][a-zA-Z0-9_]*:)[^\[\]\n]*\])+)\]/gi;
   text = text.replace(INLINE_BI_RE, '$1');
   text = text.replace(/\[\[rb:([^>\[\]]+)>([^\[\]]+)\]\]/gi, (m, base, ruby) => (rubyKeep ? `${base.trim()}（${ruby.trim()}）` : base.trim()));
+  text = text.replace(/\[\[rb:([^>\[\]\n]+?)>([^\[\]\n]+?)\]/gi, (m, base, ruby) => (rubyKeep ? `${base.trim()}（${ruby.trim()}）` : base.trim()));
   text = text.replace(/\[rb:([^>\[\]]+)>([^\[\]]+)\]/gi, (m, base, ruby) => (rubyKeep ? `${base.trim()}（${ruby.trim()}）` : base.trim()));
   text = text.replace(/\[\[emphasismark:([^>\[\]\n]+?)>([^\[\]\n]+?)\]\]/gi, (m, base) => base.trim());
+  text = text.replace(/\[\[emphasismark:([^>\[\]\n]+?)>([^\[\]\n]+?)\]/gi, (m, base) => base.trim());
   text = text.replace(/\[emphasismark:([^>\[\]\n]+?)>([^\[\]\n]+?)\]/gi, (m, base) => base.trim());
   for (let pass = 0; pass < 5; pass++) {
     const next = text

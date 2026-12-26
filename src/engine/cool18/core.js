@@ -80,9 +80,9 @@ function buildMergedName(items) {
     author = first.author || '未知';
   }
 
-  const STATUS_BRACKET_RE = /^(?:全文完|完结|完結|完本|未完结|未完結|连载中?|連載中?|精校版?|未删减|全本|合集|补完|首发|原创)$/;
+  const STATUS_BRACKET_RE = /^(?:全文完|完结|完結|完本|未完结|未完結|连载中?|連載中?|精校版?|未删减|未刪減|全本|全集|合集|补完|補完|首发|首發|原创|原創|转载|轉載|重贴|重貼|失效重贴|失效重貼|补档|補檔)$/;
   const INCOMPLETE_RE = /(?:未完结|未完結|未完|没完结|沒完結|没有完结|沒有完結|尚未完结|尚未完結|未曾完结|未曾完結|连载中|連載中|完结了\s*[？?]|完結了\s*[？?]|完本了吗|完本了嗎|非全本|不全本|求全本)/;
-  const COMPLETE_RE = /(\d+\s*完[）)])|（\s*(?:完|完结|完結|完本)\s*）|\(\s*(?:完|完结|完結|完本)\s*\)|【\s*(?:完|完结|完結|完本)\s*】|［\s*(?:完|完结|完結|完本)\s*］|\[\s*(?:完|完结|完結|完本)\s*\]|】\s*完(?![美成全整善备])|(?:\d+\s*[-~～]\s*\d+\s*|\d+\s*)完(?:\s|$|[）)\]】［])|[-~～至到]\s*(?:完结|完結|完本|完)(?=[）)\]】]|$|\s)|完[）)]|[章节節回部集话話]\s*完\s*$|(?<![未没沒不非])(?:全文完|大结局|大結局|完结|完結|完本|全一帖)(?![了吗嗎么嘛？?])|(?<![非不求无無没沒未])全本(?![了吗嗎么嘛？?])/;
+  const COMPLETE_RE = /(\d+\s*完[）)])|（\s*(?:完|全|全集|完结|完結|完本)\s*）|\(\s*(?:完|全|全集|完结|完結|完本)\s*\)|【\s*(?:完|全|全集|完结|完結|完本)\s*】|［\s*(?:完|全|全集|完结|完結|完本)\s*］|\[\s*(?:完|全|全集|完结|完結|完本)\s*\]|】\s*完(?![美成全整善备])|(?:\d+\s*[-~～]\s*\d+\s*|\d+\s*)完(?:\s|$|[）)\]】［])|[-~～至到]\s*(?:完结|完結|完本|完)(?=[）)\]】]|$|\s)|完[）)]|[章节節回部集话話]\s*完\s*$|(?<![未没沒不非])(?:全文完|大结局|大結局|完结|完結|完本|全一帖)(?![了吗嗎么嘛？?])|(?<![非不求无無没沒未])全本(?![了吗嗎么嘛？?])/;
   const complete = items.some((it) => {
     const tStr = String((it && it.t && it.t.title) || '');
     if (INCOMPLETE_RE.test(tStr)) return false;
@@ -143,9 +143,9 @@ function buildMergedName(items) {
     const baseBook = strippedTitle
       .replace(/^\s*\*+[^*]{1,16}\*+\s*/, '')
       .replace(/^\s*\[\s*(?=[^\]\n]+$)/, '')
-      .replace(/[（(]\s*第?\s*[0-9０-９.]+\s*(?:[-－—–~～]\s*[0-9０-９.]+)?\s*[章节節回部集话話]?\s*完?\s*[）)]/g, '')
+      .replace(/[（(]\s*第?\s*(?:[0-9０-９.]+|[〇零一二三四五六七八九十百千万萬两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖拾佰仟]{1,8})(?:\s*(?:[-－—–~～至到]+|[、,，])\s*(?:[0-9０-９.]+|[〇零一二三四五六七八九十百千万萬两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖拾佰仟]{1,8}))?\s*[章节節回部集话話]?\s*[上中下前后後]?\s*(?:完结|完結|完本|全文完|全集|全|完)?\s*[）)]/g, '')
       .replace(/[（(]\s*\d+\s*-\s*\d+\s*完?\s*[）)]/g, '')
-      .replace(/(?:^|\s)[0-9０-９.]+\s*[-－—–~～]\s*[0-9０-９.]+\s*(?:[章节節回部集话話]|完)?/g, ' ')
+      .replace(/(?:^|\s)[0-9０-９.]+\s*[-－—–~～]+\s*[0-9０-９.]+\s*(?:[章节節回部集话話]|完)?/g, ' ')
       .replace(/\s*[-—–]?\s*(?:短篇完结|短篇完結|全本\s*\d+\s*[章节回]?(?:含后记|含後記)?)\s*[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]*$/u, '')
       .replace(/(?:作者|作家|译者|譯者|原著|续写|續寫|润色|潤色|作)[:：_][^）)】\]〗]*/g, '')
       .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]+$/u, '')
@@ -155,9 +155,9 @@ function buildMergedName(items) {
       const escapedAuthor = bareTailAuthor.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       cleaned = cleaned.replace(new RegExp('\\s*' + escapedAuthor + '\\s*$'), '');
     }
-    cleaned = cleaned.replace(/\s*(?:[（(]\s*完\s*[）)]|【\s*完\s*】)\s*/g, ' ').replace(/\s+$/, '');
+    cleaned = cleaned.replace(/\s*(?:[（(]\s*(?:完|全|全集|全本|完结|完結|全本完整版|完整版)\s*[）)]|【\s*(?:完|全|全集|全本|完结|完結)\s*】)\s*/g, ' ').replace(/\s+$/, '');
     if (items.length > 1) {
-      cleaned = cleaned.replace(/\s*(?:[（(]\s*)?第\s*[0-9０-９〇零一二三四五六七八九十百千万萬两兩廿卅卌]{1,9}\s*[章节節回部集话話](?:\s*[）)])?\s*$/, '');
+      cleaned = cleaned.replace(/\s*(?:[（(]\s*)?第\s*[0-9０-９〇零一二三四五六七八九十百千万萬两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖拾佰仟]{1,9}\s*[章节節回部集话話](?:\s*[）)])?\s*$/, '');
     }
     book = cleaned.trim() || baseBook.trim() || extractBookCore(title) || title.trim();
   }
@@ -253,12 +253,40 @@ class Cool18Core {
     return Math.max(0, Math.round(this.delayMs * (0.8 + Math.random() * 0.4)));
   }
 
-  // 站内搜索: 返回 [{ tid, title }]
-  async search(keyword, { signal, firstOnly = false } = {}) {
-    const url = 'https://www.cool18.com/bbs4/index.php?app=forum&act=threadsearch&bbsdr=bbs4' +
+  // 站内搜索: 返回 [{ tid, title }]（支持翻页抓取，默认最多抓取 2 页合并去重，优先返回主帖）
+  async search(keyword, { signal, firstOnly = false, maxPages = 2 } = {}) {
+    const pages = Number.isFinite(Number(maxPages)) ? Math.max(1, Math.min(5, Math.floor(Number(maxPages)))) : 2;
+    const baseUrl = 'https://www.cool18.com/bbs4/index.php?app=forum&act=threadsearch&bbsdr=bbs4' +
       (firstOnly ? '&first=1' : '') + '&keywords=' + encodeURIComponent(keyword);
-    const page = await this.fetchPage(url, { proxy: this.proxy, retries: this.maxRetries, signal, log: this.log });
-    return parseSearchResults(page);
+    const out = [];
+    const seen = new Set();
+    for (let p = 1; p <= pages; p++) {
+      if (signal && signal.aborted) break;
+      const url = p === 1 ? baseUrl : baseUrl + '&p=' + p;
+      let page;
+      try {
+        page = await this.fetchPage(url, { proxy: this.proxy, retries: this.maxRetries, signal, log: this.log });
+      } catch (e) {
+        if (p === 1 || (signal && signal.aborted) || /已取消/.test(e.message)) throw e;
+        break;
+      }
+      const batch = parseSearchResults(page);
+      let added = 0;
+      for (const item of batch) {
+        const key = (item.board || 'bbs4') + ':' + item.tid;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push(item);
+        added++;
+      }
+      if (!batch.length || added === 0) break;
+      if (p < pages) {
+        const nextRe = new RegExp('href\\s*=\\s*["\'][^"\']*\\bp=' + (p + 1) + '(?:[&"\']|$)', 'i');
+        if (!nextRe.test(page)) break;
+        if (!(await waitNext(Math.min(400, this._nextDelay()), signal))) break;
+      }
+    }
+    return out;
   }
 
   // 返回 { count, outDir, files, aborted, missing, failed }

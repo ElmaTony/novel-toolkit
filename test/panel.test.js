@@ -385,6 +385,15 @@ ok('HTML 注入脚本与 panel-script 模块一致', !!m && m[1].trim() === webv
     const meta777 = row777 && row777.children[1] && row777.children[1].children[1];
     ok('抓取: restrictedOnly 系列渲染温和「含受限」徽标而非「待续传」',
       meta777 && meta777.children.some((c) => c.className === 'sbadge restricted' && c.textContent === '含受限' && c.title.includes('3 话')));
+    elements.series.children.length = 0;
+    listeners.message({ data: { type: 'scrapeState', state: {
+      busy: false, taskText: '', cool18Out: 'x', cool18Proxy: '', pixivOut: 'y',
+      pixivProxy: '', series: [{ id: '778', title: '混排系列', author: '作者', count: '2/4', r18HiddenOnly: true, r18HiddenCount: 2 }], novelCount: 0, cookieSet: false,
+    } } });
+    const row778 = elements.series.children[0];
+    const meta778 = row778 && row778.children[1] && row778.children[1].children[1];
+    ok('抓取: r18HiddenOnly 系列渲染温和「含 R-18」徽标并附 Cookie 提示',
+      meta778 && meta778.children.some((c) => c.className === 'sbadge restricted' && c.textContent === '含 R-18' && c.title.includes('Cookie')));
   } catch (e) {
     ok('冒烟: 脚本执行异常 ' + (e && e.message), false);
   }

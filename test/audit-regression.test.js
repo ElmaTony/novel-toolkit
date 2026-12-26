@@ -4251,7 +4251,161 @@ async function main() {
       pm20.panel = { webview: { postMessage: (m) => p20Msgs.push(m) } };
       await pm20.handle({ command: 'scrapePreview', kind: 'cool18', text: 'member.php?id=12345' });
       eq(p20Msgs[0].state, 'warn', 'scrapePreview 在 cool18 粘贴 Pixiv 旧式 member.php 链接时警示切换来源');
+      // 第 20 轮 20.14 已验证；下附第 21 轮（v0.20.15）线上实测回归
     }
+  }
+
+  // 21) v0.20.15 线上实测回归（cool18/Pixiv 解析、搜索分页、R-18 混排预跳过与核心引擎边界）
+  {
+    const c21P = require('../src/engine/cool18/parse');
+    const { Cool18Core: C21Core, buildMergedName: bmn21 } = require('../src/engine/cool18/core');
+    const { PixivCore: PxCore21 } = require('../src/engine/pixiv/index');
+    const { parseInput: parseIn21 } = require('../src/engine/pixiv/parseInput');
+    const { renderContent: render21 } = require('../src/engine/pixiv/render');
+    const { t2s: t2s21 } = require('../src/engine/zh-convert');
+
+    // 21.1 cool18 书名括号含年份 + 圆括号单章、破折号范围、大写数字、第十一集第十三章、重贴标签
+    eq(c21P.chapterKey('【重生诡情2022重编全集 (卷一  虬龙出穴)】(1) 作者: 楚生狂歌', 14261177), [1, 1, 0, 14261177, 1], 'chapterKey 不被书名内年份 2022 污染为 [1..2022]');
+    eq(c21P.chapterKey('【重生诡情 2022重编全集】(番外 朱蒂大婚 1)  作者: 楚生狂歌', 14261434), [0, 1, 0, 14261434, 1], 'chapterKey 裸数字兜底剥除书名内年份 2022');
+    eq(c21P.chapterKey('妻情如冰（一百——一百零九）', 14654091), [0, 100, 0, 14654091, 109], 'chapterKey 支持圆括号双破折号中文数字区间');
+    eq(c21P.chapterKey('妻情如冰（五十叁）', 14585927), [0, 53, 0, 14585927, 53], 'chapterKey 与 cnNumeral 支持财务大写数字 叁');
+    eq(c21P.chapterKey('妻心如刀 第叁十六章 艾沫沫', 52517), [0, 36, 0, 52517, 36], 'chapterKey 支持第叁十六章');
+    eq(c21P.chapterKey('【江山云罗】第十一集 草露沾衣 第十三章 恩义难全', 14162444), [11, 13, 0, 14162444, 13], 'chapterKey 将 第十一集+第十三章 映射为 卷11 章13');
+
+    eq(c21P.extractExplicitBookTitle('【重贴】《黑丝蕾小说系列合集》'), '黑丝蕾小说系列合集', 'extractExplicitBookTitle 过滤【重贴】取《书名》');
+    eq(c21P.extractExplicitBookTitle('【失效重贴】《风流教师第一部》'), '风流教师第一部', 'extractExplicitBookTitle 过滤【失效重贴】取《书名》');
+    eq(c21P.extractBookCore('妻情如冰（一百一十-一百一十九）'), '妻情如冰', 'extractBookCore 剥除圆括号中文数字区间');
+    eq(c21P.extractBookCore('**辞旧迎新**锦悦里的守门人（5）作者：天涯之默默[原创]'), '锦悦里的守门人', 'extractBookCore 剥除圆括号单章数字');
+    eq(bmn21([{ key: [0, 110, 0, 1, 119], t: { title: '妻情如冰（一百一十-一百一十九）', author: '甲' } }]), '妻情如冰【110-119】作者：甲.txt', 'buildMergedName 剥除圆括号中文区间不重复拼接');
+    eq(bmn21([{ key: [1e9, 0, 0, 2, 0], t: { title: '女侠生死斗（全）作者：收集者', author: '甲' } }]), '女侠生死斗【完】作者：收集者.txt', 'buildMergedName 识别（全）为完结并剥除');
+    eq(bmn21([{ key: [1e9, 0, 0, 3, 0], t: { title: '【ＳＭ赛马娘】（全集）  作者：孑立', author: '甲' } }]), 'ＳＭ赛马娘【完】作者：孑立.txt', 'buildMergedName 识别（全集）为完结');
+    eq(bmn21([{ key: [1e9, 0, 0, 4, 0], t: { title: '社區大逃殺：終極淨化（全本完整版）', author: 'Jagf' } }]), '社區大逃殺：終極淨化【完】作者：Jagf.txt', 'buildMergedName 剥除末尾（全本完整版）');
+
+    // 21.2 cool18 bodyToText 清理 <font> 误写残留的 siz> 孤立行，不误删正文
+    const cleanedSiz = c21P.bodyToText('　　简介。\n<b><font><a href="https://www.cool18.com/bbs4/index.php?app=forum&act=threadview&tid=2">（2）</a></font>siz&gt;</b>  &nbsp;\n　　第1章<p></p>　　正文内容。');
+    eq(cleanedSiz.includes('siz>'), false, 'bodyToText 剥除版主手误残留的孤立 siz> 行');
+    eq(cleanedSiz.includes('正文内容。'), true, 'bodyToText 清理 siz> 后正文完整保留');
+
+    // 21.3 cool18 search 支持自动翻页（有 p=2 链接时合并去重，无 p=2 时只发 1 请求）
+    {
+      const seenSearchUrls = [];
+      const sCore = new C21Core({
+        outputRoot: folder('c21-search'),
+        delayMs: 0,
+        fetchPage: async (u) => {
+          seenSearchUrls.push(u);
+          if (!u.includes('&p=2')) {
+            return '<ul class="thread-list"><li><a href="index.php?app=forum&act=threadview&tid=101"><b>第一页主帖</b></a></li></ul><div class="pagination-bar"><a href="index.php?app=forum&act=threadsearch&bbsdr=bbs4&first=1&keywords=x&p=2">2</a></div>';
+          }
+          return '<ul class="thread-list"><li><a href="index.php?app=forum&act=threadview&tid=101"><b>第一页主帖</b></a></li><li><a href="index.php?app=forum&act=threadview&tid=102"><b>第二页主帖</b></a></li></ul>';
+        },
+      });
+      const res2 = await sCore.search('x', { firstOnly: true });
+      eq(res2.map((x) => x.tid), [101, 102], 'cool18 search 自动翻抓第 2 页并去重');
+      eq(seenSearchUrls.length, 2, 'cool18 search 检测到 p=2 分页链接时发 2 次请求');
+      seenSearchUrls.length = 0;
+      sCore.fetchPage = async (u) => {
+        seenSearchUrls.push(u);
+        return '<ul class="thread-list"><li><a href="index.php?app=forum&act=threadview&tid=201"><b>单页主帖</b></a></li></ul>';
+      };
+      const res1 = await sCore.search('y', { firstOnly: true });
+      eq([res1.length, seenSearchUrls.length], [1, 1], 'cool18 search 无 p=2 链接时只发 1 次请求');
+    }
+
+    // 21.4 Pixiv renderContent 兼容作者漏写尾 ] 的单边 [[rb:字>音] / [[emphasismark:字>﹅]
+    eq(render21('正文[[rb:また > ・・]继续').text, '正文また继续', 'renderContent 还原漏写闭合括号的 [[rb:また > ・・]');
+    eq(render21('正文[[rb:漢字>かんじ]继续', { rubyKeep: true }).text, '正文漢字（かんじ）继续', 'renderContent rubyKeep 兼容单尾括号 [[rb:...]');
+    eq(render21('这是[[emphasismark:重点>﹅]测试').text, '这是重点测试', 'renderContent 还原漏写闭合括号的 [[emphasismark:...]');
+
+    // 21.5 Pixiv 无 Cookie 抓取全年龄+R-18 混排系列时预跳过 maybeR18Hidden，不白发 3 次无效请求；checkUpdates 无新章时不反复重扫；番外編不重复拼第N话
+    {
+      const pRoot = folder('px21-mixed-preskip');
+      const pxCore = new PxCore21({ outputRoot: pRoot, cookie: '', saveUrlNote: false });
+      const fetchedIds = [];
+      pxCore.api = {
+        async seriesMeta() { return { id: '555', title: '混排书', userId: '10', userName: '作者', publishedContentCount: 4, latestNovelId: '404', lastPublishedTimestamp: 1000 }; },
+        async seriesAll() {
+          return {
+            meta: { id: '555', title: '混排书', userId: '10', userName: '作者', publishedContentCount: 4, latestNovelId: '404', lastPublishedTimestamp: 1000 },
+            chapters: [
+              { id: '401', order: 1, title: '第1話' },
+              { id: '402', order: 2, maybeR18Hidden: true },
+              { id: '403', order: 3, maybeR18Hidden: true },
+              { id: '404', order: 4, title: '番外編　掲示板' },
+            ],
+          };
+        },
+        async novel(id) {
+          fetchedIds.push(id);
+          return {
+            id,
+            title: id === '401' ? '第1話' : '番外編　掲示板',
+            userId: '10',
+            userName: '作者',
+            content: '正文内容' + id,
+            tags: [],
+            raw: { xRestrict: 0, restrict: 0 },
+          };
+        },
+      };
+      const sr = await pxCore.downloadSeries('555');
+      eq(fetchedIds, ['401', '404'], '无 Cookie 抓混排系列直接预跳过 maybeR18Hidden 章节，不发无效请求');
+      eq([sr.saved, sr.failures.length], [2, 2], '混排系列抓齐公开章并准确记录 R-18 缺章');
+      const merged21 = fs.readFileSync(sr.mergedFile, 'utf8');
+      eq(merged21.includes('番外編　掲示板') && !merged21.includes('第4话 番外編'), true, '日文「番外編」不再重复拼接第4话');
+      eq(merged21.includes('请设置有效 Cookie 并开启“浏览R-18作品”后重跑补齐'), true, '混排预跳过 R-18 章节写入专属占位');
+      let reDownloaded = false;
+      pxCore.downloadSeries = async () => { reDownloaded = true; return sr; };
+      const up = await pxCore.checkUpdates({});
+      eq([reDownloaded, up.updates.length], [false, 0], '无 Cookie 下仅剩 R-18 缺章且无新章时 checkUpdates 不反复重扫');
+
+      // ScrapeManager.snapshot 识别 r18HiddenOnly 标记
+      const { ScrapeManager: Sm21 } = load('src/service/scrape.js', {
+        vscode: {
+          window: { createOutputChannel: () => ({ appendLine() {}, show() {}, dispose() {} }) },
+          workspace: { getConfiguration: () => ({ get: (_k, d) => d }) },
+        },
+      });
+      const sm21 = new Sm21({ subscriptions: [] });
+      sm21.pixivOutputRoot = () => pRoot;
+      const snap21 = sm21.snapshot();
+      eq(snap21.series[0].r18HiddenOnly, true, 'snapshot 对仅余 R-18 隐藏章的系列标记 r18HiddenOnly');
+      eq(snap21.series[0].r18HiddenCount, 2, 'snapshot 准确统计 r18HiddenCount');
+    }
+
+    // 21.6 pixivGrabUser 折叠全角裸数字作者 ID
+    {
+      const grabbedTargets = [];
+      const cmds21 = {};
+      const vs21 = {
+        ProgressLocation: { Notification: 1 },
+        env: { clipboard: { readText: async () => '' } },
+        window: {
+          showInputBox: async () => '１２３４５６\n７８９',
+          showInformationMessage: async () => {},
+          withProgress: async (_o, fn) => fn({ report() {} }, {}),
+        },
+      };
+      const { registerScrapeCommands: regSc21 } = load('src/commands/scrape.js', {
+        vscode: vs21,
+        '../service/scrape': { parsePixivInput: parseIn21, parseCool18Entries: c21P.parseEntries, isCool18ish: c21P.isCool18ish },
+      });
+      regSc21({
+        reg: (n, fn) => { cmds21[n] = fn; },
+        panel: {},
+        scrape: {
+          async executePixiv(t, rep) { grabbedTargets.push(t); rep.finish({ saved: [], failures: [] }, '完成'); return { saved: [], failures: [] }; },
+          summarizePixiv: () => '完成',
+        },
+      });
+      await cmds21.pixivGrabUser();
+      eq(grabbedTargets[0], [{ type: 'user', id: '123456' }, { type: 'user', id: '789' }], 'pixivGrabUser 正确折叠全角裸数字作者 ID');
+    }
+
+    // 21.7 chapters / transforms 支持大写数字章节，zh-convert 补充乾乾癟癟/乾乾澀澀/不相乾
+    eq(chapters.chapterEntries(['第壹章 开端', '第叁章 转折']).map((e) => chapters.chapterNumber(e.title)), [1, 3], 'chapters 识别并解析财务大写数字章节');
+    eq(transforms.scanLines(['第叁章 转折']).mid, [], 'transforms scanLines 豁免财务大写数字章节分隔空格');
+    eq(t2s21('乾乾癟癟、乾乾澀澀，與他不相乾，卻乾坤難料'), '干干瘪瘪、干干涩涩，与他不相干，却乾坤难料', 'zh-convert 准确转换乾乾癟癟/乾乾澀澀/不相乾并保护乾坤');
   }
 
   console.log('===== 审查回归：通过 ' + pass + '，失败 0 =====');

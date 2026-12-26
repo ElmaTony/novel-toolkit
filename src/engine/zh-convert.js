@@ -152,7 +152,7 @@ const GAN_ZHU_PREFIX = ['乾著急', '乾著眼', '乾著等'];
 const GAN_PREFIX_KIN = ['乾儿子', '乾女儿', '乾妹妹', '乾姐姐', '乾哥哥', '乾弟弟', '乾断食'];
 const GAN_PREV_FOOD = new Set([...'饼肉豆鱼果菜笋梅虾茶木']);
 const GAN_PREV2_FOOD = new Set(['豆腐', '葡萄', '萝卜', '红薯', '地瓜', '芒果', '桂圆', '龙眼', '荔枝', '香菇', '蘑菇', '番薯', '山芋', '紫薯']);
-const GAN_FOUR_WORDS = new Set(['外强中乾', '乳臭未乾', '口乾舌燥', '唇乾口燥', '精血枯乾', '天乾物燥', '外乾内湿']);
+const GAN_FOUR_WORDS = new Set(['外强中乾', '乳臭未乾', '口乾舌燥', '唇乾口燥', '精血枯乾', '天乾物燥', '外乾内湿', '乾乾净净', '乾乾脆脆', '乾乾巴巴', '乾乾瘪瘪', '乾乾涩涩', '乾乾巴巴']);
 const GAN_VERB_PREV = new Set([...'喝吃吸擦拭抹拧晒晾烤烘吹沥抽榨哭流烧煮熬风阴冻弄搞耗甩脱']);
 const GAN_VERB_NEXT = new Set([...'了掉净透完光干着著过的得地机，。！？；：、”’」） 眼泪水汗酒茶血衣服头发身体']);
 const GAN_STATE_PREV2 = new Set(['还没', '已经', '尚未', '不曾', '快要']);
@@ -291,8 +291,8 @@ function decideAmbiguous(ch, i, s1, raw, tone, getTokenAt) {
       const s4 = s1.slice(i, i + 4);
       const s4b = i >= 1 ? s1.slice(i - 1, i + 3) : '';
       if (
-        s4 === '乾乾净净' || s4 === '乾乾脆脆' || s4 === '乾乾巴巴' ||
-        s4b === '乾乾净净' || s4b === '乾乾脆脆' || s4b === '乾乾巴巴'
+        s4 === '乾乾净净' || s4 === '乾乾脆脆' || s4 === '乾乾巴巴' || s4 === '乾乾瘪瘪' || s4 === '乾乾涩涩' ||
+        s4b === '乾乾净净' || s4b === '乾乾脆脆' || s4b === '乾乾巴巴' || s4b === '乾乾瘪瘪' || s4b === '乾乾涩涩'
       ) {
         return '干';
       }
@@ -312,11 +312,14 @@ function decideAmbiguous(ch, i, s1, raw, tone, getTokenAt) {
       }
       if (GAN_NEXT.has(next)) return '干';
       if ((next === '冷' || next === '热' || next === '闷') && !QIAN_PREV_CHECK.has(prev)) return '干';
+      if (next === '呕' || next === '瞪' || (next === '瘪' && prev === '乾')) return '干';
       for (const kw of GAN_PREFIX_KIN) {
         if (s1.startsWith(kw, i)) return '干';
       }
       if (GAN_PREV_FOOD.has(prev)) return '干';
       if (i >= 2 && GAN_PREV2_FOOD.has(s1.slice(i - 2, i))) return '干';
+      if ((prev === '不' || prev === '相' || prev === '无' || prev === '何') && next === '系') return '干';
+      if (i >= 2 && s1.slice(i - 2, i) === '不相') return '干';
       for (let off = 0; off < 4; off++) {
         const start = i - off;
         if (start >= 0 && start + 4 <= n && GAN_FOUR_WORDS.has(s1.slice(start, start + 4))) {

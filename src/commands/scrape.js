@@ -214,7 +214,7 @@ function registerScrapeCommands({ reg, panel, scrape }) {
     const targets = [];
     const seenIds = new Set();
     for (const rawLine of input.split(/\r?\n/)) {
-      const line = rawLine.trim();
+      const line = rawLine.trim().replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0));
       if (!line || line.startsWith('#')) continue;
       if (/^\d+$/.test(line)) {
         if (!seenIds.has(line)) {

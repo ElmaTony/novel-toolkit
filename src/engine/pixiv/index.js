@@ -44,8 +44,8 @@ function emptyContentHint(novel) {
     ' —— Cookie 可能已失效，或账号未开启“浏览R-18作品”显示设置';
 }
 
-// 章节名行: 已带章节标记（支持开头带书名括号如【书名】第X章、第X章/话/卷/幕/篇…、序章/楔子/前篇/间章/番外、繁体終章/後記/尾聲/節/話、Chapter/Episode/EP./Ch./Part N）就用原标题, 否则补成 "第N话 标题"
-const CHAPTER_MARK_RE = /^\s*(?:[\[【《（(][^\]】》）)\n]{1,36}[\]】》）)]\s*)?(?:[\[【（(]\s*)?(?:第\s*[〇零一二三四五六七八九十百千万萬两兩廿卅卌0-9０-９]+\s*[章节節卷回部集话話幕篇]|卷[〇零一二三四五六七八九十百千万萬两兩廿卅卌0-9０-９]+|序章|序言|楔子|引子|尾声|后记|终章|番外|終章|後記|尾聲|前篇|中篇|后篇|後篇|上篇|下篇|间章|間章|幕间|幕間|外传|外傳|プロローグ|エピローグ|(?:chapter|episode|ep\.?|ch\.?|part)\s*\d+)/i;
+// 章节名行: 已带章节标记（支持开头带书名括号如【书名】第X章、第X章/话/卷/幕/篇…、序章/楔子/前篇/间章/番外/番外編、繁体終章/後記/尾聲/節/話、Chapter/Episode/EP./Ch./Part N）就用原标题, 否则补成 "第N话 标题"
+const CHAPTER_MARK_RE = /^\s*(?:[\[【《（(][^\]】》）)\n]{1,36}[\]】》）)]\s*)?(?:[\[【（(]\s*)?(?:第\s*[〇零一二三四五六七八九十百千万萬两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖拾佰仟0-9０-９]+\s*[章节節卷回部集话話幕篇]|卷[〇零一二三四五六七八九十百千万萬两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖拾佰仟0-9０-９]+|序章|序言|楔子|引子|尾声|后记|终章|番外編|番外编|番外|終章|後記|尾聲|前篇|中篇|后篇|後篇|上篇|下篇|间章|間章|幕间|幕間|外传|外傳|プロローグ|エピローグ|(?:chapter|episode|ep\.?|ch\.?|part)\s*\d+)/i;
 
 function enrichNotFoundNoCookie(err, hasCookie, targetLabel) {
   if (!hasCookie && err instanceof PixivError && err.kind === 'notfound' && !/未配置\s*Cookie/.test(err.message)) {
@@ -405,7 +405,11 @@ class PixivCore {
     let saved = 0;
     let skipped = 0;
     let emptyStreak = 0;
-    let skipHiddenR18 = false;
+    // 仅在系列确实存在后续公开可见章节且当前未配置 Cookie 时，预跳过 series_content 标为 R-18 隐藏的章节
+    // （避免混合系列里为了碰 3 次壁白发 3 次必空请求；若已配置 Cookie 或全系列均为 R-18 则照常请求以给出精准排障提示）
+    const hasCookie = !!(this.fetcher && this.fetcher.cookie);
+    const hasVisibleInSeries = chapters.some((c) => c && c.title && !c.restricted && !c.maybeR18Hidden);
+    let skipHiddenR18 = !hasCookie && hasVisibleInSeries;
     const total = chapters.length;
     let savedInLoop = false;
     try {
@@ -716,9 +720,13 @@ class PixivCore {
         const tsAdvanced = !!(meta.lastPublishedTimestamp && entry.lastPublishedTimestamp && meta.lastPublishedTimestamp > entry.lastPublishedTimestamp);
         const failList = Array.isArray(entry.failed) ? entry.failed : [];
         const restrictedCount = failList.filter((f) => f && f.kind === 'restricted').length;
-        const actionableFailures = failList.length - restrictedCount;
+        const r18HiddenCount = !this.fetcher.cookie
+          ? failList.filter((f) => f && f.kind === 'empty' && /R-18/.test(f.message || '')).length
+          : 0;
+        const unactionableCount = restrictedCount + r18HiddenCount;
+        const actionableFailures = failList.length - unactionableCount;
         const incomplete = !!entry.aborted || actionableFailures > 0 ||
-          (oldCount > 0 && (savedCount + restrictedCount) < Math.min(oldCount, meta.publishedContentCount)) || localMissing;
+          (oldCount > 0 && (savedCount + unactionableCount) < Math.min(oldCount, meta.publishedContentCount)) || localMissing;
         if (meta.publishedContentCount > oldCount || latestChanged || tsAdvanced || incomplete) {
           this.log(meta.publishedContentCount > oldCount
             ? `《${entry.title}》${oldCount} → ${meta.publishedContentCount} 章，补抓新章`
@@ -732,8 +740,11 @@ class PixivCore {
           if (result.saved > 0 || meta.publishedContentCount > oldCount || latestChanged || tsAdvanced || localMissing) {
             updates.push({ id: sid, title: entry.title, oldCount: savedCount, newCount: meta.publishedContentCount, saved: result.saved, failures: result.failures.length });
           }
-        } else if (restrictedCount > 0) {
-          this.log(`《${entry.title}》无更新（已存 ${savedCount} 章，另有 ${restrictedCount} 章受限）`);
+        } else if (unactionableCount > 0) {
+          const skipParts = [];
+          if (restrictedCount > 0) skipParts.push(restrictedCount + ' 章受限');
+          if (r18HiddenCount > 0) skipParts.push(r18HiddenCount + ' 章 R-18 需 Cookie');
+          this.log(`《${entry.title}》无更新（已存 ${savedCount} 章，另有 ${skipParts.join('、')}）`);
         } else {
           this.log(`《${entry.title}》无更新（${oldCount} 章）`);
         }

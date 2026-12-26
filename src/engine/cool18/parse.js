@@ -113,7 +113,7 @@ const NON_VIEW_ACT_RE = /(?:^|[?&])act=(?:threadmanage|achildlist|post|reply|del
 
 const TID_PARAM_RE = /(?<![a-zA-Z0-9_])tid=(\d+)/i;
 
-const EXPLICIT_BOOK_IGNORE_RE = /^(?:全文完|完结|完結|连载中?|連載中?|精校版?|未删减|未刪減|全本|合集|补完|補完|首发|首發|原创|原創|AI辅助|AI輔助|完|续|續|后续|後續|番外|番外篇|外传|外傳|后记|後記|尾声|尾聲|大结局|大結局|序章|序言|楔子|引子|前言|目录|目錄|索引|转载|轉載|推荐|推薦|旧文|舊文|前作|新作|短篇|中篇|长篇|長篇|上|中|下|前|后|後|第?\s*[〇零一二三四五六七八九十百千万萬两兩廿卅卌0-9０-９]{1,8}\s*[章节節卷回部集话話幕篇]?)$/;
+const EXPLICIT_BOOK_IGNORE_RE = /^(?:全文完|完结|完結|连载中?|連載中?|精校版?|未删减|未刪減|全本|合集|补完|補完|首发|首發|原创|原創|AI辅助|AI輔助|完|续|續|后续|後續|番外|番外篇|外传|外傳|后记|後記|尾声|尾聲|大结局|大結局|序章|序言|楔子|引子|前言|目录|目錄|索引|转载|轉載|重贴|重貼|失效重贴|失效重貼|补档|補檔|求文|求书|求書|推荐|推薦|旧文|舊文|前作|新作|短篇|中篇|长篇|長篇|上|中|下|前|后|後|第?\s*[〇零一二三四五六七八九十百千万萬两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖拾佰仟0-9０-９]{1,8}\s*[章节節卷回部集话話幕篇]?)$/;
 const REF_CONTEXT_PREFIX_RE = /(?:旧文|舊文|前作|新作|其他作品|姊妹篇|相关作品|相關作品|推荐|推薦|另作|完结旧文|完結舊文|前篇旧作)\s*[:：]?\s*([【《][^】》\n]{2,40}[】》])\s*$/;
 
 function extractExplicitBookTitle(title) {
@@ -329,6 +329,8 @@ function bodyToText(bodyHtml, opts = {}) {
   let text = unescapeEntities(html.replace(/<\/?[a-zA-Z!/][^>]*>/g, '')).replace(/\r/g, '').replace(/\n/g, WRAP);
   // 贴主编辑尾注有时紧跟末尾正文或 <br>，前置切为强段落边界避免拼进最后一段正文
   text = text.replace(POSTER_EDIT_INLINE_RE, PARA);
+  // 剥除因版主编辑 <font size=...> 拼写出错残留的孤立属性碎片行（如 siz>）
+  text = text.replace(/(?:^|[\x00\x01])[ \t\u00a0]*(?:siz|size|font|col|color)>[ \t\u00a0]*(?=$|[\x00\x01])/gi, (m) => (m[0] === PARA || m[0] === WRAP ? m[0] : ''));
 
   // 缩进标记: 仅把成对全角/em-space 视为小说段首与行内段落接缝信号，避免把半角空格当缩进破坏元信息与普通排版
   const hasFullwidthIndent = /[\u3000\u2003]{2,}/.test(text);
@@ -431,14 +433,18 @@ function bodyToText(bodyHtml, opts = {}) {
   return opts.cleanAds === false ? cleaned : stripAdLines(cleaned, opts.onRemove);
 }
 
-// 中文数字 → 阿拉伯数字（支持 〇零一二三四五六七八九十百千万萬亿億两兩廿卅卌，兼容“一百一二→112”“一百二→120”）
+// 中文数字 → 阿拉伯数字（支持小写与财务大写 〇零一二三四五六七八九十百千万萬亿億两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖拾佰仟，兼容“一百一二→112”“一百二→120”）
 function cnNumeral(str) {
-  const digits = { 零: 0, 〇: 0, 一: 1, 二: 2, 两: 2, 兩: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 };
+  const digits = {
+    零: 0, 〇: 0, 一: 1, 壹: 1, 二: 2, 两: 2, 兩: 2, 贰: 2, 貳: 2,
+    三: 3, 叁: 3, 參: 3, 四: 4, 肆: 4, 五: 5, 伍: 5,
+    六: 6, 陆: 6, 陸: 6, 七: 7, 柒: 7, 八: 8, 捌: 8, 九: 9, 玖: 9,
+  };
   const specials = { 廿: 20, 卅: 30, 卌: 40 };
-  const units = { 十: 10, 百: 100, 千: 1000, 万: 10000, 萬: 10000, 亿: 100000000, 億: 100000000 };
+  const units = { 十: 10, 拾: 10, 百: 100, 佰: 100, 千: 1000, 仟: 1000, 万: 10000, 萬: 10000, 亿: 100000000, 億: 100000000 };
   const raw = String(str || '');
   if (!raw) return 0;
-  if (/^[零〇一二两兩三四五六七八九]+$/.test(raw)) return Number([...raw].map(ch => digits[ch]).join(''));
+  if (/^[零〇一壹二两兩贰貳三叁參四肆五伍六陆陸七柒八捌九玖]+$/.test(raw)) return Number([...raw].map(ch => digits[ch]).join(''));
   let total = 0;
   let section = 0;
   let num = 0;
@@ -491,15 +497,16 @@ function cnNumeral(str) {
 // 部序: 章号后紧邻的 上/中/下（或 前/中/后/後）分部 —— （5上）（13中）第5章(下) 这类一章分帖连载
 // 部序字符后不能再紧跟汉字/数字, 否则视为正文词（"第5章 中间人"的 中、"第5章前的回忆"的 前 都不匹配）
 const PART_MAP = { 前: 1, 上: 1, 中: 2, 下: 3, 后: 3, 後: 3 };
-const C18_NUM_CHARS = '〇零一二三四五六七八九十百千万萬两兩廿卅卌0-9０-９';
-const VOL_TOKEN_RE = new RegExp('第\\s*([' + C18_NUM_CHARS + ']{1,8})(?:\\s*[-~～至到]\\s*第?\\s*([' + C18_NUM_CHARS + ']{1,8}))?\\s*卷(?![章节節话話回集部])|(?:^|[(\\[【\\s》】)）\\]])卷([' + C18_NUM_CHARS + ']{1,8})(?:\\s*[-~～至到]\\s*([' + C18_NUM_CHARS + ']{1,8}))?', 'g');
-const CHAP_RANGE_RE = new RegExp('第\\s*([' + C18_NUM_CHARS + ']{1,8})\\s*(?:[章节節回部集话話]\\s*[-~～至到]\\s*第?\\s*([' + C18_NUM_CHARS + ']{1,8})(?:\\s*[章节節回部集话話])?(?![0-9０-９])|[-~～至到]\\s*第?\\s*([' + C18_NUM_CHARS + ']{1,8})\\s*[章节節回部集话話])');
+const C18_CN_DIGITS = '〇零一二三四五六七八九十百千万萬两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖拾佰仟';
+const C18_NUM_CHARS = C18_CN_DIGITS + '0-9０-９';
+const VOL_TOKEN_RE = new RegExp('第\\s*([' + C18_NUM_CHARS + ']{1,8})(?:\\s*[-~～至到]+\\s*第?\\s*([' + C18_NUM_CHARS + ']{1,8}))?\\s*卷(?![章节節话話回集部])|(?:^|[(\\[【\\s》】)）\\]])卷([' + C18_NUM_CHARS + ']{1,8})(?:\\s*[-~～至到]+\\s*([' + C18_NUM_CHARS + ']{1,8}))?', 'g');
+const CHAP_RANGE_RE = new RegExp('第\\s*([' + C18_NUM_CHARS + ']{1,8})\\s*(?:[章节節回部集话話]\\s*[-~～至到]+\\s*第?\\s*([' + C18_NUM_CHARS + ']{1,8})(?:\\s*[章节節回部集话話])?(?![0-9０-９])|[-~～至到]+\\s*第?\\s*([' + C18_NUM_CHARS + ']{1,8})\\s*[章节節回部集话話])');
 const CHAP_LIST_RE = new RegExp('第\\s*([' + C18_NUM_CHARS + ']{1,8}(?:\\s*[、,，和与及]\\s*第?\\s*[' + C18_NUM_CHARS + ']{1,8}){1,9})\\s*[章节節回部集话話]');
 const CHAP_SUBTITLE_RANGE_RE = new RegExp('第\\s*([' + C18_NUM_CHARS + ']{1,8})\\s*[章节節回部集话話][^\\n~～至到。！？；,，]{1,20}\\s*(?:[~～至到]|-{1,2})\\s*第\\s*([' + C18_NUM_CHARS + ']{1,8})\\s*[章节節回部集话話]');
 const CHAP_SINGLE_RE = new RegExp('第\\s*([' + C18_NUM_CHARS + ']{1,8})\\s*[章节節回部集话話]', 'g');
-const PAREN_CN_CHAP_RE = /[（(]\s*([〇零一二三四五六七八九十百千万萬两兩廿卅卌]{1,6})(?:\s*[-~～至到、,，]\s*([〇零一二三四五六七八九十百千万萬两兩廿卅卌]{1,6}))?\s*[上中下前后後]?\s*[）)]/;
-const PART_RANGE_START_RE = new RegExp('(?:\\d{1,4}|[' + C18_NUM_CHARS + ']{1,8})(?:\\s*[章节節卷回部集话話])?\\s*[（(\\[【]?\\s*([上中下前后後])\\s*[）)\\]】]?\\s*[-~～至到]\\s*第?\\s*(?:\\d{1,4}|[' + C18_NUM_CHARS + ']{1,8})');
-const PART_RANGE_ONLY_TAIL_RE = new RegExp('(?:\\d{1,4}|[' + C18_NUM_CHARS + ']{1,8})(?:\\s*[章节節卷回部集话話])?\\s*[-~～至到]\\s*第?\\s*(?:\\d{1,4}|[' + C18_NUM_CHARS + ']{1,8})(?:\\s*[章节節卷回部集话話])?\\s*[（(\\[【]?\\s*([上中下前后後])(?![〇零一二三四五六七八九十百千万萬两兩廿卅卌0-9０-９\\u4e00-\\u9fff])');
+const PAREN_CN_CHAP_RE = new RegExp('[（(]\\s*([' + C18_CN_DIGITS + ']{1,8})(?:\\s*(?:[-~～至到]+|[、,，])\\s*([' + C18_CN_DIGITS + ']{1,8}))?\\s*[上中下前后後]?\\s*[）)]');
+const PART_RANGE_START_RE = new RegExp('(?:\\d{1,4}|[' + C18_NUM_CHARS + ']{1,8})(?:\\s*[章节節卷回部集话話])?\\s*[（(\\[【]?\\s*([上中下前后後])\\s*[）)\\]】]?\\s*[-~～至到]+\\s*第?\\s*(?:\\d{1,4}|[' + C18_NUM_CHARS + ']{1,8})');
+const PART_RANGE_ONLY_TAIL_RE = new RegExp('(?:\\d{1,4}|[' + C18_NUM_CHARS + ']{1,8})(?:\\s*[章节節卷回部集话話])?\\s*[-~～至到]+\\s*第?\\s*(?:\\d{1,4}|[' + C18_NUM_CHARS + ']{1,8})(?:\\s*[章节節卷回部集话話])?\\s*[（(\\[【]?\\s*([上中下前后後])(?![〇零一二三四五六七八九十百千万萬两兩廿卅卌0-9０-９\\u4e00-\\u9fff])');
 
 function partIndex(s) {
   const startHit = s.match(PART_RANGE_START_RE);
@@ -509,7 +516,7 @@ function partIndex(s) {
   if (PART_RANGE_ONLY_TAIL_RE.test(s)) {
     return 0;
   }
-  const m = s.match(/(?:\d{1,4}|[〇零一二三四五六七八九十百千万萬两兩廿卅卌]{1,8})(?:\s*[章节節卷回部集话話])?\s*[（(\[【]?\s*([上中下前后後])(?![〇零一二三四五六七八九十百千万萬两兩廿卅卌0-9０-９\u4e00-\u9fff])/);
+  const m = s.match(new RegExp('(?:\\d{1,4}|[' + C18_CN_DIGITS + ']{1,8})(?:\\s*[章节節卷回部集话話])?\\s*[（(\\[【]?\\s*([上中下前后後])(?![' + C18_NUM_CHARS + '\\u4e00-\\u9fff])'));
   return m ? (PART_MAP[m[1]] || 0) : 0;
 }
 
@@ -567,13 +574,21 @@ function chapterKey(text, tid) {
     }
   }
   if (chap === null) {
+    const singleHits = [];
     for (const mm of sRest.matchAll(CHAP_SINGLE_RE)) {
       const n = parseBoundNumber(mm[1]);
       if (n !== null) {
-        chap = n;
-        chapEnd = n;
-        break;
+        const unit = mm[0].trim().slice(-1);
+        singleHits.push({ n, unit });
       }
+    }
+    if (singleHits.length >= 2 && vol === null && (singleHits[0].unit === '集' || singleHits[0].unit === '部') && /[章节節回话話]/.test(singleHits[1].unit)) {
+      vol = singleHits[0].n;
+      chap = singleHits[1].n;
+      chapEnd = singleHits[1].n;
+    } else if (singleHits.length >= 1) {
+      chap = singleHits[0].n;
+      chapEnd = singleHits[0].n;
     }
   }
   if (chap === null) {
@@ -608,8 +623,8 @@ function chapterKey(text, tid) {
       }
     }
     if (chap === null) {
-      // 显式区间(1-5 / 84-85) 或数字兜底
-      const m = sRest.match(/(?:^|[^\d])(\d{1,4})\s*[-~～]\s*(\d{1,4})(?!\d)/);
+      // 显式区间(1-5 / 84-85 / 1--5) 或数字兜底
+      const m = sRest.match(/(?:^|[^\d])(\d{1,4})\s*[-~～]+\s*(\d{1,4})(?!\d)/);
       if (m) {
         const a = Number(m[1]);
         const b = Number(m[2]);
@@ -620,8 +635,21 @@ function chapterKey(text, tid) {
       }
     }
     if (chap === null) {
+      // 圆括号单章数字优先于裸数字兜底，防止书名内年份（如【重生诡情2022重编全集】(1)）被误拼成 1-2022 区间
+      const parenNum = sRest.match(/[（(]\s*(?:第\s*)?(\d{1,4})(?:\s*[章节節回部集话話])?(?:\s*[上中下前后後])?(?:\s*(?:[-~～至到]+\s*)?(?:全文完|完结|完結|完本|完))?\s*[）)]/);
+      if (parenNum) {
+        const n = Number(parenNum[1]);
+        if (n > 0 && n <= 10000) {
+          chap = n;
+          chapEnd = n;
+        }
+      }
+    }
+    if (chap === null) {
       const sNum = sRest
         .replace(/(?:作者|作家|译者|譯者|原著|续写|續寫|作)[:：_\s]+[^\s（）()【】\[\]［］『』〖〗]+/g, ' ')
+        .replace(/【[^】\n]{1,60}】/g, ' ')
+        .replace(/《[^》\n]{1,60}》/g, ' ')
         .replace(/\[[^\]]*[^\d\s][^\]]*\]/g, ' ')
         .replace(/［[^］]*[^\d\s][^］]*］/g, ' ')
         .replace(/『[^』]{1,16}』/g, ' ')
@@ -657,31 +685,19 @@ function chapterKey(text, tid) {
   return [vol === null ? 0 : vol, chap === null ? 0 : chap, part, tid, chap === null ? 0 : chapEnd];
 }
 
-const BOOK_STATUS_BRACKET_RE = /^(?:全文完|完结|连载中?|精校版?|未删减|全本|合集|补完|首发|原创)$/;
-
 function extractBookCore(title) {
   const s = String(title || '').trim();
   if (!s) return '';
-  let best = '';
-  for (const b of s.match(/【([^】]{2,})】/g) || []) {
-    const inner = b.slice(1, -1).trim();
-    if (!inner || BOOK_STATUS_BRACKET_RE.test(inner)) continue;
-    if (inner.length > best.length) best = inner;
-  }
-  if (best) return best;
-  for (const b of s.match(/《([^》]{2,})》/g) || []) {
-    const inner = b.slice(1, -1).trim();
-    if (inner && inner.length > best.length) best = inner;
-  }
-  if (best) return best;
+  const explicit = extractExplicitBookTitle(s);
+  if (explicit) return explicit;
   return s
     .replace(/^\s*\*+[^*]{1,16}\*+\s*/, '')
-    .replace(/(?:\s*(?:\[[^\]]{1,12}\]|［[^］]{1,12}］|『[^』]{1,12}』))+\s*$/, '')
-    .replace(/[（(]\s*第?\s*[0-9０-９.]+\s*[-－—–~～]\s*[0-9０-９.]+\s*[章节節回部集话話]?\s*完?\s*[）)]/g, '')
-    .replace(/(?:^|\s)[0-9０-９.]+\s*[-－—–~～]\s*[0-9０-９.]+\s*完?/g, ' ')
-    .replace(/(?:作者|作)[:：_\s][^\s）)】\]]*/g, '')
-    .replace(/\s*(?:[（(]\s*完\s*[）)]|【\s*完\s*】|完)\s*$/g, '')
-    .replace(/\s*(?:[（(]\s*)?第\s*[0-9０-９〇零一二三四五六七八九十百千万萬两兩廿卅卌]{1,9}\s*[章节節回部集话話](?:\s*[）)])?\s*$/g, '')
+    .replace(/(?:\s*(?:\[[^\]]{1,12}\]|［[^］]{1,12}］|『[^』]{1,12}』|〖[^〗]{1,16}〗))+\s*$/, '')
+    .replace(new RegExp('[（(]\\s*第?\\s*(?:[0-9０-９.]+|[' + C18_CN_DIGITS + ']{1,8})(?:\\s*(?:[-－—–~～至到]+|[、,，])\\s*(?:[0-9０-９.]+|[' + C18_CN_DIGITS + ']{1,8}))?\\s*[章节節回部集话話]?\\s*[上中下前后後]?\\s*(?:完结|完結|完本|全文完|全集|全)?\\s*[）)]', 'g'), '')
+    .replace(/(?:^|\s)[0-9０-９.]+\s*[-－—–~～]+\s*[0-9０-９.]+\s*完?/g, ' ')
+    .replace(/(?:作者|作家|译者|譯者|原著|作)[:：_\s][^\s）)】\]]*/g, '')
+    .replace(/\s*(?:[（(]\s*(?:完|全|全集|全本|完结|完結)\s*[）)]|【\s*(?:完|全|全集|全本|完结|完結)\s*】|完)\s*$/g, '')
+    .replace(new RegExp('\\s*(?:[（(]\\s*)?第\\s*[' + C18_NUM_CHARS + ']{1,9}\\s*[章节節回部集话話](?:\\s*[）)])?\\s*$', 'g'), '')
     .trim();
 }
 

@@ -364,6 +364,11 @@ function renderScrape(state) {
         badge.className = 'sbadge restricted';
         badge.textContent = '含受限';
         badge.title = '含 ' + (entry.restrictedCount || 0) + ' 话受限章节（好P友/非公开），已抓完当前可看章节';
+      } else if (entry.r18HiddenOnly) {
+        badge.className = 'sbadge restricted';
+        badge.textContent = '含 R-18';
+        badge.title = '含 ' + (entry.r18HiddenCount || 0) + ' 话 R-18 章节（需设置有效 Cookie 并开启 R-18 显示后补齐）' +
+          (entry.restrictedCount ? '，另含 ' + entry.restrictedCount + ' 话受限章节' : '');
       } else {
         badge.className = 'sbadge';
         badge.textContent = '待续传';

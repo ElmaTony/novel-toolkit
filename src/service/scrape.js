@@ -255,7 +255,7 @@ class ScrapeManager {
     this.lastSearchError = '';
     this.task(true, '正在搜索 cool18…');
     try {
-      const result = await this.buildCool18().search(keyword, { signal: controller.signal });
+      const result = await this.buildCool18().search(keyword, { signal: controller.signal, firstOnly: true });
       if (controller.signal.aborted) {
         this.lastSearchStatus = 'aborted';
         this.task(false, '搜索已取消');
@@ -564,17 +564,23 @@ class ScrapeManager {
             const count = totalLen > savedLen ? (savedLen + '/' + totalLen) : totalLen;
             const failList = Array.isArray(e.failed) ? e.failed : [];
             const restrictedCount = failList.filter((f) => f && f.kind === 'restricted').length;
+            const r18HiddenCount = failList.filter((f) => f && f.kind === 'empty' && /R-18/.test(f.message || '')).length;
             const actionableFailures = failList.length - restrictedCount;
             const restrictedOnly = restrictedCount > 0 && !e.aborted && actionableFailures === 0 && (savedLen + restrictedCount) >= totalLen;
+            const r18HiddenOnly = !restrictedOnly && r18HiddenCount > 0 && !e.aborted && (failList.length - restrictedCount - r18HiddenCount) === 0 && (savedLen + restrictedCount + r18HiddenCount) >= totalLen;
             const ts = e.fetchedAt ? Date.parse(e.fetchedAt) : NaN;
-            return { id, title: e.title || id, author: e.author || '', count, restrictedOnly, restrictedCount, _ts: Number.isFinite(ts) ? ts : -Infinity, _idx: idx };
+            return { id, title: e.title || id, author: e.author || '', count, restrictedOnly, restrictedCount, r18HiddenOnly, r18HiddenCount, _ts: Number.isFinite(ts) ? ts : -Infinity, _idx: idx };
           })
           .sort((a, b) => (b._ts - a._ts) || (a._idx - b._idx))
-          .map(({ id, title, author, count, restrictedOnly, restrictedCount }) => {
+          .map(({ id, title, author, count, restrictedOnly, restrictedCount, r18HiddenOnly, r18HiddenCount }) => {
             const out = { id, title, author, count };
             if (restrictedOnly) {
               out.restrictedOnly = true;
               out.restrictedCount = restrictedCount;
+            } else if (r18HiddenOnly) {
+              out.r18HiddenOnly = true;
+              out.r18HiddenCount = r18HiddenCount;
+              if (restrictedCount > 0) out.restrictedCount = restrictedCount;
             }
             return out;
           });
