@@ -301,6 +301,8 @@ ok('HTML 注入脚本与 panel-script 模块一致', !!m && m[1].trim() === webv
     ok('任务: 取消提示状态点标为 warn 琥珀色', elements.taskDot.className === 'dot warn');
     listeners.message({ data: { type: 'task', running: false, text: 'cool18 抓取完成：3 帖；缺章提示：第 1 卷缺 2 章' } });
     ok('任务: 缺章提示状态点标为 warn 琥珀色', elements.taskDot.className === 'dot warn');
+    listeners.message({ data: { type: 'task', running: false, text: 'cool18 抓取完成：3 帖；其中 1 帖需站内金豆解锁，仅抓到试读部分（详见日志）' } });
+    ok('任务: 金豆解锁试读提示状态点与文字标为 warn 琥珀色', elements.taskDot.className === 'dot warn' && elements.taskText.className === 'is-warn');
     listeners.message({ data: { type: 'task', running: false, text: 'cool18 抓取完成：3 帖' } });
     ok('任务: 正常完成状态点为默认松绿色', elements.taskDot.className === 'dot');
 

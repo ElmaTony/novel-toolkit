@@ -29,18 +29,20 @@ function renderContent(raw, opts = {}) {
     );
     return url ? `［内嵌插图］${url}` : '［内嵌插图］';
   });
-  // 先剥离一轮 [b:]/[i:]，再处理 rb/emphasismark，最后循环剥离，兼容双向嵌套与单层普通方括号
+  // 循环剥离 [b:]/[i:] 与 [chapter:]，兼容双向嵌套（[chapter:[b:标题]] 与 [b:[chapter:标题]]）及单层普通方括号
   const INLINE_BI_RE = /\[(?:b|i):((?:[^\[\]\n]|\[(?![a-zA-Z][a-zA-Z0-9_]*:)[^\[\]\n]*\])+)\]/gi;
-  text = text.replace(INLINE_BI_RE, '$1');
+  const CHAPTER_TAG_RE = /\[chapter:((?:[^\[\]\n]|\[(?![a-zA-Z][a-zA-Z0-9_]*:)[^\[\]\n]*\])*)\]/gi;
+  text = text.replace(INLINE_BI_RE, '$1').replace(CHAPTER_TAG_RE, '$1');
   text = text.replace(/\[\[rb:([^>\[\]]+)>([^\[\]]+)\]\]/gi, (m, base, ruby) => (rubyKeep ? `${base.trim()}（${ruby.trim()}）` : base.trim()));
   text = text.replace(/\[\[rb:([^>\[\]\n]+?)>([^\[\]\n]+?)\]/gi, (m, base, ruby) => (rubyKeep ? `${base.trim()}（${ruby.trim()}）` : base.trim()));
   text = text.replace(/\[rb:([^>\[\]]+)>([^\[\]]+)\]/gi, (m, base, ruby) => (rubyKeep ? `${base.trim()}（${ruby.trim()}）` : base.trim()));
   text = text.replace(/\[\[emphasismark:([^>\[\]\n]+?)>([^\[\]\n]+?)\]\]/gi, (m, base) => base.trim());
   text = text.replace(/\[\[emphasismark:([^>\[\]\n]+?)>([^\[\]\n]+?)\]/gi, (m, base) => base.trim());
   text = text.replace(/\[emphasismark:([^>\[\]\n]+?)>([^\[\]\n]+?)\]/gi, (m, base) => base.trim());
-  for (let pass = 0; pass < 5; pass++) {
+  for (let pass = 0; pass < 6; pass++) {
     const next = text
       .replace(INLINE_BI_RE, '$1')
+      .replace(CHAPTER_TAG_RE, '$1')
       .replace(/\[(?:b|i):((?:(?!\[newpage\])[^\[\]]){1,500})\]/gi, '$1');
     if (next === text) break;
     text = next;

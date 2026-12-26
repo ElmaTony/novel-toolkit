@@ -4601,6 +4601,154 @@ async function main() {
     }
   }
 
+  // ── 23. v0.20.18 线上抓取实测与全模块深度审查回归 ──
+  {
+    const c23P = require('../src/engine/cool18/parse');
+    const { Cool18Core: C23Core, buildMergedName: buildM23 } = require('../src/engine/cool18/core');
+    const { PixivCore: PxCore23 } = require('../src/engine/pixiv/index');
+    const { renderContent: render23 } = require('../src/engine/pixiv/render');
+    const { t2s: t2s23 } = require('../src/engine/zh-convert');
+
+    // 23.1 cool18 复合部卷章不被“第一部”抢号互吞；15+番外、前传/番外中文号、十六大结局、大结局上、第一卷外传下、前传1-3 虚拟卷
+    eq(c23P.chapterKey('【乳胶女神们的生活】（第一部第4卷113-119）作者：cxz32426', 1), [4, 113, 0, 1, 119], 'chapterKey 复合第一部第4卷113-119不被第一部抢号');
+    eq(c23P.chapterKey('【乳胶女神们的生活】（第一部第4卷120-123）作者：cxz32426', 2), [4, 120, 0, 2, 123], 'chapterKey 复合第一部第4卷120-123保留真实区间');
+    eq(c23P.chapterKey('【测试书】第二部（11-20）', 3), [2, 11, 0, 3, 20], 'chapterKey 无卷号时第X部升格卷号并保留括号章区间');
+    eq(c23P.chapterKey('【我和青梅竹马的绿帽人生】（15+番外）作者：绿色系', 4), [0, 15, 0, 4, 15], 'chapterKey （15+番外）不被18+去毒误删且不误归番外虚拟卷');
+    eq(c23P.chapterKey('【尚风舞蹈团的美妇们】（前传一 ） 作者：zhong2sima', 5), [c23P.PREQUEL_VOL, 1, 0, 5, 1], 'chapterKey （前传一）识别为前传虚拟卷第1章');
+    eq(c23P.chapterKey('【尚风舞蹈团的美妇们】（前传二） 作者：zhong2sima', 6), [c23P.PREQUEL_VOL, 2, 0, 6, 2], 'chapterKey （前传二）识别为前传虚拟卷第2章');
+    eq(c23P.chapterKey('【妻子与学生的秘密】（番外二：种驴）作者：醉玉', 7), [c23P.EXTRA_VOL, 2, 0, 7, 2], 'chapterKey （番外二：副标题）识别为番外虚拟卷第2章');
+    eq(c23P.chapterKey('【巧遇之后】（十六 大结局）作者：夜临落', 8), [0, 16, 0, 8, 16], 'chapterKey （十六 大结局）保留第16章正文号');
+    eq(c23P.chapterKey('【我的大学教授妻子】（大结局上）作者：xiyan', 9), [c23P.EXTRA_VOL, 0, 1, 9, 0], 'chapterKey （大结局上）归入尾部虚拟卷并保留部序1');
+    eq(c23P.chapterKey('【东洲西艳录】第一卷（外传 下） 作者：Storial Enigma', 10), [1, 1e8, 3, 10, 0], 'chapterKey 第一卷（外传 下）保留卷1并置卷尾带部序3');
+    eq(c23P.chapterKey('【沉渊慕月】（前传1-3） 作者：风言疯语', 11), [c23P.PREQUEL_VOL, 1, 0, 11, 3], 'chapterKey （前传1-3）不被数字区间截断保持前传虚拟卷');
+    eq(c23P.chapterKey('【测试书】（1-50 含番外）', 12), [0, 1, 0, 12, 50], 'chapterKey （1-50 含番外）保留正文卷0不误归番外虚拟卷');
+
+    // 23.2 cool18 0起始区间主帖 (0-20完结) 排序首位不甩到末尾；BE结局上/下从子帖反查按上→下排列且混排括号判完结
+    {
+      const r0Dir = folder('c23-zero-start');
+      const zeroPages = {
+        10: '<h1 class="main-title">【退役勇者】（0-20完结）作者：kai</h1><pre>　　序章\n　　第1章 开端\n　　第2章 旅途\n　　第3章 转折\n<a href="' + pageUrl(11) + '">【退役勇者】（4-10）</a><a href="' + pageUrl(12) + '">【退役勇者】（11-20完结）</a></pre>',
+        11: '<h1 class="main-title">【退役勇者】（4-10）</h1><pre>　　第四至十章正文。</pre>',
+        12: '<h1 class="main-title">【退役勇者】（11-20完结）</h1><pre>　　第十一至二十章正文。</pre>',
+      };
+      const zeroCore = new C23Core({ outputRoot: r0Dir, delayMs: 0, fetchPage: async (u) => zeroPages[u.match(/tid=(\d+)/)[1]], log: () => {} });
+      const zeroRes = await zeroCore.scrape([pageUrl(10)], { deep: true });
+      eq(zeroRes.files.map((f) => f.slice(0, 15)), ['001_【退役勇者】（0-20完', '002_【退役勇者】（4-10）', '003_【退役勇者】（11-20'], '0起始区间主帖(0-20)排在首位不被甩到末尾');
+      eq(zeroRes.missing, [], '0起始多章主帖+子帖不误报缺章');
+    }
+    {
+      const beDir = folder('c23-be-order');
+      const wrapBe = (title, body, rootid = 200) =>
+        '<h1 class="main-title">' + title + '</h1>送交者: <a>楼主</a> 于 2026-12-26 01:00' +
+        '<div id="content-section"><pre>' + body + '</pre></div><ul class="thread-list"></ul><input type="hidden" name="rootid" value="' + rootid + '"/>';
+      const bePages = {
+        200: wrapBe('【结局测试书】（11 上)作者：甲', '　　十一章上。'),
+        201: wrapBe('【结局测试书】（11 下)作者：甲', '　　十一章下。'),
+        202: wrapBe('【结局测试书】（be结局 上)作者：甲', '　　结局上。'),
+        203: wrapBe('【结局测试书】（be结局 下)作者：甲', '　　结局下。'),
+      };
+      const beTree = [
+        { tid: '201', uid: '1', username: '楼主', size: '5000', subject: '【结局测试书】（11 下)作者：甲' },
+        { tid: '202', uid: '1', username: '楼主', size: '5000', subject: '【结局测试书】（be结局 上)作者：甲' },
+        { tid: '203', uid: '1', username: '楼主', size: '5000', subject: '【结局测试书】（be结局 下)作者：甲' },
+      ];
+      const beCore = new C23Core({
+        outputRoot: beDir,
+        delayMs: 0,
+        fetchPage: async (u) => (u.includes('achildlist') ? JSON.stringify(beTree) : bePages[u.match(/tid=(\d+)/)[1]]),
+        log: () => {},
+      });
+      const beRes = await beCore.scrape([pageUrl(202)], { deep: true });
+      eq(beRes.files.map((f) => f.replace(/^00\d_【结局测试书】/, '')), ['（11_上)作者：甲.txt', '（11_下)作者：甲.txt', '（be结局_上)作者：甲.txt', '（be结局_下)作者：甲.txt'], '从（be结局 上)反查全本按 11上→11下→be结局上→be结局下 排序');
+      eq(fs.readdirSync(beRes.outDir).some((n) => n === '结局测试书【完】作者：甲.txt'), true, '混排括号（be结局 下)正确识别为【完】合集名');
+    }
+
+    // 23.3 buildMergedName 虚拟卷范围回退、前传不覆盖主书名、残破署名清理、不误吞普通句、大结局上不误标完结
+    eq(buildM23([{ key: [c23P.PREQUEL_VOL, 1, 0, 1, 3], t: { title: '【沉渊慕月】（前传1-3） 作者：风言疯语', author: '送交者' } }]), '沉渊慕月【1-3】作者：风言疯语.txt', '纯前传合集保留前传章号范围【1-3】');
+    eq(buildM23([
+      { key: [c23P.PREQUEL_VOL, 1, 0, 1, 1], t: { title: '前传（1）', author: '搬运工' } },
+      { key: [0, 1, 0, 2, 10], t: { title: '玄幻正篇（1-10完）大神', author: '搬运工' } },
+    ]), '玄幻正篇【完】作者：大神.txt', '含前传帖时优先采用正文主帖书名与作者');
+    eq(buildM23([{ key: [c23P.EXTRA_VOL, 1, 0, 1, 2], t: { title: '蜜母乱情（番外 1-2）作者：GStar（原）改编者：pighei（本书作者）', author: '送交者' } }]), '蜜母乱情【1-2】作者：GStar.txt', '无括号标题带前缀括号区间与复合署名不残留孤立括号');
+    eq(buildM23([{ key: [1e9, 0, 0, 1, 0], t: { title: '你以为作者做不到吗？哈哈，做不到就硬来', author: '发帖人' } }]), '你以为作者做不到吗？哈哈，做不到就硬来【1-1】作者：发帖人.txt', '普通句含“作者”不误抽半句话当作者名');
+    eq(buildM23([{ key: [c23P.EXTRA_VOL, 0, 1, 1, 0], t: { title: '【测试妻】（大结局上）作者：xiyan', author: '送交者' } }]), '测试妻【1-1】作者：xiyan.txt', '（大结局上）不误判为已完结');
+
+    // 23.4 bodyToText 居中多全角标题不误触 inProse 防元信息粘连；extractThread 收紧日期且支持跨行旧文 refBook
+    eq(
+      c23P.bodyToText('　　　　　　【妖尘录】（1-12）<p></p>作者：九落\n字数：46094<p></p>　　简介：正文开始。'),
+      '　　　　　　【妖尘录】（1-12）\n\n作者：九落\n字数：46094\n　　简介：正文开始。',
+      'bodyToText 居中多全角书名行不误触发 inProse，作者与字数保持分行'
+    );
+    const th23 = c23P.extractThread(
+      '<h1 class="main-title">【主书】</h1>送交者: <a>甲</a> 于 2026-12-26 10:00 浏览<div id="content-section"><pre>' +
+      '旧文：【无关旧书】\n<a href="' + pageUrl(999) + '">' + pageUrl(999) + '</a>\n　　故事发生于 2020-01-01 的那个夜晚。</pre></div>'
+    );
+    eq(th23.date, '2026-12-26 10:00', 'extractThread 仅提取规范发帖日期不吞尾随文本或正文日期');
+    eq(th23.links[0] && th23.links[0].refBook, '无关旧书', 'extractThread 支持跨行回看裸URL前一行旧文书名');
+
+    // 23.5 Pixiv renderContent 双向嵌套 [b:[chapter:]] 与 [chapter:[b:]]；首行空白归一去重；writeMerged 失败章保留列表标题；日语/前言标题不重复拼第N话
+    const rBiChap = render23('[b:[chapter:第一章 序幕]]\n[chapter:[i:第二章 尾声]]\n正文');
+    eq(rBiChap.text, '第一章 序幕\n第二章 尾声\n正文', 'renderContent 双向嵌套 [b:[chapter:]] 与 [chapter:[i:]] 均干净还原');
+    eq(rBiChap.unknown, [], 'renderContent 双向嵌套零未知标记残留');
+    {
+      const px23Root = folder('px23-series');
+      const px23 = new PxCore23({ outputRoot: px23Root, saveUrlNote: false });
+      px23.api.seriesAll = async () => ({
+        meta: { id: '230', title: '混合系列', userId: '23', userName: '作者', publishedContentCount: 4 },
+        chapters: [
+          { id: '2301', order: 1, title: '前言' },
+          { id: '2302', order: 2, title: '第一巻 始動' },
+          { id: '2303', order: 3, title: '前編 旅立ち' },
+          { id: '2304', order: 4, title: '第四章 失落之城' },
+        ],
+      });
+      px23.api.novel = async (id) => {
+        if (id === '2304') throw new Error('超时');
+        if (id === '2301') return { id, title: '前言', userId: '23', userName: '作者', content: '[chapter:前言]\n正文一', tags: [] };
+        if (id === '2302') return { id, title: '第一巻 始動', userId: '23', userName: '作者', content: '第一巻　始動\n正文二', tags: [] };
+        return { id, title: '前編 旅立ち', userId: '23', userName: '作者', content: '正文三', tags: [] };
+      };
+      const px23Res = await px23.downloadSeries('230');
+      const merged23 = fs.readFileSync(px23Res.mergedFile, 'utf8');
+      eq(merged23.includes('第1话 前言'), false, 'Pixiv 前言标题不重复拼接第1话');
+      eq(merged23.includes('第2话 第一巻'), false, 'Pixiv 日文第一巻不重复拼接第2话');
+      eq(merged23.includes('第3话 前編'), false, 'Pixiv 日文前編不重复拼接第3话');
+      eq(merged23.split('第一巻　始動').length - 1, 1, 'Pixiv 首行标题去重忽略全半角空格差异防双写');
+      eq(merged23.includes('第四章 失落之城\r\n\r\n（本章下载失败'), true, 'Pixiv writeMerged 失败章保留列表真实标题');
+    }
+
+    // 23.6 chapters / transforms 增强：破折号紧贴含感叹号标题、行尾单句号标题、第一部《卷名》第N章防抢号、第一卷之一归章、日文巻/前言/前編/外伝
+    const ch23Lines = [
+      '前言',
+      '第一部《命運女神》第一章 序幕',
+      '第一部《命運女神》第二章〈跟隨者〉',
+      '《沙羅雙樹》第二部：《命運執行者》 第一章',
+      '第七回——闖入！猛鬼廢校！上！',
+      '第三回——初次的合作直播。',
+      '第一卷之一',
+      '第一卷之二',
+      '第一巻 序幕',
+      '前編 旅立ち',
+      '外伝 往事',
+      'Prologue: Dawn',
+      '第一节 老师讲完了课。',
+    ];
+    const ch23Entries = chapters.chapterEntries(ch23Lines);
+    eq(ch23Entries.map((e) => e.line), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], 'chapters 精准识别全部新形态章节并继续拦截正文句');
+    eq(ch23Entries.find((e) => e.line === 6).kind, 'chapter', '第一卷之一 识别为 chapter 而非 volume');
+    eq([chapters.chapterNumber(ch23Lines[1]), chapters.chapterNumber(ch23Lines[2]), chapters.chapterNumber(ch23Lines[3]), chapters.chapterNumber(ch23Lines[6]), chapters.chapterNumber(ch23Lines[7])],
+      [1, 2, 1, 1, 2], 'chapterNumber 正确解析第一部第N章与第一卷之N');
+    eq(chapters.chapterGaps([ch23Lines[1], ch23Lines[2], ch23Lines[3]]).totalDuplicates, 0, 'chapterGaps 按第一部/第二部分卷不误报重复第1章');
+    eq(transforms.scanLines(['前言 说明', '第一巻 序幕', '外伝 往事']).mid, [], 'transforms.scanLines 豁免前言/第一巻/外伝分隔空格');
+
+    // 23.7 zh-convert 实战繁体 Pixiv 剩余乾漏转收敛并保护大乾/人名
+    eq(
+      t2s23('她嗓子一定很乾，他們榨乾人民血汗錢，高局長和他乾了杯茶；大乾王朝的林乾扭轉乾坤。'),
+      '她嗓子一定很干，他们榨干人民血汗钱，高局长和他干了杯茶；大乾王朝的林乾扭转乾坤。',
+      'zh-convert 精准转换很乾/榨乾+宾语/乾了杯茶并继续保护大乾/林乾/乾坤'
+    );
+  }
+
   console.log('===== 审查回归：通过 ' + pass + '，失败 0 =====');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

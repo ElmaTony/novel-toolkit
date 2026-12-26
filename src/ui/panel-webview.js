@@ -415,7 +415,7 @@ function renderScrape(state) {
 
 function renderTask() {
   const failed = !scrape.busy && /失败|错误|失效|出错|未识别|没有识别到|拒绝|先打开|已有抓取任务|没有正在运行|还没有已抓系列|需要更新\s*Cookie|无法创建/.test(scrape.taskText);
-  const warn = !scrape.busy && !failed && /已取消|已中断|缺章提示/.test(scrape.taskText);
+  const warn = !scrape.busy && !failed && /已取消|已中断|缺章提示|金豆解锁|试读部分/.test(scrape.taskText);
   $('taskDot').className = 'dot' + (scrape.busy ? ' busy' : failed ? ' error' : warn ? ' warn' : '');
   $('taskText').className = failed ? 'is-error' : warn ? 'is-warn' : '';
   $('taskText').title = scrape.taskText || '';

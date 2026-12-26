@@ -52,8 +52,8 @@ function emptyContentHint(novel) {
 
 const isR18FailRecord = (f) => !!(f && f.kind === 'empty' && (f.r18Hidden === true || /R-18\s*(?:章节|作品)/.test(f.message || '')));
 
-// 章节名行: 已带章节标记（支持开头带书名括号如【书名】第X章、第X章/话/卷/幕/篇…、序章/楔子/前篇/间章/番外/番外編、繁体終章/後記/尾聲/節/話、Chapter/Episode/EP./Ch./Part N）就用原标题, 否则补成 "第N话 标题"
-const CHAPTER_MARK_RE = /^\s*(?:[\[【《（(][^\]】》）)\n]{1,36}[\]】》）)]\s*)?(?:[\[【（(]\s*)?(?:第\s*[〇零一二三四五六七八九十百千万萬两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖拾佰仟0-9０-９]+\s*[章节節卷回部集话話幕篇]|卷[〇零一二三四五六七八九十百千万萬两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖拾佰仟0-9０-９]+|序章|序言|楔子|引子|尾声|后记|终章|番外編|番外编|番外|終章|後記|尾聲|前篇|中篇|后篇|後篇|上篇|下篇|间章|間章|幕间|幕間|外传|外傳|プロローグ|エピローグ|(?:chapter|episode|ep\.?|ch\.?|part)\s*\d+)/i;
+// 章节名行: 已带章节标记（支持开头带书名括号如【书名】第X章、第X章/话/卷/巻/幕/篇…、序章/前言/楔子/前篇/前編/间章/番外/番外編/外伝/あとがき、繁体終章/後記/尾聲/節/話、Chapter/Episode/EP./Ch./Part/Prologue/Epilogue/Interlude）就用原标题, 否则补成 "第N话 标题"
+const CHAPTER_MARK_RE = /^\s*(?:[\[【《（(][^\]】》）)\n]{1,36}[\]】》）)]\s*)?(?:[\[【（(]\s*)?(?:第\s*[〇零一二三四五六七八九十百千万萬两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖拾佰仟0-9０-９]+\s*[章节節卷巻回部集话話幕篇]|[卷巻][〇零一二三四五六七八九十百千万萬两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖拾佰仟0-9０-９]+|序章|序言|前言|楔子|引子|尾声|后记|终章|最终章|最終章|番外編|番外编|番外|終章|後記|尾聲|前传|前傳|后传|後傳|前篇|中篇|后篇|後篇|上篇|下篇|前編|中編|後編|上編|下編|间章|間章|幕间|幕間|外传|外傳|外伝|プロローグ|エピローグ|あとがき|(?:chapter|episode|ep\.?|ch\.?|part)\s*\d+|(?:prologue|epilogue|interlude)(?=$|[\s:：\-—–]))/i;
 
 function enrichNotFoundNoCookie(err, hasCookie, targetLabel) {
   if (!hasCookie && err instanceof PixivError && err.kind === 'notfound' && !/未配置\s*Cookie/.test(err.message)) {
@@ -500,13 +500,15 @@ class PixivCore {
         }
         emptyStreak = 0;
         const file = this.writer.chapterPathInDir(dir, order, novel.title);
-        // 首行 = 章节名（网页上的”第X章 XXXX”），供章节导航与合并版直接识别；若正文首行已自带相同章节标题则不重复双写
+        // 首行 = 章节名（网页上的”第X章 XXXX”），供章节导航与合并版直接识别；若正文首行已自带相同章节标题（忽略全半角空白差异）则不重复双写
         const headLine = chapterTitleLine(order, novel.title);
         const bodyTrimmedStart = rendered.text.replace(/^\n+/, '');
         const firstBodyLine = (bodyTrimmedStart.split('\n')[0] || '').trim();
-        const duplicateHead = !!firstBodyLine && (
-          firstBodyLine === headLine.trim() ||
-          (CHAPTER_MARK_RE.test(firstBodyLine) && firstBodyLine === String(novel.title || '').trim())
+        const normHead = (s) => String(s || '').trim().replace(/[\s\u3000]+/g, ' ');
+        const normFirst = normHead(firstBodyLine);
+        const duplicateHead = !!normFirst && (
+          normFirst === normHead(headLine) ||
+          (CHAPTER_MARK_RE.test(firstBodyLine) && normFirst === normHead(novel.title))
         );
         const chapterPayload = duplicateHead ? bodyTrimmedStart : (headLine + '\n\n' + rendered.text);
         const r = this.writer.saveText(file, chapterPayload, { overwrite: forceWrite, backup: true });
@@ -618,7 +620,7 @@ class PixivCore {
           : isR18Fail
             ? '（本章为 R-18 章节，请设置有效 Cookie 并开启“浏览R-18作品”后重跑补齐）'
             : '（本章下载失败，重跑抓取可补上）';
-        parts.push(chapterTitleLine(order, rec && rec.title), '', placeholder);
+        parts.push(chapterTitleLine(order, (rec && rec.title) || ch.title || (failRec && failRec.title)), '', placeholder);
       }
     });
     const merged = path.join(dir, '_合并.txt');
@@ -679,7 +681,16 @@ class PixivCore {
       }
       const saved = seriesResults.reduce((n, r) => n + r.saved, 0) + novelResults.filter((r) => !r.skipped).length;
       const skipped = seriesResults.reduce((n, r) => n + r.skipped, 0) + novelResults.filter((r) => r.skipped).length;
-      const userDir = saved > 0 ? this.writer.authorDir(brief.name, userId) : '';
+      let userDir = '';
+      if (saved > 0) {
+        userDir = this.writer.authorDir(brief.name, userId);
+      } else if (skipped > 0) {
+        const candidateDir = path.join(this.writer.outputRoot, sanitizeName(brief.name || '用户', 48) + ' [' + String(userId) + ']');
+        try {
+          const safeCandidate = this.writer.safePath(candidateDir);
+          if (fs.existsSync(safeCandidate)) userDir = safeCandidate;
+        } catch (_) { /* ignore */ }
+      }
       ctx.onProgress && ctx.onProgress(1, 1, `作者 ${brief.name || userId} 完成 新${saved}/跳${skipped}/败${failures.length}`);
       return { type: 'user', id: String(userId), name: brief.name, dir: userDir, series: seriesResults.length, novels: novelResults.length, saved, skipped, failures };
     } finally {

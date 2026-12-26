@@ -34,7 +34,9 @@ const toCRLF = (text) => String(text).replace(/\r?\n/g, '\r\n');
 // 书名: 优先取标题中最长的【】内文; 无【】则剥掉范围标记与作者段
 // 作者: 1) 标题里显式"作者：X/作者_X"  2) 范围标记后的裸签名(如"(1-70完)兴趣使然")  3) 送交者
 function buildMergedName(items) {
-  const first = items[0].t;
+  const mainItems = items.filter((it) => it && it.key && it.key[0] >= 0 && it.key[0] < EXTRA_VOL);
+  const primaryItem = mainItems[0] || items[0];
+  const first = primaryItem.t;
   const title = String(first.title || '');
 
   let author = '';
@@ -42,8 +44,8 @@ function buildMergedName(items) {
   const TRAILING_TAG_RE = /(?:\s*(?:\[[^\]]{1,12}\]|［[^］]{1,12}］|『[^』]{1,12}』|〖[^〗]{1,16}〗))+\s*$/;
   const cleanAuthor = (raw) => {
     let a = String(raw || '')
-      .replace(/[（(【】）)\[\]［］『』「」《》〖〗:：].*$/, '')
-      .replace(/\s*[-—–/／]?\s*(?:第?\s*\d+\s*[-~～]\s*\d+|第\s*\d+\s*[章节回]|(?:作者|作家|译者|譯者|原著|续写|續寫|润色|潤色|改编|改編|整理|校对|校對|翻译|翻譯)(?:[:：_\s]|$)|作[:：]|完结|完結|完本|全文完).*$/, '')
+      .replace(/[（(【】）)\[\]［］『』「」《》〖〗:：？?！!，,。；;].*$/, '')
+      .replace(/\s*[-—–/／]?\s*(?:第?\s*\d+\s*[-~～]\s*\d+|第\s*\d+\s*[章节回]|(?:作者|作家|译者|譯者|原著|续写|續寫|润色|潤色|改编者?|改編者?|整理|校对|校對|翻译|翻譯)(?:[:：_\s]|$)|作[:：]|完结|完結|完本|全文完).*$/, '')
       .replace(/\s+完\s*$/, '')
       .replace(/[-—–\s]+$/, '')
       .trim();
@@ -55,14 +57,23 @@ function buildMergedName(items) {
     }
     return a.trim();
   };
-  for (const it of items) {
+  const BARE_AUTHOR_NOISE_RE = /^(?:做不到|各种|怎麼|怎么|为什|為什|什么|什麼|更新|太监|太監|加油|写得|寫得|写书|寫書|大大|本人|自己|好像|应该|應該|应该|没有|沒有|已经|已經|还是|還是|是不是|能不能)/;
+  const authorScanOrder = primaryItem === items[0] ? items : [primaryItem, ...items.filter((it) => it !== primaryItem)];
+  for (const it of authorScanOrder) {
     const tRaw = String((it && it.t && it.t.title) || '');
     const tClean = tRaw.replace(TRAILING_TAG_RE, '').trim();
-    const am = tClean.match(/(?:(?:作者|作家|译者|譯者|原著)[:：_\s]+|作[:：]\s*)([^\n（(【】）)\[\]［］『』「」《》〖〗]+)/)
-      || tClean.replace(/【[^】]*】|《[^》]*》/g, ' ').match(/(?:作者|作家|译者|譯者|原著)([^\n（(【】）)\[\]［］『』「」《》〖〗]+)/);
-    if (am) {
-      const cleanedAuthor = cleanAuthor(am[1]);
+    const explicitAm = tClean.match(/(?:(?:作者|作家|译者|譯者|原著)[:：_\s]+|作[:：]\s*)([^\n（(【】）)\[\]［］『』「」《》〖〗]+)/);
+    if (explicitAm) {
+      const cleanedAuthor = cleanAuthor(explicitAm[1]);
       if (cleanedAuthor) {
+        author = cleanedAuthor;
+        break;
+      }
+    }
+    const tightAm = tClean.replace(/【[^】]*】|《[^》]*》/g, ' ').match(/(?:作者|作家|译者|譯者|原著)([^\n（(【】）)\[\]［］『』「」《》〖〗]+)/);
+    if (tightAm && !/[？?！!，,。；;]/.test(tightAm[1])) {
+      const cleanedAuthor = cleanAuthor(tightAm[1]);
+      if (cleanedAuthor && cleanedAuthor.length <= 16 && !BARE_AUTHOR_NOISE_RE.test(cleanedAuthor)) {
         author = cleanedAuthor;
         break;
       }
@@ -78,11 +89,15 @@ function buildMergedName(items) {
     return true;
   };
   if (!author) {
-    const tm = strippedTitle.match(/(?:完[）)]|[）)]|\d+\s*完|】\s*完)\s*([^\s（(【】）)\[\]［］『』「」《》〖〗:：\-—–、，。！？；]{2,24})\s*$/)
-      || strippedTitle.match(/(?:^|[\s】》）)])\d+\s*[-－—–~～]+\s*\d+(?:\s*[章节節回部集话話])?\s*([^\s（(【】）)\[\]［］『』「」《》〖〗:：\-—–、，。！？；]{2,24})\s*$/);
-    if (tm && isPlausibleBareAuthor(tm[1])) {
-      author = tm[1];
-      bareTailAuthor = tm[1];
+    for (const it of authorScanOrder) {
+      const candTitle = String((it && it.t && it.t.title) || '').replace(TRAILING_TAG_RE, '').trim();
+      const tm = candTitle.match(/(?:完[）)]|[）)]|\d+\s*完|】\s*完)\s*([^\s（(【】）)\[\]［］『』「」《》〖〗:：\-—–、，。！？；]{2,24})\s*$/)
+        || candTitle.match(/(?:^|[\s】》）)])\d+\s*[-－—–~～]+\s*\d+(?:\s*[章节節回部集话話])?\s*([^\s（(【】）)\[\]［］『』「」《》〖〗:：\-—–、，。！？；]{2,24})\s*$/);
+      if (tm && isPlausibleBareAuthor(tm[1])) {
+        author = tm[1];
+        if (it === primaryItem) bareTailAuthor = tm[1];
+        break;
+      }
     }
   }
   if (!author) {
@@ -90,8 +105,8 @@ function buildMergedName(items) {
   }
 
   const STATUS_BRACKET_RE = /^(?:全文完|完结|完結|完本|未完结|未完結|连载中?|連載中?|精校版?|未删减|未刪減|全本|全集|合集|补完|補完|首发|首發|原创|原創|转载|轉載|重贴|重貼|失效重贴|失效重貼|补档|補檔)$/;
-  const INCOMPLETE_RE = /(?:未完结|未完結|未完|没完结|沒完結|没有完结|沒有完結|尚未完结|尚未完結|未曾完结|未曾完結|连载中|連載中|完结了\s*[？?]|完結了\s*[？?]|完本了吗|完本了嗎|非全本|不全本|求全本)/;
-  const COMPLETE_RE = /(\d+\s*完[）)])|（\s*(?:完|全|全集|完结|完結|完本)\s*）|\(\s*(?:完|全|全集|完结|完結|完本)\s*\)|【\s*(?:完|全|全集|完结|完結|完本)\s*】|［\s*(?:完|全|全集|完结|完結|完本)\s*］|\[\s*(?:完|全|全集|完结|完結|完本)\s*\]|】\s*完(?![美成全整善备])|(?:\d+\s*[-~～]\s*\d+\s*|\d+\s*)完(?:\s|$|[）)\]】［])|[-~～至到]\s*(?:完结|完結|完本|完)(?=[）)\]】]|$|\s)|完[）)]|[章节節回部集话話]\s*完\s*$|(?<![未没沒不非])(?:全文完|大结局|大結局|完结|完結|完本|全一帖)(?![了吗嗎么嘛？?])|(?<![非不求无無没沒未])全本(?![了吗嗎么嘛？?])/;
+  const INCOMPLETE_RE = /(?:未完结|未完結|未完|没完结|沒完結|没有完结|沒有完結|尚未完结|尚未完結|未曾完结|未曾完結|连载中|連載中|完结了\s*[？?]|完結了\s*[？?]|完本了吗|完本了嗎|非全本|不全本|求全本|(?:(?:BE|HE|GE|TE|NE|真|假|双|完美|隐藏|隱藏|大)?[结結]局|完[结結]|[终終]章)\s*[（(\[]?\s*[上中前](?=\s*[）)\]】]|$))/i;
+  const COMPLETE_RE = /(\d+\s*完[）)])|[（(]\s*(?:完|全|全集|完结|完結|完本|(?:BE|HE|GE|TE|NE|真|完美|隐藏|隱藏)?[结結]局(?:\s*[下后後])?)\s*[）)]|【\s*(?:完|全|全集|完结|完結|完本)\s*】|［\s*(?:完|全|全集|完结|完結|完本)\s*］|\[\s*(?:完|全|全集|完结|完結|完本)\s*\]|】\s*完(?![美成全整善备])|(?:\d+\s*[-~～]\s*\d+\s*|\d+\s*)完(?:\s|$|[）)\]】［])|[-~～至到]\s*(?:完结|完結|完本|完)(?=[）)\]】]|$|\s)|完[）)]|[章节節回部集话話]\s*完\s*$|(?<![未没沒不非])(?:全文完|大结局|大結局|完结|完結|完本|全一帖)(?![了吗嗎么嘛？?])|(?<![非不求无無没沒未])全本(?![了吗嗎么嘛？?])/i;
   const complete = items.some((it) => {
     const tStr = String((it && it.t && it.t.title) || '');
     if (INCOMPLETE_RE.test(tStr)) return false;
@@ -100,12 +115,18 @@ function buildMergedName(items) {
       .replace(/《[^》]+》/g, '《》');
     return COMPLETE_RE.test(tStatus);
   });
-  const mainItems = items.filter((it) => it && it.key && it.key[0] >= 0 && it.key[0] < EXTRA_VOL);
-  const starts = mainItems.map((it) => (it.cover ? it.cover.a : it.key[1])).filter((n) => Number.isInteger(n) && n > 0 && n < 1e8);
-  const ends = mainItems.map((it) => (it.key[4] || (it.cover ? it.cover.b : it.key[1]))).filter((n) => Number.isInteger(n) && n > 0 && n < 1e8);
+  // 全书均为前传/番外虚拟卷（无正文主卷）时，回退使用全部项的章号范围，避免把“（前传1-3）”错写成【1-1】
+  const rangeItems = mainItems.length ? mainItems : items;
+  const starts = rangeItems
+    .filter((it) => it && it.key && (it.cover || it.key[1] > 0 || (it.key[1] === 0 && it.key[4] > 0)))
+    .map((it) => (it.cover ? it.cover.a : it.key[1]))
+    .filter((n) => Number.isInteger(n) && n >= 0 && n < 1e8);
+  const ends = rangeItems
+    .map((it) => (it.key[4] || (it.cover ? it.cover.b : it.key[1])))
+    .filter((n) => Number.isInteger(n) && n > 0 && n < 1e8);
   // 若全部编号帖使用小数点卷章写法（如 66.3-66.7 或 1.1-2.11），保留小数点范围避免丢卷号
   const dotPoints = [];
-  for (const it of mainItems) {
+  for (const it of rangeItems) {
     const tFold = foldFW((it.t && it.t.title) || '').replace(/(\d)．(\d)/g, '$1.$2');
     const dm = tFold.match(/(?:^|[^\d.])(\d{1,3})\.(\d{1,4})\s*[-~～]+\s*(\d{1,3})\.(\d{1,4})(?![\d.])/);
     if (dm) {
@@ -115,7 +136,7 @@ function buildMergedName(items) {
       if (ds) dotPoints.push({ v: Number(ds[1]), c: Number(ds[2]) });
     }
   }
-  const allDotItems = mainItems.length > 0 && dotPoints.length > 0 && mainItems.every((it) => {
+  const allDotItems = rangeItems.length > 0 && dotPoints.length > 0 && rangeItems.every((it) => {
     const tFold = foldFW((it.t && it.t.title) || '').replace(/(\d)．(\d)/g, '$1.$2');
     return /(?:^|[^\d.])\d{1,3}\.\d{1,4}\s*[-~～]+\s*\d{1,3}\.\d{1,4}(?![\d.])|\(\s*\d{1,3}\.\d{1,4}(?:\s*[上中下前后後])?(?:\s*[-~～至到]?\s*(?:完结|完結|完本|完))?\s*\)/.test(tFold);
   });
@@ -175,12 +196,12 @@ function buildMergedName(items) {
       .replace(/^\s*\*+[^*]{1,16}\*+\s*/, '')
       .replace(/\*+\s*$/, '')
       .replace(/^\s*\[\s*(?=[^\]\n]+$)/, '')
-      .replace(/[（(]\s*第?\s*(?:[0-9０-９.]+|[〇零一二三四五六七八九十百千万萬两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖拾佰仟]{1,8})(?:\s*(?:[-－—–~～至到]+|[、,，])\s*(?:[0-9０-９.]+|[〇零一二三四五六七八九十百千万萬两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖拾佰仟]{1,8}))?\s*[章节節回部集话話]?\s*[上中下前后後]?(?:\s*(?:重写版|重寫版|修改版|修订版|修訂版|精校版|重制版|重製版|加长版|加長版|完整版|未删减版|未刪減版|补|補|续|續))?\s*(?:完结|完結|完本|全文完|全集|全|完)?\s*[）)](?:\s*[:：\-—–].*)?$/g, '')
-      .replace(/[（(]\s*第?\s*(?:[0-9０-９.]+|[〇零一二三四五六七八九十百千万萬两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖拾佰仟]{1,8})(?:\s*(?:[-－—–~～至到]+|[、,，])\s*(?:[0-9０-９.]+|[〇零一二三四五六七八九十百千万萬两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖拾佰仟]{1,8}))?\s*[章节節回部集话話]?\s*[上中下前后後]?\s*(?:完结|完結|完本|全文完|全集|全|完)?\s*[）)]/g, '')
+      .replace(/[（(]\s*(?:(?:前传|前傳|番外篇?|外传|外傳|后传|後傳|后记|後記|尾声|尾聲|续|續|补|補)\s*[-—–:：]?\s*)?第?\s*(?:[0-9０-９.]+|[〇零一二三四五六七八九十百千万萬两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖拾佰仟]{1,8})(?:\s*(?:[-－—–~～至到]+|[、,，])\s*(?:[0-9０-９.]+|[〇零一二三四五六七八九十百千万萬两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖拾佰仟]{1,8}))?\s*[章节節回部集话話]?\s*[上中下前后後]?(?:\s*(?:重写版|重寫版|修改版|修订版|修訂版|精校版|重制版|重製版|加长版|加長版|完整版|未删减版|未刪減版|补|補|续|續))?\s*(?:完结|完結|完本|全文完|全集|全|完)?\s*[）)](?:\s*[:：\-—–].*)?$/g, '')
+      .replace(/[（(]\s*(?:(?:前传|前傳|番外篇?|外传|外傳|后传|後傳|后记|後記|尾声|尾聲|续|續|补|補)\s*[-—–:：]?\s*)?第?\s*(?:[0-9０-９.]+|[〇零一二三四五六七八九十百千万萬两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖拾佰仟]{1,8})(?:\s*(?:[-－—–~～至到]+|[、,，])\s*(?:[0-9０-９.]+|[〇零一二三四五六七八九十百千万萬两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖拾佰仟]{1,8}))?\s*[章节節回部集话話]?\s*[上中下前后後]?\s*(?:完结|完結|完本|全文完|全集|全|完)?\s*[）)]/g, '')
       .replace(/[（(]\s*\d+\s*-\s*\d+\s*完?\s*[）)]/g, '')
       .replace(/(?:^|\s)[0-9０-９.]+\s*[-－—–~～]+\s*[0-9０-９.]+\s*(?:[章节節回部集话話]|完)?/g, ' ')
       .replace(/\s*[-—–]?\s*(?:短篇完结|短篇完結|全本\s*\d+\s*[章节回]?(?:含后记|含後記)?)\s*[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]*$/u, '')
-      .replace(/(?:作者|作家|译者|譯者|原著|续写|續寫|润色|潤色|作)[:：_][^）)】\]〗]*/g, '')
+      .replace(/\s*(?:前部|后部|後部|续写|續寫|原著)?(?:作者|作家|译者|譯者|原著|改编者?|改編者?|续写|續寫|润色|潤色|作)[:：_].*$/g, '')
       .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]+$/u, '')
       .replace(/\s+$/, '');
     let cleaned = baseBook;
@@ -510,7 +531,8 @@ class Cool18Core {
         const chapStart = key[1];
         const part = key[2];
         const chapEnd = key[4] || key[1];
-        const numbered = !isSpecialVol && vol >= 0 && vol < EXTRA_VOL && Number.isInteger(chapStart) && chapStart > 0;
+        // 允许 0 起始章区间（如 (0-20完结) 或 1.0-1.5），同时排除无章号的纯卷帖（chapStart===0 && chapEnd===0）和卷尾外传（chapStart>=1e8）
+        const numbered = !isSpecialVol && vol >= 0 && vol < EXTRA_VOL && Number.isInteger(chapStart) && chapStart < 1e8 && (chapStart > 0 || (chapStart === 0 && chapEnd > 0));
         // 每帖只认领起始章（防止索引帖(1-70完)把后续单章帖当成重复吞掉）; 同章同部序保留更长版本
         // （同章的 上/中/下 分帖部序不同, 是不同内容, 不互斥）
         let cover = null;
@@ -537,11 +559,11 @@ class Cool18Core {
             continue;
           }
         }
-        // 无编号帖: 仅带卷号不带章号（如 第一卷 楔子）排在对应卷首(0)；
-        // 前传（PREQUEL_VOL）排全书最前、番外/外传/后记（EXTRA_VOL）排全书正文之后，不与正文卷章撞车；
+        // 无编号帖: 仅带卷号不带章号（如 第一卷 楔子）排在对应卷首(0)；显式卷尾外传（如 第一卷（外传 下））保留 chapStart=1e8 排该卷尾；
+        // 前传（PREQUEL_VOL）排全书最前、番外/外传/后记/结局（EXTRA_VOL）排全书正文之后，不与正文卷章撞车；
         // 跟帖树无编号续更（番外篇/后记/序章）不强塞进主帖 chapEnd 之后，避免腰斩后续续更章节；
         // 帖内正文无编号链接仍继承父帖卷号与槽宽分数键
-        let sortChap = numbered ? chapStart : (isSpecialVol ? (chapStart > 0 ? chapStart : (vol === EXTRA_VOL ? 1e8 : 0)) : (vol > 0 && vol < EXTRA_VOL && chapStart === 0 ? 0 : 1e9));
+        let sortChap = numbered ? chapStart : (isSpecialVol ? (chapStart > 0 ? chapStart : (vol === EXTRA_VOL ? 1e8 : 0)) : (vol > 0 && vol < EXTRA_VOL && chapStart === 1e8 ? 1e8 : (vol > 0 && vol < EXTRA_VOL && chapStart === 0 ? 0 : 1e9)));
         let itemVol = vol;
         if (!numbered && !isSpecialVol && sortChap === 1e9) {
           if (item.source === 'childTree') {
@@ -637,7 +659,8 @@ class Cool18Core {
       throw new Error(signal && signal.aborted ? '已取消' : '没有抓到任何帖子');
     }
 
-    const out = resolveSafeOutDir(this.outputRoot, items[0].t.title);
+    const dirSeedItem = items.find((it) => it && it.key && it.key[0] >= 0 && it.key[0] < EXTRA_VOL) || items[0];
+    const out = resolveSafeOutDir(this.outputRoot, dirSeedItem.t.title);
     fs.mkdirSync(out, { recursive: true });
     const merged = [];
     const files = [];

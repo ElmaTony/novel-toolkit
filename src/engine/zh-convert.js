@@ -154,10 +154,13 @@ const GAN_PREV_FOOD = new Set([...'饼肉豆鱼果菜笋梅虾茶木']);
 const GAN_PREV2_FOOD = new Set(['豆腐', '葡萄', '萝卜', '红薯', '地瓜', '芒果', '桂圆', '龙眼', '荔枝', '香菇', '蘑菇', '番薯', '山芋', '紫薯']);
 const GAN_FOUR_WORDS = new Set(['外强中乾', '乳臭未乾', '口乾舌燥', '唇乾口燥', '精血枯乾', '天乾物燥', '外乾内湿', '乾乾净净', '乾乾脆脆', '乾乾巴巴', '乾乾瘪瘪', '乾乾涩涩', '乾乾巴巴']);
 const GAN_VERB_PREV = new Set([...'喝吃吸擦拭抹拧晒晾烤烘吹沥抽榨哭流烧煮熬风阴冻弄搞耗甩脱']);
+const GAN_STRONG_VERB_PREV = new Set([...'榨抽吸擦拭抹拧晒晾烤烘吹沥烧煮熬风阴冻']);
 const GAN_VERB_NEXT = new Set([...'了掉净透完光干着著过的得地机之后，。！？；：、”’」） 眼泪水汗酒茶血衣服头发身体']);
+const GAN_DEGREE_PREV = new Set([...'很太挺真好极蛮略稍颇微超']);
+const GAN_DRINK_AFTER_LE = new Set([...'这那一几半两满杯碗瓶壶口掉净光吧']);
 const GAN_STATE_PREV2 = new Set(['还没', '已经', '尚未', '不曾', '快要']);
 const GAN_STATE_PREV1 = new Set([...'没未不半全变发快难易口舌唇嗓服衣泪汗血水墨漆泥土地路鞋袜被巾布纸皮脸手喉咙井河池塘泉']);
-const GAN_STATE_NEXT = new Set([...'了透呢吗吧啊，。！？；：、”’」） ']);
+const GAN_STATE_NEXT = new Set([...'了透呢吗吧啊的，。！？；：、”’」） ']);
 
 // ⑨ 於
 const YU_KEEP_NEXT = new Set([...'菟乎戏邑陵潜']);
@@ -329,8 +332,10 @@ function decideAmbiguous(ch, i, s1, raw, tone, getTokenAt) {
       }
       if (!tone.isPureSimplified) {
         if (GAN_VERB_PREV.has(prev) && (i + 1 === n || GAN_VERB_NEXT.has(next))) return '干';
+        if (tone.hasStrongTrad && GAN_STRONG_VERB_PREV.has(prev)) return '干';
+        if (next === '了' && !QIAN_PREV_CHECK.has(prev) && GAN_DRINK_AFTER_LE.has(s1[i + 2] || '')) return '干';
         const prev2 = i >= 2 ? s1.slice(i - 2, i) : '';
-        if ((GAN_STATE_PREV2.has(prev2) || GAN_STATE_PREV1.has(prev)) && (i + 1 === n || GAN_STATE_NEXT.has(next))) {
+        if ((GAN_STATE_PREV2.has(prev2) || GAN_STATE_PREV1.has(prev) || (tone.hasStrongTrad && GAN_DEGREE_PREV.has(prev))) && (i + 1 === n || GAN_STATE_NEXT.has(next))) {
           return '干';
         }
       }

@@ -358,22 +358,26 @@ class ScrapeManager {
       const totalSaved = this.savedCount(saved);
       this.log('处理结束：新增 ' + totalSaved + '，失败 ' + failures.length +
         (controller.signal.aborted ? '，已取消' : ''));
-      if (totalSaved > 0) {
-        const savedDirs = new Set();
+      const collectTargetDirs = (includeSkipped) => {
+        const dirs = new Set();
         for (const r of saved) {
           if (!r) continue;
-          if (r.type === 'novel' && !r.skipped && r.file) {
-            savedDirs.add(path.dirname(r.file));
-          } else if (r.type === 'user' && r.saved > 0 && r.dir) {
-            savedDirs.add(r.dir);
-          } else if (r.type === 'series' && r.saved > 0) {
+          if (r.type === 'novel' && (includeSkipped || !r.skipped) && r.file) {
+            dirs.add(path.dirname(r.file));
+          } else if (r.type === 'user' && (includeSkipped ? (r.saved > 0 || r.skipped > 0) : r.saved > 0) && r.dir) {
+            dirs.add(r.dir);
+          } else if (r.type === 'series' && (includeSkipped ? (r.saved > 0 || r.skipped > 0) : r.saved > 0)) {
             if (r.mergedFile) {
-              savedDirs.add(path.dirname(r.mergedFile));
+              dirs.add(path.dirname(r.mergedFile));
             } else if (core.writer && core.writer.manifest && core.writer.manifest.series && core.writer.manifest.series[r.id] && core.writer.manifest.series[r.id].dir) {
-              try { savedDirs.add(core.writer.safePath(core.writer.manifest.series[r.id].dir)); } catch (_) { /* ignore */ }
+              try { dirs.add(core.writer.safePath(core.writer.manifest.series[r.id].dir)); } catch (_) { /* ignore */ }
             }
           }
         }
+        return dirs;
+      };
+      if (totalSaved > 0) {
+        const savedDirs = collectTargetDirs(false);
         const historyDir = savedDirs.size === 1 ? [...savedDirs][0] : this.pixivOutputRoot();
         outDir = historyDir;
         this.recordHistory({
@@ -381,6 +385,9 @@ class ScrapeManager {
           label: '新增 ' + totalSaved + ' 篇/章',
           outDir: historyDir,
         });
+      } else {
+        const existingDirs = collectTargetDirs(true);
+        if (existingDirs.size === 1) outDir = [...existingDirs][0];
       }
     } catch (e) {
       // 无 catch 会让 buildPixivCore 等的未预期异常直接逃出，reporter.finish 永不执行、面板永远"进行中"
