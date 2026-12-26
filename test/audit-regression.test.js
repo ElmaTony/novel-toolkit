@@ -4749,6 +4749,177 @@ async function main() {
     );
   }
 
+  // ── 24. v0.20.19 双站线上抓取深度审查与核心引擎回归 ──
+  {
+    const c24P = require('../src/engine/cool18/parse');
+    const { Cool18Core: C24Core, buildMergedName: buildM24, findGaps: fg24 } = require('../src/engine/cool18/core');
+    const { PixivCore: PxCore24 } = require('../src/engine/pixiv/index');
+    const { renderContent: render24 } = require('../src/engine/pixiv/render');
+    const { t2s: t2s24 } = require('../src/engine/zh-convert');
+
+    // 24.1 cool18 纯（上）/（下）主帖+跟帖不倒置、无编号主帖不被无编号跟帖反超
+    eq(c24P.chapterKey('【突然觉醒读心】（上）作者：月伶', 1), [0, 0, 1, 1, 0], 'chapterKey 识别独立圆括号（上）为卷0部序1');
+    eq(c24P.chapterKey('【突然觉醒读心】（下）作者：月伶', 2), [0, 0, 3, 2, 0], 'chapterKey 识别独立圆括号（下）为卷0部序3');
+    eq(c24P.chapterKey('【厕所隔间的电话号码】（下，完结）', 3), [0, 0, 3, 3, 0], 'chapterKey 识别（下，完结）部序3');
+    eq(c24P.chapterKey('【对账】上 短篇 完结 作者：红粉佳人', 4), [0, 0, 1, 4, 0], 'chapterKey 识别】上 短篇 完结 为部序1');
+    eq(c24P.chapterKey('【隐黑】（同人前传：契约 上）作者：Forccw', 5), [c24P.PREQUEL_VOL, 0, 1, 5, 0], 'chapterKey 识别（同人前传：契约 上）为前传虚拟卷部序1');
+    eq(c24P.chapterKey('【毒·爱】（前传）作者：陈水心', 6), [c24P.PREQUEL_VOL, 0, 0, 6, 0], 'chapterKey 无编号独立（前传）归入前传虚拟卷');
+    eq(c24P.chapterKey('【金诱色诱之小风传】（完结篇）作者：fbcc', 7), [c24P.EXTRA_VOL, 0, 0, 7, 0], 'chapterKey 独立（完结篇）归入尾部虚拟卷');
+    eq(c24P.chapterKey('【出现在色情网站上的教师妈妈】（15-）', 8), [0, 15, 0, 8, 15], 'chapterKey 识别开放起始区间（15-）');
+    eq(c24P.chapterKey('【婚姻裂痕：妻子的秘密】(第一、二、三卷完结) 作者：da訪客', 9), [1, 0, 0, 9, 0], 'chapterKey 识别顿号列举多卷（第一、二、三卷）');
+    eq(c24P.chapterKey('【淫女前传】：革命往事·偷走一个女王（引子）', 10), [0, 0, 0, 10, 0], 'chapterKey 识别独立（引子）排在（上）之前');
+    {
+      const udDir = folder('c24-updown');
+      const wrapUd = (title, body, rootid = 300) =>
+        '<h1 class="main-title">' + title + '</h1>送交者: <a>月伶</a> 于 2026-12-26 02:00' +
+        '<div id="content-section"><pre>' + body + '</pre></div><ul class="thread-list"></ul><input type="hidden" name="rootid" value="' + rootid + '"/>';
+      const udPages = {
+        300: wrapUd('【测试读心】（上）作者：月伶', '　　上篇正文。'),
+        301: wrapUd('【测试读心】（下）作者：月伶', '　　下篇正文。'),
+      };
+      const udTree = [{ tid: '301', uid: '1', username: '月伶', size: '19000', subject: '【测试读心】（下）作者：月伶' }];
+      const udCore = new C24Core({
+        outputRoot: udDir,
+        delayMs: 0,
+        fetchPage: async (u) => (u.includes('achildlist') ? JSON.stringify(udTree) : udPages[u.match(/tid=(\d+)/)[1]]),
+        log: () => {},
+      });
+      const udRes = await udCore.scrape([pageUrl(300)], { deep: true });
+      eq(udRes.files, ['001_【测试读心】（上）作者：月伶.txt', '002_【测试读心】（下）作者：月伶.txt'], '纯（上）/（下）跟帖树按上→下排序且主帖不倒置');
+      eq(path.basename(udRes.outDir).includes('（上）'), true, '纯（上）/（下）输出目录名采用主帖（上）');
+    }
+    {
+      const nrDir = folder('c24-unnumbered-root');
+      const wrapNr = (title, body, rootid = 400) =>
+        '<h1 class="main-title">' + title + '</h1>送交者: <a>楼主</a> 于 2026-12-26 02:00' +
+        '<div id="content-section"><pre>' + body + '</pre></div><ul class="thread-list"></ul><input type="hidden" name="rootid" value="' + rootid + '"/>';
+      const nrPages = {
+        400: wrapNr('【无编号短篇】作者：甲', '　　主帖正文。'),
+        401: wrapNr('【无编号短篇】后续补充', '　　跟帖续写。'),
+      };
+      const nrTree = [{ tid: '401', uid: '1', username: '楼主', size: '6000', subject: '【无编号短篇】后续补充' }];
+      const nrCore = new C24Core({
+        outputRoot: nrDir,
+        delayMs: 0,
+        fetchPage: async (u) => (u.includes('achildlist') ? JSON.stringify(nrTree) : nrPages[u.match(/tid=(\d+)/)[1]]),
+        log: () => {},
+      });
+      const nrRes = await nrCore.scrape([pageUrl(400)], { deep: true });
+      eq(nrRes.files, ['001_【无编号短篇】作者：甲.txt', '002_【无编号短篇】后续补充.txt'], '无编号主帖稳排无编号跟帖之前，不被 childTree 反超');
+    }
+
+    // 24.2 cool18 findGaps 识别搬运主帖内的同书段头与独立数字/冒号分节，消除误报并保留真缺章检出
+    {
+      const pad = '这是一段足够长的正文内容。'.repeat(25);
+      const multiBodyPost = {
+        cover: { vol: 0, a: 1, b: 1 },
+        key: [0, 1, 0, 1, 14],
+        childCount: 4,
+        t: {
+          title: '【绿帽人生】1-14 作者：绿色系',
+          links: [{ tid: 2 }, { tid: 3 }, { tid: 4 }],
+          body: '【绿帽人生】（1-2）\n01:第一章标题\n' + pad + '\n02：第二章标题\n' + pad + '\n04\n' + pad,
+        },
+      };
+      const gapsMulti = fg24([
+        multiBodyPost,
+        { cover: { vol: 0, a: 5, b: 5 }, key: [0, 5, 0, 2, 10], t: { title: '【绿帽人生】（5-10）', links: [] } },
+        { cover: { vol: 0, a: 11, b: 11 }, key: [0, 11, 0, 3, 14], t: { title: '【绿帽人生】（11-14）', links: [] } },
+      ]);
+      eq(gapsMulti, [], 'findGaps 识别搬运主帖正文内（1-2）与独立数字分节 04，不误报缺 2、3、4 章');
+      const gapsRealMissing = fg24([
+        { cover: { vol: 0, a: 1, b: 1 }, key: [0, 1, 0, 1, 10], childCount: 3, t: { title: '【真缺章书】（1-10）', links: [{ tid: 2 }, { tid: 3 }], body: '　　第一章正文内容。' } },
+        { cover: { vol: 0, a: 3, b: 3 }, key: [0, 3, 0, 2, 10], t: { title: '【真缺章书】（3-10）', links: [] } },
+      ]);
+      eq(gapsRealMissing, ['第 0 卷缺 2 章'], 'findGaps 对确实缺第 2 章的主帖仍准确报告缺章');
+    }
+
+    // 24.3 cool18 buildMergedName 过滤完結合集、支持 by 作者、空格作者与纯卷主帖修正起始章；bodyToText <hr> 分段与首行居中检测
+    eq(buildM24([{ key: [0, 1, 0, 1, 50], t: { title: '《雙性小雪：束縛日記》（1-50）完結合集', author: '搬运工' } }]), '雙性小雪：束縛日記【完】作者：搬运工.txt', 'buildMergedName 不把「完結合集」误当成作者名');
+    eq(buildM24([{ key: [c24P.PREQUEL_VOL, 0, 0, 2, 0], t: { title: '斗破苍穹之千年变前传(完） by 路人甲乙丙丁戊', author: 'up' } }]), '斗破苍穹之千年变前传【完】作者：路人甲乙丙丁戊.txt', 'buildMergedName 支持 by 作者提取并从无括号书名剥除');
+    eq(buildM24([{ key: [1e9, 0, 0, 3, 0], t: { title: '禁欲天堂 作者 堕落之翼', author: 'up' } }]), '禁欲天堂【1-1】作者：堕落之翼.txt', 'buildMergedName 无括号标题干净剥除空格分隔的「作者 署名」');
+    eq(buildM24([{ key: [1e9, 0, 0, 4, 0], t: { title: '【站住，那位夫君】完 追忆似水.[原创]', author: 'up' } }]), '站住，那位夫君【完】作者：追忆似水.txt', 'buildMergedName 清理裸尾作者末尾孤立点号');
+    eq(buildM24([
+      { key: [1, 0, 0, 10, 0], t: { title: '【寻秦记原稿】第1-2卷 作者：黄易/OPUS ［未完结］', author: 'up', body: '第一卷 第一章 时空机器\n　　正文。' } },
+      { key: [1, 4, 0, 11, 23], cover: { vol: 1, a: 4, b: 4 }, t: { title: '【寻秦记原稿】4-23', author: 'up', body: '第四章' } },
+    ]), '寻秦记原稿【1-23】作者：黄易_OPUS.txt', 'buildMergedName 纯卷主帖正文含第1章时修正合集起始章为【1-23】');
+    eq(
+      c24P.bodyToText('　　　　【妖尘录】\n这是一段超过四十个字且带有句号的完整简介说明，绝对不能和居中书名合并到同一行里面。<p></p>　　正文开始。'),
+      '　　　　【妖尘录】\n这是一段超过四十个字且带有句号的完整简介说明，绝对不能和居中书名合并到同一行里面。\n　　正文开始。',
+      'bodyToText 仅按首行判定居中书名，避免居中书名与紧随的长简介粘连'
+    );
+    eq(c24P.bodyToText('　　上一段。<hr>　　下一段。'), '　　上一段。\n　　下一段。', 'bodyToText 将 <hr> 视为强段落边界不粘连');
+
+    // 24.4 Pixiv writeMerged 改名系列遇失败章不凭空建空目录；pruned 删章触发重写 _合并.txt；Act.11.5 不拼第N话；uploadedimage 复合键优先
+    {
+      const px24Root = folder('px24-rename-prune');
+      const px24 = new PxCore24({ outputRoot: px24Root, saveUrlNote: false });
+      px24.api.seriesAll = async () => ({
+        meta: { id: '240', title: '原系列名', userId: '24', userName: '作者', publishedContentCount: 2 },
+        chapters: [{ id: '2401', order: 1, title: 'Act.1' }, { id: '2402', order: 2, title: 'Act.11.5' }],
+      });
+      px24.api.novel = async (id) => ({ id, title: id === '2401' ? 'Act.1' : 'Act.11.5', userId: '24', userName: '作者', content: '正文' + id, tags: [] });
+      const first24 = await px24.downloadSeries('240');
+      const merged24a = fs.readFileSync(first24.mergedFile, 'utf8');
+      eq(merged24a.includes('第1话 Act.1') || merged24a.includes('第2话 Act.11.5'), false, 'Pixiv Act.1 / Act.11.5 标题不重复拼接第N话');
+      const authorDir = path.dirname(path.dirname(first24.mergedFile));
+      const dirsBefore = fs.readdirSync(authorDir);
+      // 模拟系列改名 + 删掉第2章 + 新增失败第3章
+      px24.api.seriesAll = async () => ({
+        meta: { id: '240', title: '改名后系列', userId: '24', userName: '作者', publishedContentCount: 2 },
+        chapters: [{ id: '2401', order: 1, title: 'Act.1' }, { id: '2403', order: 2, title: 'Act.2' }],
+      });
+      px24.api.novel = async (id) => {
+        if (id === '2403') throw new Error('网络超时');
+        return { id, title: 'Act.1', userId: '24', userName: '作者', content: '正文2401', tags: [] };
+      };
+      await px24.downloadSeries('240');
+      eq(fs.readdirSync(authorDir), dirsBefore, 'Pixiv writeMerged 在系列改名且遇失败章时绝不凭空创建新的空目录');
+      // 模拟远端把失败章也移除（只剩 2401 且 publishedContentCount 仍设相同模拟滞后），pruned/失败清零仍触发重写 _合并.txt
+      px24.writer.manifest.series['240'].count = 1;
+      px24.api.seriesAll = async () => ({
+        meta: { id: '240', title: '改名后系列', userId: '24', userName: '作者', publishedContentCount: 1 },
+        chapters: [{ id: '2401', order: 1, title: 'Act.1' }],
+      });
+      await px24.downloadSeries('240');
+      const merged24b = fs.readFileSync(first24.mergedFile, 'utf8');
+      eq(merged24b.includes('Act.2'), false, 'Pixiv 远端移除失败章节且无新增时仍及时重写 _合并.txt');
+      eq(
+        render24('[uploadedimage:99-2]', { embeddedImages: { '99-2': { urls: { original: 'https://i.pximg.net/p2.png' } }, '99': { urls: { original: 'https://i.pximg.net/p1.png' } } } }).text,
+        '［内嵌插图］https://i.pximg.net/p2.png',
+        'renderContent [uploadedimage:id-page] 优先匹配复合键'
+      );
+    }
+
+    // 24.5 chapters / transforms：同行卷副标题+章归 chapter、整行括号完结落款过滤、独立第X部升级分卷、Act.N 含小数识别
+    const sjLines = [
+      '楔子',
+      '第一卷·石角一期　第一章 白沙渡口',
+      '第一卷·石角一期　第二章 同窗',
+      '【第一章 白沙渡口 全章完】',
+      '（第二章 同窗 完）',
+      '第二卷·山河一统　第一章 破阵',
+      '【第一部 《命運女神》 完結】',
+      '《沙羅雙樹》第二部：《命運執行者》',
+      '第一章：〈完璧〉',
+      '（第三部《海因斯坦城的微笑》 全劇終）',
+      '第28章（完结）',
+    ];
+    const sjEnts = chapters.chapterEntries(sjLines);
+    eq(sjEnts.map((e) => [e.line, e.kind]), [[0, 'chapter'], [1, 'chapter'], [2, 'chapter'], [5, 'chapter'], [7, 'volume'], [8, 'chapter'], [10, 'chapter']], 'chapters 正确归类同行卷副标题+章、过滤整行括号收尾落款、升级独立第X部为分卷并保留第28章（完结）');
+    eq(chapters.unifyChapterNumbers(['第1卷·石角一期 第18章 破阵']).lines[0], '第一卷·石角一期 第十八章 破阵', 'unifyChapterNumbers 一次转换同行卷副标题+章的两个数字');
+    eq(transforms.scanLines(['第一卷·石角一期 第一章 白沙渡口']).mid, [], 'transforms.scanLines 豁免卷副标题与章号间的正常空格');
+    eq(chapters.chapterEntries(['Act.1 序', 'Act.2 承', 'Act.2.5 幕间', 'Act.3 转']).map((e) => chapters.chapterNumber(e.title)), [1, 2, null, 3], 'chapters 识别 Act.N 并将小数 Act.2.5 视为无主章号不撞车');
+    eq(chapters.chapterEntries(['第一部 崛起', '第二部 巅峰', '第三部 落幕']).map((e) => e.kind), ['chapter', 'chapter', 'chapter'], '纯第X部结构（无细粒度章）保持 kind=chapter 不退化为 0 章');
+
+    // 24.6 zh-convert 实测繁体 Pixiv 剩余 於 / 著 漏转收敛并严格保护於姓/神祇/覆盖/狼藉/著作
+    eq(
+      t2s24('燈火正於夜色中靜靜燃燒，流星消失於天際，他監視著史昂並確認著文宣，身旁神祇與覆蓋其上的花海一片狼藉，於先生與樊於期相較於眾人更勝於此，著史著文。'),
+      '灯火正于夜色中静静燃烧，流星消失于天际，他监视着史昂并确认着文宣，身旁神祇与覆盖其上的花海一片狼藉，於先生与樊於期相较于众人更胜于此，著史著文。',
+      'zh-convert 精准收敛正於/消失於/相较於/胜於/监视著史/确认著文并保护於先生/樊於期/著史/著文/神祇/覆盖/狼藉'
+    );
+  }
+
   console.log('===== 审查回归：通过 ' + pass + '，失败 0 =====');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

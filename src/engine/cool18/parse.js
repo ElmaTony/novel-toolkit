@@ -343,6 +343,7 @@ function bodyToText(bodyHtml, opts = {}) {
 
   html = html
     .replace(/<\/?p(?:\s[^>]*)?>/gi, PARA)
+    .replace(/<hr(?:\s[^>]*)?\/?>/gi, PARA)
     .replace(/<br\s*\/?>/gi, WRAP)
     .replace(/<\/(?:div|h[1-6]|li|blockquote)\s*>/gi, WRAP);
   let text = unescapeEntities(html.replace(/<\/?[a-zA-Z!/][^>]*>/g, '')).replace(/\r/g, '').replace(/\n/g, WRAP);
@@ -424,11 +425,17 @@ function bodyToText(bodyHtml, opts = {}) {
         continue;
       }
       const startsIndent = /^[\u3000\u2003]{2}/.test(piece);
-      const isCenteredHeading = !inProse && /^[\u3000\u2003]{4,}/.test(piece) && (() => {
-        const stripped = piece.replace(/^[\u3000\u2003\s]+/, '').replace(/\x01/g, '');
-        return stripped.length <= 40 && !/[。！？；]/.test(stripped);
-      })();
-      if (startsIndent && !isCenteredHeading) {
+      if (!inProse && /^[\u3000\u2003]{4,}/.test(piece)) {
+        const firstWrapIdx = piece.indexOf(WRAP);
+        const firstLine = firstWrapIdx >= 0 ? piece.slice(0, firstWrapIdx) : piece;
+        const strippedFirst = firstLine.replace(/^[\u3000\u2003\s]+/, '');
+        if (strippedFirst.length <= 40 && !/[。！？；]/.test(strippedFirst)) {
+          flush();
+          pushMetaLines(piece);
+          continue;
+        }
+      }
+      if (startsIndent) {
         if (!inProse) {
           // 从元信息区进入正文: 去掉元信息末尾的空行
           while (paras.length && paras[paras.length - 1] === '') {
@@ -524,7 +531,7 @@ function cnNumeral(str) {
 const PART_MAP = { 前: 1, 上: 1, 中: 2, 下: 3, 后: 3, 後: 3 };
 const C18_CN_DIGITS = '〇零一二三四五六七八九十百千万萬两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖拾佰仟';
 const C18_NUM_CHARS = C18_CN_DIGITS + '0-9０-９';
-const VOL_TOKEN_RE = new RegExp('第\\s*([' + C18_NUM_CHARS + ']{1,8})(?:\\s*[-~～至到]+\\s*第?\\s*([' + C18_NUM_CHARS + ']{1,8}))?\\s*卷(?![章节節话話回集部])|(?:^|[(\\[【\\s》】)）\\]])卷([' + C18_NUM_CHARS + ']{1,8})(?:\\s*[-~～至到]+\\s*([' + C18_NUM_CHARS + ']{1,8}))?', 'g');
+const VOL_TOKEN_RE = new RegExp('第\\s*([' + C18_NUM_CHARS + ']{1,8})(?:\\s*(?:[-~～至到]+|[、,，])\\s*第?\\s*[' + C18_NUM_CHARS + ']{1,8})*\\s*卷(?![章节節话話回集部])|(?:^|[(\\[【\\s》】)）\\]])卷([' + C18_NUM_CHARS + ']{1,8})(?:\\s*(?:[-~～至到]+|[、,，])\\s*[' + C18_NUM_CHARS + ']{1,8})*', 'g');
 const CHAP_RANGE_RE = new RegExp('第\\s*([' + C18_NUM_CHARS + ']{1,8})\\s*(?:[章节節回部集话話]\\s*[-~～至到]+\\s*第?\\s*([' + C18_NUM_CHARS + ']{1,8})(?:\\s*[章节節回部集话話])?(?![0-9０-９])|[-~～至到]+\\s*第?\\s*([' + C18_NUM_CHARS + ']{1,8})\\s*[章节節回部集话話])');
 const CHAP_LIST_RE = new RegExp('第\\s*([' + C18_NUM_CHARS + ']{1,8}(?:\\s*[、,，和与及]\\s*第?\\s*[' + C18_NUM_CHARS + ']{1,8}){1,9})\\s*[章节節回部集话話]');
 const CHAP_SUBTITLE_RANGE_RE = new RegExp('第\\s*([' + C18_NUM_CHARS + ']{1,8})\\s*[章节節回部集话話][^\\n~～至到。！？；,，]{1,20}\\s*(?:[~～至到]|-{1,2})\\s*第\\s*([' + C18_NUM_CHARS + ']{1,8})\\s*[章节節回部集话話]');
@@ -532,11 +539,14 @@ const CHAP_SINGLE_RE = new RegExp('第\\s*([' + C18_NUM_CHARS + ']{1,8})\\s*[章
 const PAREN_CN_CHAP_RE = new RegExp('[（(]\\s*(?:(?:前传|前傳|番外篇?|外传|外傳|后传|後傳|后记|後記|尾声|尾聲|续|續|补|補)\\s*[-—–:：]?\\s*)?([' + C18_CN_DIGITS + ']{1,8})(?:\\s*(?:[-~～至到]+|[、,，])\\s*([' + C18_CN_DIGITS + ']{1,8}))?(?:\\s*[上中下前后後]|\\s*(?:大?[结結]局|完[结結]|完本|全文完|全集|全)|\\s*[:：][^）)]{1,24})?\\s*[）)]');
 const PART_RANGE_START_RE = new RegExp('(?:\\d{1,4}|[' + C18_NUM_CHARS + ']{1,8})(?:\\s*[章节節卷回部集话話])?\\s*[（(\\[【]?\\s*([上中下前后後])\\s*[）)\\]】]?\\s*[-~～至到]+\\s*第?\\s*(?:\\d{1,4}|[' + C18_NUM_CHARS + ']{1,8})');
 const PART_RANGE_ONLY_TAIL_RE = new RegExp('(?:\\d{1,4}|[' + C18_NUM_CHARS + ']{1,8})(?:\\s*[章节節卷回部集话話])?\\s*[-~～至到]+\\s*第?\\s*(?:\\d{1,4}|[' + C18_NUM_CHARS + ']{1,8})(?:\\s*[章节節卷回部集话話])?\\s*[（(\\[【]?\\s*([上中下前后後])(?![〇零一二三四五六七八九十百千万萬两兩廿卅卌0-9０-９\\u4e00-\\u9fff])');
-const SPECIAL_PART_TAIL_RE = /(?:[\s\u3000（(\[【\-—–]|^|(?:前传|前傳|番外篇?|外传|外傳|后传|後傳|后记|後記|尾声|尾聲|(?:BE|HE|GE|TE|NE|真|假|双|完美|隐藏|隱藏|大)?[结結]局|[终終]章|最[终終]章)\s*)([上中下前后後])(?=\s*(?:[）)\]】]|$))/i;
+const SPECIAL_PART_TAIL_RE = /(?:[\s\u3000（(\[【\-—–]|^|(?:前传|前傳|番外篇?|外传|外傳|后传|後傳|后记|後記|尾声|尾聲|(?:BE|HE|GE|TE|NE|真|假|双|完美|隐藏|隱藏|大)?[结結]局|[终終]章|最[终終]章)\s*)([上中下前后後])(?=\s*(?:[，,、\-—–\s]*(?:全文完|完[结結]|完本|完))?\s*(?:[）)\]】]|$))/i;
+const STANDALONE_PAREN_PART_RE = /\(\s*(?:[^()]{0,12}?(?:[\s\u3000:：·\-—–]|(?<=[\u4e00-\u9fff]{2})))?([上中下前后後])(?:\s*[篇部])?(?:\s*[，,、/\-—–\s]?\s*(?:全文完|完[结結]|完本|完))?\s*\)/;
+const STANDALONE_AFTER_BRACKET_PART_RE = /[】》]\s*([上中下前后後])(?=\s+(?:短篇|中篇|长篇|長篇|全文完|完[结結]|完本|完|作者|作家|by\b)|$)/i;
+const STANDALONE_PAREN_INTRO_RE = /\(\s*(?:序章|序言|楔子|引子|前言)(?:\s*[，,、/\-—–\s]?\s*(?:完[结結]?|完本))?\s*\)/;
 const POS_VOL_MAP = { 前: 1, 上: 1, 中: 2, 下: 3, 后: 3, 後: 3 };
 const POS_VOL_RE = /(?:^|[(\[【\s》】)）\]\-—–:：])([上中下前后後])卷(?=$|[\s:：\-—–,，。！？、)）\]】第])/g;
-const PREQUEL_OUTSIDE_RE = /(?:^|[(\s\-—–：:】》])(?:前传|前傳)(?=$|[\s\d(\-—–：:上中下前后後〇零一二三四五六七八九十百千万萬两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖拾佰仟\u4e00-\u9fff])/;
-const EXTRA_OUTSIDE_RE = /(?:^|[(\s\-—–：:】》])(?:番外篇?|外传|外傳|后传|後傳|后记|後記|尾声|尾聲|(?:(?:BE|HE|GE|TE|NE|真|假|双|完美|隐藏|隱藏|大)?[结結]局|[终終]章|最[终終]章))(?=$|[\s\d(\-—–：:上中下前后後〇零一二三四五六七八九十百千万萬两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖拾佰仟)）\]】\u4e00-\u9fff])/i;
+const PREQUEL_OUTSIDE_RE = /(?:^|[(\s\-—–：:】》]|同人|衍生|外传|外傳)(?:前传|前傳)(?=$|[\s\d()\-—–：:·上中下前后後〇零一二三四五六七八九十百千万萬两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖拾佰仟\u4e00-\u9fff])/;
+const EXTRA_OUTSIDE_RE = /(?:^|[(\s\-—–：:】》])(?:番外篇?|外传|外傳|后传|後傳|后记|後記|尾声|尾聲|完[结結]篇|(?:(?:BE|HE|GE|TE|NE|真|假|双|完美|隐藏|隱藏|大)?[结結]局|[终終]章|最[终終]章))(?=$|[\s\d()\-—–：:·上中下前后後〇零一二三四五六七八九十百千万萬两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖拾佰仟)）\]】\u4e00-\u9fff])/i;
 const PAREN_NUM_SUFFIX_RE = '(?:重写版|重寫版|修改版|修订版|修訂版|精校版|重制版|重製版|加长版|加長版|完整版|未删减版|未刪減版|补|補|续|續)';
 const PAREN_PLUS_EXTRA_RE = '(?:\\s*[+＋&＆含附带帶]\\s*(?:番外篇?|外传|外傳|后记|後記|尾声|尾聲|续|續|彩蛋))';
 
@@ -579,7 +589,7 @@ function chapterKey(text, tid) {
   let vol = null;
   let sRest = s;
   // 先解析显式卷号（如“第一卷（外传 下）”保留第一卷归属，排在第一卷末尾而非丢卷号）
-  sRest = s.replace(VOL_TOKEN_RE, (full, v1, _v1End, v2, _v2End) => {
+  sRest = s.replace(VOL_TOKEN_RE, (full, v1, v2) => {
     const n = parseBoundNumber(v1 || v2);
     if (n !== null && vol === null) vol = n;
     return ' ';
@@ -600,7 +610,19 @@ function chapterKey(text, tid) {
     });
   }
   const hasExplicitVol = vol !== null;
-  const part = partIndex(s, specialVol !== null);
+  let part = partIndex(s, specialVol !== null);
+  let standalonePartFound = false;
+  let standaloneIntroFound = false;
+  if (part === 0) {
+    const outsideClean = outsideBook.replace(/(?:作者|作家|译者|譯者|原著|续写|續寫|作)[:：_\s]+[^\s()【】\[\]［］『』〖〗]+/g, ' ');
+    const spm = outsideClean.match(STANDALONE_PAREN_PART_RE) || s.match(STANDALONE_AFTER_BRACKET_PART_RE);
+    if (spm) {
+      part = PART_MAP[spm[1]] || 0;
+      if (part > 0) standalonePartFound = true;
+    } else if (STANDALONE_PAREN_INTRO_RE.test(outsideClean)) {
+      standaloneIntroFound = true;
+    }
+  }
 
   let chap = null;
   let chapEnd = null;
@@ -714,8 +736,8 @@ function chapterKey(text, tid) {
       }
     }
     if (chap === null) {
-      // 圆括号单章数字优先于裸数字兜底，兼容（35重写版）/（15+番外）等尾缀并跳过纯年份括号（2024）
-      const parenRe = new RegExp('[（(]\\s*(第\\s*)?(\\d{1,4})(?:\\s*([章节節回部集话話]))?(?:\\s*[上中下前后後])?(?:\\s*' + PAREN_NUM_SUFFIX_RE + ')?' + PAREN_PLUS_EXTRA_RE + '?(?:\\s*(?:[-~～至到]+\\s*)?(?:全文完|完结|完結|完本|大?[结結]局|完))?\\s*[）)]', 'g');
+      // 圆括号单章数字优先于裸数字兜底，兼容（35重写版）/（15+番外）/（15-）等尾缀并跳过纯年份括号（2024）
+      const parenRe = new RegExp('[（(]\\s*(第\\s*)?(\\d{1,4})(?:\\s*([章节節回部集话話]))?(?:\\s*[-~～至到]+\\s*)?(?:\\s*[上中下前后後])?(?:\\s*' + PAREN_NUM_SUFFIX_RE + ')?' + PAREN_PLUS_EXTRA_RE + '?(?:\\s*(?:[-~～至到]+\\s*)?(?:全文完|完结|完結|完本|大?[结結]局|完))?\\s*[）)]', 'g');
       for (const parenNum of sRest.matchAll(parenRe)) {
         const hasUnit = !!(parenNum[1] || parenNum[3]);
         const n = Number(parenNum[2]);
@@ -778,17 +800,23 @@ function chapterKey(text, tid) {
     }
   }
   // 番外/前传/结局虚拟卷：
-  //   - 若无显式正卷号，且带数字编号（防与正文第 1/2/3 章撞车）或带 上/中/下 部序（如（be结局 上/下）），归入虚拟卷；
+  //   - 无显式正卷号时，独立前传（含无编号（前传）/同人前传 上）及带编号/部序/独立尾篇的番外/结局归入对应虚拟卷；
   //   - 若已有显式正卷号且为无章号的卷内外传/番外（如 第一卷（外传 下）），保留正卷号并置该卷末尾（chap = 1e8）保序。
   if (specialVol !== null) {
-    if (!hasExplicitVol && (chap !== null || part > 0)) {
-      vol = specialVol;
+    if (!hasExplicitVol) {
+      if (specialVol === PREQUEL_VOL || chap !== null || part > 0 || /[(（]\s*(?:番外篇?|外传|外傳|后传|後傳|后记|後記|尾声|尾聲|完[结結]篇|大?[结結]局|[终終]章)\s*[)）]/.test(outsideBeforeChap)) {
+        vol = specialVol;
+      }
     } else if (hasExplicitVol && specialVol === EXTRA_VOL && chap === null) {
       chap = 1e8;
       chapEnd = 0;
     }
   }
   if (vol === null && chap === null) {
+    // 纯括号/尾标分部（（上）/（中）/（下，完结）/（引子））归入第 0 卷按部序排，避免被当成 1e9 甩到末尾导致上下篇倒置
+    if (standalonePartFound || standaloneIntroFound) {
+      return [0, 0, part, tid, 0];
+    }
     return [1e9, 0, part, tid, 0]; // 解析不出任何编号的排最后
   }
   return [vol === null ? 0 : vol, chap === null ? 0 : chap, part, tid, chap === null ? 0 : chapEnd];

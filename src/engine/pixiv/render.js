@@ -16,8 +16,9 @@ function renderContent(raw, opts = {}) {
   text = text.replace(/\[jumpuri:([^\[\]>]+?)\s*>\s*([^\[\]\s]+)\s*\]/gi, (m, label, url) => `${label.trim()}（${url.trim()}）`);
   text = text.replace(/\[jumpuri:([^\[\]:>]+):([^\[\]>]+)\]/gi, (m, label, url) => `${label.trim()}（${url.trim()}）`);
   text = text.replace(/\[pixivimage:(\d+)(?:-(\d+))?\]/gi, (m, id, page) => `［插图］https://www.pixiv.net/artworks/${id}${page ? '（P' + page + '）' : ''}`);
-  text = text.replace(/\[uploadedimage:(\d+)(?:-\d+)?\]/gi, (m, id) => {
-    const entry = embeddedImages && embeddedImages[id];
+  text = text.replace(/\[uploadedimage:(\d+(?:-\d+)?)\]/gi, (m, rawId) => {
+    const baseId = rawId.split('-')[0];
+    const entry = embeddedImages && (embeddedImages[rawId] || embeddedImages[baseId]);
     const urls = entry && entry.urls && typeof entry.urls === 'object' ? entry.urls : null;
     const url = urls && (
       urls.original ||

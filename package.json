@@ -2,7 +2,7 @@
   "name": "novel-toolkit",
   "displayName": "小说工具箱 Novel Toolkit",
   "description": "朱墨主题的小说工具箱：空白、短行与引号检查，段落整理、繁简转换、章节导航、文件夹批量整理，以及 cool18/Pixiv 小说抓取。",
-  "version": "0.20.18",
+  "version": "0.20.19",
   "publisher": "localtools",
   "license": "CC-BY-NC-4.0",
   "repository": {
@@ -295,7 +295,7 @@
         "novelToolkit.chapterPattern": {
           "type": "string",
           "default": "",
-          "description": "章节名识别正则（对每一行做测试）。留空使用内置识别（支持【书名】/《书名》前缀、中文章节号含廿/卅/卌、繁体与财务大写数字及節/話/幕/篇、卷名含日文巻与第一卷之一/第一部第N章、前言/序章/前篇/前編/间章/外传/外伝/番外/プロローグ/あとがき、Chapter/Episode/EP./Ch./Part N/Prologue/Epilogue、破折号/冒号长标题与行尾单句号独立标题兜底）；填写合法自定义正则时严格按该正则匹配，不叠加内置松散规则"
+          "description": "章节名识别正则（对每一行做测试）。留空使用内置识别（支持【书名】/《书名》前缀、中文章节号含廿/卅/卌、繁体与财务大写数字及節/話/幕/篇、卷名含日文巻与第一卷·卷名 第一章/第一卷之一/第一部第N章及含章文档的独立第X部分卷、自动忽略整行括号包裹的章节完结落款、前言/序章/前篇/前編/间章/外传/外伝/番外/プロローグ/あとがき、Chapter/Episode/EP./Ch./Part/Act N/Prologue/Epilogue、破折号/冒号长标题与行尾单句号独立标题兜底）；填写合法自定义正则时严格按该正则匹配，不叠加内置松散规则"
         },
         "novelToolkit.batchBackup": {
           "type": "boolean",

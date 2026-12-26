@@ -52,8 +52,8 @@ function emptyContentHint(novel) {
 
 const isR18FailRecord = (f) => !!(f && f.kind === 'empty' && (f.r18Hidden === true || /R-18\s*(?:章节|作品)/.test(f.message || '')));
 
-// 章节名行: 已带章节标记（支持开头带书名括号如【书名】第X章、第X章/话/卷/巻/幕/篇…、序章/前言/楔子/前篇/前編/间章/番外/番外編/外伝/あとがき、繁体終章/後記/尾聲/節/話、Chapter/Episode/EP./Ch./Part/Prologue/Epilogue/Interlude）就用原标题, 否则补成 "第N话 标题"
-const CHAPTER_MARK_RE = /^\s*(?:[\[【《（(][^\]】》）)\n]{1,36}[\]】》）)]\s*)?(?:[\[【（(]\s*)?(?:第\s*[〇零一二三四五六七八九十百千万萬两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖拾佰仟0-9０-９]+\s*[章节節卷巻回部集话話幕篇]|[卷巻][〇零一二三四五六七八九十百千万萬两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖拾佰仟0-9０-９]+|序章|序言|前言|楔子|引子|尾声|后记|终章|最终章|最終章|番外編|番外编|番外|終章|後記|尾聲|前传|前傳|后传|後傳|前篇|中篇|后篇|後篇|上篇|下篇|前編|中編|後編|上編|下編|间章|間章|幕间|幕間|外传|外傳|外伝|プロローグ|エピローグ|あとがき|(?:chapter|episode|ep\.?|ch\.?|part)\s*\d+|(?:prologue|epilogue|interlude)(?=$|[\s:：\-—–]))/i;
+// 章节名行: 已带章节标记（支持开头带书名括号如【书名】第X章、第X章/话/卷/巻/幕/篇…、序章/前言/楔子/前篇/前編/间章/番外/番外編/外伝/あとがき、繁体終章/後記/尾聲/節/話、Chapter/Episode/EP./Ch./Part/Act/Scene/Stage/Prologue/Epilogue/Interlude）就用原标题, 否则补成 "第N话 标题"
+const CHAPTER_MARK_RE = /^\s*(?:[\[【《（(][^\]】》）)\n]{1,36}[\]】》）)]\s*)?(?:[\[【（(]\s*)?(?:第\s*[〇零一二三四五六七八九十百千万萬两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖拾佰仟0-9０-９]+\s*[章节節卷巻回部集话話幕篇]|[卷巻][〇零一二三四五六七八九十百千万萬两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖拾佰仟0-9０-９]+|序章|序言|前言|楔子|引子|尾声|后记|终章|最终章|最終章|番外編|番外编|番外|終章|後記|尾聲|前传|前傳|后传|後傳|前篇|中篇|后篇|後篇|上篇|下篇|前編|中編|後編|上編|下編|间章|間章|幕间|幕間|外传|外傳|外伝|プロローグ|エピローグ|あとがき|(?:chapter|episode|ep\.?|ch\.?|part|act\.?|scene\.?|stage\.?)\s*\d+(?:\.\d+)?|(?:prologue|epilogue|interlude)(?=$|[\s:：\-—–]))/i;
 
 function enrichNotFoundNoCookie(err, hasCookie, targetLabel) {
   if (!hasCookie && err instanceof PixivError && err.kind === 'notfound' && !/未配置\s*Cookie/.test(err.message)) {
@@ -544,12 +544,13 @@ class PixivCore {
     savedInLoop = true;
     } finally { if (!savedInLoop) this.writer.saveManifest(); }
     const wasAborted = !!(ctx.signal && ctx.signal.aborted);
+    let pruned = 0;
     if (!wasAborted) {
       const remoteIds = new Set(chapters.map((c) => String(c.id)));
       const beforeLen = entry.files.length;
       if (remoteIds.size > 0 || chapters.length === 0) {
         entry.files = entry.files.filter((f) => f && remoteIds.has(String(f.id)));
-        const pruned = beforeLen - entry.files.length;
+        pruned = beforeLen - entry.files.length;
         if (pruned > 0) {
           this.log(`系列《${meta.title}》有 ${pruned} 章已从远端系列移除，已移出活跃记录（本地文件保留）`);
         }
@@ -572,7 +573,7 @@ class PixivCore {
     entry.failed = failures;
     this.writer.writeUrlNote(dir, seriesUrl(seriesId), meta.title);
     const mergedTarget = path.join(dir, '_合并.txt');
-    const needMerged = !wasAborted && (saved > 0 || reordered || (failures.length > 0 && !sameUnactionable) || force || prevAborted || prevCount !== meta.publishedContentCount || !entry.mergedFile || !fs.existsSync(mergedTarget));
+    const needMerged = !wasAborted && (saved > 0 || reordered || pruned > 0 || (prevFailed.length > 0 && failures.length === 0) || (failures.length > 0 && !sameUnactionable) || force || prevAborted || prevCount !== meta.publishedContentCount || !entry.mergedFile || !fs.existsSync(mergedTarget));
     if (needMerged) this.writeMerged(meta, chapters, dir, entry);
     this.writer.saveManifest();
     ctx.onProgress && ctx.onProgress(total, total, `系列《${meta.title}》完成 新${saved}/跳${skipped}/败${failures.length}`);
@@ -605,9 +606,13 @@ class PixivCore {
       const rec = byId.get(String(ch.id));
       const order = (rec && rec.order) || ch.order;
       const title = (rec && rec.title) || `第${order}话`;
-      const file = rec && rec.file ? this.writer.safePath(rec.file) : this.writer.chapterPath(meta.userName, meta.userId, meta.title, order, title, meta.id);
+      // 仅对已落盘记录定位文件路径（优先 rec.file，其次当前 dir 内路径），避免改名系列遇失败章时调 writer.chapterPath 凭空新建空目录
+      const file = rec
+        ? (rec.file ? this.writer.safePath(rec.file) : this.writer.safePath(path.join(dir, pad3(Math.max(1, Math.min(999999, Math.floor(Number(order)) || 1))) + ' ' + sanitizeName(title) + '.txt')))
+        : '';
       parts.push('');
       try {
+        if (!file) throw new Error('chapter missing');
         // 章节文件自带章节名首行，直接拼接即可（剥除可能存在的 UTF-8 BOM）
         const text = fs.readFileSync(file, 'utf8');
         parts.push(text.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').trimEnd());
