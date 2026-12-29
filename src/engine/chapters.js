@@ -18,6 +18,7 @@ const NUM_CHARS = '〇零一二三四五六七八九十百千万萬两兩廿卅�
 const TITLE_TAIL = '(?:(?:[ \\t\\u3000]+|[：:·・—–]+\\s*)[^。；\\n]{0,40}|[^。；\\n\\s]{0,6}(?![^。；\\s\\]】）)]))?';
 const BOOK_PREFIX_INNER_GUARD = '(?!\\s*(?:第\\s*[' + NUM_CHARS + ']{1,9}\\s*[章节節卷巻回部集话話幕篇]|[卷巻][' + NUM_CHARS + ']{1,9}))';
 const BOOK_PREFIX_OPT = '(?:[【《]' + BOOK_PREFIX_INNER_GUARD + '[^】》\\n]{1,36}[】》]\\s*)?';
+const UNIT_PREFIX_OPT = '(?:(?:单元|單元)\\s*[' + NUM_CHARS + ']{1,6}\\s+)?';
 const VOL_PART_OPT = '(?:\\s*[\\[【（(][^\\]】）)\\n]{1,6}[\\]】）)])?';
 const PART_BOOK_OPT = '(?:\\s*[:：]?\\s*[《【][^》】\\n]{1,30}[》】])?';
 const VOL_SEP_CLASS = '[·・：:—–\\-|｜/／]';
@@ -29,7 +30,7 @@ const VOL_AFTER_SEP_OPT = '(?:\\s*' + VOL_SEP_CLASS + '\\s*|\\s*)';
 const VOL_PREFIX_OPT = '(?:(?:[\\[【（(]\\s*)?(?:第\\s*[' + NUM_CHARS + ']{1,9}\\s*[卷巻](?![章节節话話回集部幕篇])' + VOL_SUBTITLE_OPT + '|[卷巻][' + NUM_CHARS + ']{1,9}' + VOL_SUBTITLE_OPT + '|第\\s*[' + NUM_CHARS + ']{1,9}\\s*部' + PART_BOOK_OPT + ')(?:\\s*[\\]】）)])?' + VOL_PART_OPT + VOL_AFTER_SEP_OPT + ')?';
 const EN_CHAP_HEAD = '(?:Chapter|CHAPTER|chapter|Episode|EPISODE|episode|EP\\.?|ep\\.?|Ch\\.?|CH\\.?|ch\\.?|Part|PART|part|Act\\.?|ACT\\.?|act\\.?)\\s*\\d+(?:\\.\\d+)?|(?:Prologue|PROLOGUE|prologue|Epilogue|EPILOGUE|epilogue|Interlude|INTERLUDE|interlude)(?=$|[\\s:：\\-—–])';
 const CHAP_NUM_RANGE_OPT = '(?:\\s*[-~～至到]+\\s*第?\\s*[' + NUM_CHARS + ']{1,9})?';
-const DEFAULT_CHAPTER_PATTERN = '^\\s*' + BOOK_PREFIX_OPT + VOL_PREFIX_OPT + '(?:[\\[【（(]\\s*)?(?:'
+const DEFAULT_CHAPTER_PATTERN = '^\\s*' + BOOK_PREFIX_OPT + VOL_PREFIX_OPT + '(?:[\\[【（(]\\s*)?' + UNIT_PREFIX_OPT + '(?:'
   + '第\\s*[' + NUM_CHARS + ']{1,9}' + CHAP_NUM_RANGE_OPT + '\\s*[章节節卷巻回部集话話幕篇](?:\\s*[\\]】）)])?' + TITLE_TAIL
   + '|[卷巻][' + NUM_CHARS + ']{1,9}(?:\\s*[\\]】）)])?' + TITLE_TAIL
   + '|(?:' + SPECIAL_CHAP_OPEN + '|' + SPECIAL_CHAP_BOUNDED + ')(?:\\s*[\\]】）)])?[^。；\\n]{0,20}'
@@ -39,7 +40,7 @@ const DEFAULT_CHAPTER_PATTERN = '^\\s*' + BOOK_PREFIX_OPT + VOL_PREFIX_OPT + '(?
 // 中等长度章节候选: 严格正则漏掉时，用“章节标记 + 上下文”兜底。
 // 只接受标题特征明显、或明显独立成行的候选，避免把“第二节课开始了……”当章节。
 const LOOSE_HEAD_RE = new RegExp(
-  '^\\s*' + BOOK_PREFIX_OPT + VOL_PREFIX_OPT + '(?:[\\[【（(]\\s*)?('
+  '^\\s*' + BOOK_PREFIX_OPT + VOL_PREFIX_OPT + '(?:[\\[【（(]\\s*)?' + UNIT_PREFIX_OPT + '('
   + '第\\s*[' + NUM_CHARS + ']{1,9}' + CHAP_NUM_RANGE_OPT + '\\s*[章节節卷巻回部集话話幕篇]'
   + '|[卷巻][' + NUM_CHARS + ']{1,9}'
   + '|' + SPECIAL_CHAP_OPEN
@@ -135,7 +136,7 @@ function chapterLines(lines, pattern) {
 const LEADING_VOLUME_RE = /^\s*(?:[\[【（(]\s*)?(?:第\s*([〇零一二三四五六七八九十百千万萬两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖拾佰仟0-9０-９]{1,9})\s*[卷巻](?![章节節话話回集部幕篇])|[卷巻]([〇零一二三四五六七八九十百千万萬两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖拾佰仟0-9０-９]{1,9}))/;
 const LEADING_PART_WITH_CHAP_RE = new RegExp('^\\s*(?:[\\[【（(]\\s*)?第\\s*([' + NUM_CHARS + ']{1,9})\\s*部' + PART_BOOK_OPT + '(?=\\s*(?:[\\]】）)]\\s*)?(?:[\\[【（(]\\s*)?第\\s*[' + NUM_CHARS + ']{1,9}\\s*[章节節回话話幕篇])');
 const LEADING_STANDALONE_PART_RE = new RegExp('^\\s*(?:[\\[【（(]\\s*)?第\\s*([' + NUM_CHARS + ']{1,9})\\s*部(?![章节節话話回集卷巻幕篇])');
-const AFTER_VOL_CHAP_START_RE = new RegExp('^\\s*(?:[\\]】）)]\\s*)?(?:\\s*[\\[【（(][^\\]】）)\\n]{1,6}[\\]】）)]\\s*)?' + VOL_SUBTITLE_OPT + '(?:\\s*' + VOL_SEP_CLASS + '\\s*|\\s*)(?:[\\[【（(]\\s*)?(?:第\\s*[' + NUM_CHARS + ']{1,9}\\s*[章节節回部集话話幕篇]|之[' + NUM_CHARS + ']{1,6}(?=$|[\\s:：·・—–\\-（(【\\[])|' + SPECIAL_CHAP_OPEN + '|' + SPECIAL_CHAP_BOUNDED + '|(?:' + EN_CHAP_HEAD + '))');
+const AFTER_VOL_CHAP_START_RE = new RegExp('^\\s*(?:[\\]】）)]\\s*)?(?:\\s*[\\[【（(][^\\]】）)\\n]{1,6}[\\]】）)]\\s*)?' + VOL_SUBTITLE_OPT + '(?:\\s*' + VOL_SEP_CLASS + '\\s*|\\s*)(?:[\\[【（(]\\s*)?(?:第\\s*[' + NUM_CHARS + ']{1,9}\\s*[章节節回部集话話幕篇]|之[' + NUM_CHARS + ']{1,6}(?=$|[\\s:：·・—–\\-（(【\\[])|\\d{1,3}\\.\\d{1,4}(?=$|[\\s:：·・—–\\-])|' + SPECIAL_CHAP_OPEN + '|' + SPECIAL_CHAP_BOUNDED + '|(?:' + EN_CHAP_HEAD + '))');
 // 章节结束落款过滤（如【第二章 《跟隨者》 全章完】、（第一章〈最後的舞台〉 完）、【第一部 《命運女神》 完結】、（第一章完）），
 // 严格要求整行被单一成对括号包裹且以完结收尾词结尾，不误杀“第28章（完结）”“【书名】第28章（完结）”“【第一章】”
 const CLOSING_BANNER_WRAPPED_RE = /^\s*(?:【[^】\n]+】|（[^）\n]+）|\([^)\n]+\)|\[[^\]\n]+\])\s*$/;
@@ -143,8 +144,35 @@ const CLOSING_BANNER_TAIL_RE = new RegExp('(?:(?:全章|本章|本卷|本部|全
 // 无括号章尾完结落款（如 第八十八章　完 / 第一章 全章完）：
 // 含明确“全章完/本章完/剧终”时直接过滤；仅“第N章 完/完结”时仅当紧随同编号章之后才过滤，避免误杀独立“第28章 完”标题
 const UNWRAPPED_CLOSING_RE = new RegExp('^\\s*第\\s*([' + NUM_CHARS + ']{1,9})\\s*[章节節回部集话話幕篇]\\s+(?:(全章|本章|本卷|本部|全卷|全文)完[结結]?|(全?[剧劇][终終])|完[结結]?)\\s*$');
+const STANDALONE_END_MARKER_RE = /^\s*(?:[-—–─━═=~～*＊]{1,8}\s*)?(?:[（(\[【]\s*)?(?:全文完|全章完|本章完|本卷完|本部完|全剧终|全劇終|剧终|劇終|完结|完結|完)(?:\s*[）)\]】])?(?:\s*[-—–─━═=~～*＊]{1,8})?\s*$/;
 const STANDALONE_RANGE_CHAP_RE = new RegExp('^\\s*(?:[\\[【（(]\\s*)?第\\s*[' + NUM_CHARS + ']{1,9}\\s*[-~～至到]+\\s*第?\\s*[' + NUM_CHARS + ']{1,9}\\s*[章节節回话話幕篇](?:\\s*[\\]】）)])?(?:\\s|$)');
 const FINE_CHAPTER_UNIT_RE = new RegExp('(?:第\\s*[' + NUM_CHARS + ']{1,9}\\s*[章节節回话話幕篇]|(?:' + EN_CHAP_HEAD + '))');
+const CN_SUPER_CHAP_RE = /^\s*第\s*[〇零一二三四五六七八九十百千万萬两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖拾佰仟]{1,8}\s*章/;
+const ARABIC_SUB_FIRST_CHAP_RE = /^\s*第\s*0*1\s*[章节節回话話](?:$|[\s:：·・—–\-（(【\[])/;
+
+function isTrailingClosingChapter(lines, idx, lastChapterNum, candidateTitle) {
+  if (lastChapterNum === null) return false;
+  const candNum = chapterNumber(candidateTitle);
+  if (candNum !== null && candNum > lastChapterNum) return false;
+  // 跳过最多 1 个空行检查紧随其后是否为独立完结落款行（如 —— 完 —— / （完） / 全文完）
+  let endLineIdx = -1;
+  for (let j = idx + 1; j <= Math.min(lines.length - 1, idx + 2); j++) {
+    const t = String(lines[j] || '').trim();
+    if (!t) continue;
+    if (STANDALONE_END_MARKER_RE.test(t)) endLineIdx = j;
+    break;
+  }
+  if (endLineIdx < 0) return false;
+  // 确认该完结落款行后没有正常长正文段落（防止误杀真正新开一章）
+  let checkedNonBlank = 0;
+  for (let j = endLineIdx + 1; j < lines.length && checkedNonBlank < 5; j++) {
+    const t = String(lines[j] || '').trim();
+    if (!t) continue;
+    checkedNonBlank++;
+    if (t.length >= 40 || /[。！？]/.test(t)) return false;
+  }
+  return true;
+}
 
 function isChapterClosingBanner(line) {
   const s = String(line || '');
@@ -210,6 +238,9 @@ function chapterEntries(lines, pattern) {
     }
     if (ok) {
       const title = line.trim().slice(0, 80) || ('第 ' + (i + 1) + ' 行');
+      if (useLooseFallback && isTrailingClosingChapter(lines, i, lastChapterNum, title)) {
+        continue;
+      }
       const kind = isStandaloneVolumeLine(line) ? 'volume' : 'chapter';
       if (kind === 'chapter') {
         const num = chapterNumber(title);
@@ -231,6 +262,32 @@ function chapterEntries(lines, pattern) {
       const partHit = extractLeadingVolume(e.title, true);
       if (partHit && partHit.isStandalonePart && !AFTER_VOL_CHAP_START_RE.test(partHit.rest)) {
         e.kind = 'volume';
+      }
+    }
+    // 识别“汉字大章（第一章：…）紧邻阿拉伯细章（第1章 …）”的大章套细章结构（至少 2 组且大章号递增），将外层大章升级为分卷节点
+    const superCandidates = [];
+    for (let k = 0; k < out.length - 1; k++) {
+      const cur = out[k];
+      const nxt = out[k + 1];
+      if (cur.kind !== 'chapter' || nxt.kind !== 'chapter') continue;
+      if (nxt.line - cur.line > 2) continue;
+      if (nxt.line - cur.line === 2 && String(lines[cur.line + 1] || '').trim() !== '') continue;
+      if (!CN_SUPER_CHAP_RE.test(cur.title) || !ARABIC_SUB_FIRST_CHAP_RE.test(nxt.title)) continue;
+      const superNum = chapterNumber(cur.title);
+      if (superNum !== null && superNum > 0) {
+        superCandidates.push({ entry: cur, num: superNum });
+      }
+    }
+    if (superCandidates.length >= 2) {
+      let strictlyIncreasing = true;
+      for (let k = 1; k < superCandidates.length; k++) {
+        if (superCandidates[k].num <= superCandidates[k - 1].num) {
+          strictlyIncreasing = false;
+          break;
+        }
+      }
+      if (strictlyIncreasing) {
+        for (const item of superCandidates) item.entry.kind = 'volume';
       }
     }
   }

@@ -145,10 +145,10 @@ Press `Alt+F10` / `Alt+F11` or click **$(book) 小说工具箱** in the status b
 
 ### Formatting &amp; Chapters
 
-- **Smart Line-Wrap Merging**: Uses leading indentation, sentence-ending punctuation, and opening dialogue quotes to detect natural paragraph starts even when almost every line is indented (`smartParagraphs`), while splitting inline multi-space breaks and preserving chapter headings and dividers.
+- **Smart Line-Wrap Merging**: Uses leading indentation, sentence-ending punctuation, and opening dialogue quotes to detect natural paragraph starts even when almost every line is indented (`smartParagraphs`), while splitting inline multi-space and post-punctuation Tab breaks and preserving chapter headings and dividers.
 - **Indentation &amp; Blank Lines**: Strips all leading indentation, removes blank lines, normalizes blank lines before chapters to exactly one (except the first chapter), or adds/normalizes first-line indentation (`indentString`, defaulting to two fullwidth spaces) with optional chapter skipping.
 - **Chapter Detection, Gap Checks &amp; Numeral Unification**:
-  - Built-in detection supports `【Title】`/`《Title》` prefixes, `第X章/节/卷/巻/回/部/集/话/幕/篇` (including Traditional `節/話`, Japanese `巻`, `廿/卅/卌`, `兩/萬/億`, and financial Chinese numerals `壹贰叁…`), multi-chapter range headings (`第1~5章`, auto-grouped as volumes when fine chapters exist), `卷N`, inline volume+chapter lines (including `第一卷・第N章`, `第一卷·Subtitle·第N章`, `第一卷《Subtitle》｜第N章`, `第一卷之一`, `第一部第N章`) and standalone `第X部` volume grouping when chapters are present, automatic filtering of bracketed and unbracketed same-chapter ending banners, `前言/序章/楔子/前篇/前編/间章/外传/外伝/尾声/番外/番外編/終章/最終話/後記/尾聲/プロローグ/あとがき`, `Chapter/Episode/EP./Ch./Part/Act N/Prologue/Epilogue`, dash/colon-delimited titles, and contextual fallback for unspaced or period-ended titles. Providing a valid `novelToolkit.chapterPattern` switches strictly to that regex.
+  - Built-in detection supports `【Title】`/`《Title》` and unit prefixes, `第X章/节/卷/巻/回/部/集/话/幕/篇` (including Traditional `節/話`, Japanese `巻`, `廿/卅/卌`, `兩/萬/億`, and financial Chinese numerals `壹贰叁…`), multi-chapter range headings (`第1~5章`, auto-grouped as volumes when fine chapters exist), nested Chinese-super / Arabic-sub chapter auto-grouping, `卷N`, inline volume+chapter lines (including `第一卷・第N章`, `第一卷·Subtitle·第N章`, `第一卷《Subtitle》｜第N章`, `第一卷之一`, `第六卷 1.1`, `第一部第N章`) and standalone `第X部` volume grouping when chapters are present, automatic filtering of bracketed, unbracketed same-chapter, and trailing standalone ending banners, `前言/序章/楔子/前篇/前編/间章/外传/外伝/尾声/番外/番外編/終章/最終話/後記/尾聲/プロローグ/あとがき`, `Chapter/Episode/EP./Ch./Part/Act N/Prologue/Epilogue`, dash/colon-delimited titles, and contextual fallback for unspaced or period-ended titles. Providing a valid `novelToolkit.chapterPattern` switches strictly to that regex.
   - **Missing, Duplicate &amp; Out-of-Order Checks**: Scans per volume for skipped, duplicated, or reversed chapter numbers, warns on non-1 starts or cross-volume gaps, and offers quick-jump localization.
   - **Unify Chapter Numerals**: Converts leading Arabic/fullwidth digits in recognized chapter headings (including combined volume+chapter prefixes) to Chinese numerals in one pass without altering body text.
 
@@ -353,7 +353,7 @@ novel-toolkit/
 │   ├── service/                  # Checker diagnostics, ScrapeManager coordinator, BatchProcessor
 │   └── ui/                       # Vermilion & Ink webview HTML, client script, host controller, message whitelist
 ├── scripts/                      # OpenCC table generator and local VSIX updater
-└── test/                         # Test suites, HTML fixtures, and wiring audit script
+└── test/                         # Test suites, multi-site HTML/JSON fixtures, and wiring audit script
 ```
 
 ---

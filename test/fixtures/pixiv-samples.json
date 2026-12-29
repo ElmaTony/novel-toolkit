@@ -1,0 +1,157 @@
+{
+  "series_rich_tw": {
+    "meta": {
+      "id": "91001",
+      "title": "《沙羅雙樹 - 前夜》",
+      "userId": "501",
+      "userName": "繁中作者",
+      "publishedContentCount": 5,
+      "isConcluded": true,
+      "latestNovelId": "910015",
+      "lastPublishedContentTimestamp": 1766900000
+    },
+    "contents": [
+      { "id": "910015", "title": "第二部：《命運執行者》第三章：〈勇者輓歌〉", "series": { "contentOrder": 5, "viewableType": 3 } },
+      { "id": "910014", "title": "《沙羅雙樹－前夜》第二部：《命運執刑者》 第一章：〈完璧〉", "series": { "contentOrder": 4, "viewableType": 3 } },
+      { "id": "910013", "title": "第一部《命運女神》  第四章：命運的齒輪 - 火鐘", "series": { "contentOrder": 3, "viewableType": 3 } },
+      { "id": "910012", "title": "第一部《命運女神》第三章〈歸體〉", "series": { "contentOrder": 2, "viewableType": 3 } },
+      { "id": "910011", "title": "第一部《命運女神》第一章 序幕：遺忘與永恆的監牢", "series": { "contentOrder": 1, "viewableType": 3 } }
+    ],
+    "novels": {
+      "910011": {
+        "id": "910011",
+        "title": "第一部《命運女神》第一章 序幕：遺忘與永恆的監牢",
+        "userId": "501",
+        "userName": "繁中作者",
+        "content": "第一章：〈序幕〉\n\n他下落座於最前排，神情因拉動提琴而沈重，手掌覆在舊琴盒上，遠方傳說中著名的神祇雕像被薄霧覆蓋。\n\n[i:長段回憶引言：\n這情形相當於被囚於高塔，驗算結果趨近於零，幾乎等同於孤島。]",
+        "tags": { "tags": [{ "tag": "繁體中文" }] },
+        "createDate": "2026-12-20T10:00:00+09:00",
+        "wordCount": 120,
+        "xRestrict": 0
+      },
+      "910012": {
+        "id": "910012",
+        "title": "第一部《命運女神》第三章〈歸體〉",
+        "userId": "501",
+        "userName": "繁中作者",
+        "content": "第三章：〈歸體〉\n\n小貓被舔乾後蜷縮在乾布上，大乾后宮的史書與樊於期的傳說靜靜陳列在書架上，於先生正在細讀。\n[uploadedimage:77701-1][uploadedimage:77702]《秘錄》記載如下。",
+        "textEmbeddedImages": {
+          "77701-1": { "urls": { "original": "https://i.pximg.net/img-original/img/77701_p1.png" } },
+          "77702": { "urls": { "1200x1200": "https://i.pximg.net/img-master/img/77702_master.jpg" } }
+        },
+        "tags": { "tags": [{ "tag": "繁體中文" }] },
+        "createDate": "2026-12-21T10:00:00+09:00",
+        "wordCount": 110,
+        "xRestrict": 0
+      },
+      "910013": {
+        "id": "910013",
+        "title": "第一部《命運女神》  第四章：命運的齒輪 - 火鐘",
+        "userId": "501",
+        "userName": "繁中作者",
+        "content": "第四章：〈命運的齒輪 - 火鐘〉\n\n他震驚於鐘樓的巨響，[[rb:星穹>せいきゅう]與[[emphasismark:重點>﹅]在夜空下閃耀。[newpage]翻頁後見[[jumpuri:設定集 > https://example.com/lore]]與[jump:2]。",
+        "tags": { "tags": [{ "tag": "繁體中文" }] },
+        "createDate": "2026-12-22T10:00:00+09:00",
+        "wordCount": 100,
+        "xRestrict": 0
+      },
+      "910014": {
+        "id": "910014",
+        "title": "《沙羅雙樹－前夜》第二部：《命運執刑者》 第一章：〈完璧〉",
+        "userId": "501",
+        "userName": "繁中作者",
+        "content": "《沙羅雙樹－前夜》第二部：《命運執刑者》\n\n第一章：〈完璧〉\n\n新篇由此展開，沈思遠與林乾並肩望向地平線。",
+        "tags": { "tags": [{ "tag": "繁體中文" }] },
+        "createDate": "2026-12-23T10:00:00+09:00",
+        "wordCount": 80,
+        "xRestrict": 0
+      },
+      "910015": {
+        "id": "910015",
+        "title": "第二部：《命運執行者》第三章：〈勇者輓歌〉",
+        "userId": "501",
+        "userName": "繁中作者",
+        "content": "第三章：〈勇者輓歌〉（Elegy of the Brave）\n\n鐘聲落幕，遠山依舊。\n\n———分割线———\n\n第一章·新生（Rebirth）\n\n—— 完 ——\n\nTo be continued...",
+        "tags": { "tags": [{ "tag": "繁體中文" }] },
+        "createDate": "2026-12-24T10:00:00+09:00",
+        "wordCount": 90,
+        "xRestrict": 0
+      }
+    }
+  },
+  "series_mixed_access": {
+    "meta": {
+      "id": "92002",
+      "title": "混排测试系列",
+      "userId": "502",
+      "userName": "作者乙",
+      "publishedContentCount": 6,
+      "isConcluded": false
+    },
+    "contents": [
+      { "id": "920026", "title": "第六卷 1.1 是，委员", "series": { "contentOrder": 6, "viewableType": 3 } },
+      { "id": "920025", "title": null, "textLength": null, "series": { "contentOrder": 5, "viewableType": 2 } },
+      { "id": "920024", "title": null, "textLength": null, "series": { "contentOrder": 4, "viewableType": 3 } },
+      { "id": "920023", "title": null, "textLength": null, "series": { "contentOrder": 3, "viewableType": 3 } },
+      { "id": "920022", "title": "《诺瓦兰特》（单元一 第一章:强劲之力）", "series": { "contentOrder": 2, "viewableType": 3 } },
+      { "id": "920021", "title": "序章 启程", "series": { "contentOrder": 1, "viewableType": 3 } }
+    ],
+    "novels": {
+      "920021": {
+        "id": "920021",
+        "title": "序章 启程",
+        "userId": "502",
+        "userName": "作者乙",
+        "content": "\t“一杯热茶。”她把杯子放到木桌上。\t窗外细雨正缓缓落下。",
+        "tags": { "tags": [] },
+        "createDate": "2026-12-25T10:00:00+09:00",
+        "wordCount": 30,
+        "xRestrict": 0
+      },
+      "920022": {
+        "id": "920022",
+        "title": "《诺瓦兰特》（单元一 第一章:强劲之力）",
+        "userId": "502",
+        "userName": "作者乙",
+        "content": "少年推开学院大门，风声掠过长廊。",
+        "tags": { "tags": [] },
+        "createDate": "2026-12-25T11:00:00+09:00",
+        "wordCount": 20,
+        "xRestrict": 0
+      },
+      "920023": {
+        "id": "920023",
+        "title": "第二章 隐藏篇",
+        "userId": "502",
+        "userName": "作者乙",
+        "content": "登录后可见的 R-18 章节完整正文。",
+        "tags": { "tags": [{ "tag": "R-18" }] },
+        "createDate": "2026-12-25T12:00:00+09:00",
+        "wordCount": 20,
+        "xRestrict": 1
+      },
+      "920024": {
+        "id": "920024",
+        "title": "第三章 隐藏篇续",
+        "userId": "502",
+        "userName": "作者乙",
+        "content": "登录后可见的第二段 R-18 正文。",
+        "tags": { "tags": [{ "tag": "R-18" }] },
+        "createDate": "2026-12-25T13:00:00+09:00",
+        "wordCount": 20,
+        "xRestrict": 1
+      },
+      "920026": {
+        "id": "920026",
+        "title": "第六卷 1.1 是，委员",
+        "userId": "502",
+        "userName": "作者乙",
+        "content": "会议室内安静无声，文件整齐摆在桌面。",
+        "tags": { "tags": [] },
+        "createDate": "2026-12-25T15:00:00+09:00",
+        "wordCount": 20,
+        "xRestrict": 0
+      }
+    }
+  }
+}

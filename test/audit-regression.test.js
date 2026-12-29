@@ -18,6 +18,13 @@ const { CHARS } = require('../src/engine/zh-convert-data');
 const { sleep } = require('../src/engine/async');
 const { AnalysisWorker, isLargeDocument } = require('../src/engine/analysis-worker');
 let pass = 0;
+let completed = false;
+process.on('beforeExit', () => {
+  if (!completed && !process.exitCode) {
+    console.error('FATAL: audit-regression.test.js 未执行完毕即提前退出（存在未决 Promise）');
+    process.exit(1);
+  }
+});
 const eq = (actual, expected, label) => { assert.deepStrictEqual(actual, expected, label); pass++; };
 function load(file, overrides = {}) {
   const filename = path.resolve(__dirname, '..', file);
@@ -4595,7 +4602,12 @@ async function main() {
           return req;
         },
       };
-      await assert.rejects(() => requestHttpBuffer('http://example.com/hang', { timeoutMs: 25, httpModule: fakeHttp22 }), /请求总耗时超时/);
+      const keep22 = setTimeout(() => {}, 250);
+      try {
+        await assert.rejects(() => requestHttpBuffer('http://example.com/hang', { timeoutMs: 25, httpModule: fakeHttp22 }), /请求总耗时超时/);
+      } finally {
+        clearTimeout(keep22);
+      }
       pass++;
       eq(resDestroyed, true, 'http.js 总耗时超时时同步销毁阻塞响应流');
     }
@@ -4633,7 +4645,7 @@ async function main() {
       };
       const zeroCore = new C23Core({ outputRoot: r0Dir, delayMs: 0, fetchPage: async (u) => zeroPages[u.match(/tid=(\d+)/)[1]], log: () => {} });
       const zeroRes = await zeroCore.scrape([pageUrl(10)], { deep: true });
-      eq(zeroRes.files.map((f) => f.slice(0, 15)), ['001_【退役勇者】（0-20完', '002_【退役勇者】（4-10）', '003_【退役勇者】（11-20'], '0起始区间主帖(0-20)排在首位不被甩到末尾');
+      eq(zeroRes.files, ['001_【退役勇者】（0-20完结）作者：kai.txt', '002_【退役勇者】（4-10）.txt', '003_【退役勇者】（11-20完结）.txt'], '0起始区间主帖(0-20)排在首位不被甩到末尾');
       eq(zeroRes.missing, [], '0起始多章主帖+子帖不误报缺章');
     }
     {
@@ -5224,35 +5236,38 @@ async function main() {
       eq((merged261.match(/启程合集/g) || []).length, 1, 'Pixiv 范围章第1~5章与正文首行第一～五章精准消重');
 
       // writeMerged 单条损坏越界路径不炸毁整本合并
-      px26.writer.manifest.series['261'].files[0].file = '../../escape.txt';
-      const rebuilt261 = px26.writeMerged(
+      const entry261 = px26.writer.manifest.series['261'];
+      entry261.files[0].file = '../../escape.txt';
+      const dir261 = px26.writer.safePath(entry261.dir);
+      px26.writeMerged(
         { id: '261', title: '建文测试', userId: '26', userName: '作者26' },
         [
           { id: '2611', order: 1, title: '前言… 楔子' },
           { id: '2612', order: 2, title: '第2章 焚殿' },
         ],
-        [],
-        px26.writer.safePath(px26.writer.manifest.series['261'].dir)
+        dir261,
+        entry261
       );
-      const rebuiltTxt261 = fs.readFileSync(rebuilt261, 'utf8');
-      eq(rebuiltTxt261.includes('焚殿正文。') && rebuiltTxt261.includes('本地缺失'), true, 'writeMerged 单条损坏路径被 try/catch 隔离，其余章节正常合并');
+      const rebuiltTxt261 = fs.readFileSync(path.join(dir261, '_合并.txt'), 'utf8');
+      eq(rebuiltTxt261.includes('焚殿正文。') && rebuiltTxt261.includes('下载失败'), true, 'writeMerged 单条损坏路径被 try/catch 隔离，其余章节正常合并');
     }
     {
-      const msgs26 = [];
       const { ScrapeManager: Sm26 } = load('src/service/scrape.js', {
         vscode: {
-          window: { createOutputChannel: () => ({ appendLine() {}, show() {}, dispose() {} }), showInformationMessage(m) { msgs26.push(m); } },
+          window: { createOutputChannel: () => ({ appendLine() {}, show() {}, dispose() {} }), showInformationMessage() {} },
           workspace: { getConfiguration: () => ({ get: (_k, d) => d }) },
         },
       });
-      const sm26 = new Sm26({ subscriptions: [] });
-      sm26.buildPixiv = async () => ({
+      const sm26 = new Sm26({ subscriptions: [], globalState: { get: (_k, d) => d, update() {} } });
+      sm26.pixivCookie = async () => '';
+      sm26.buildPixivCore = () => ({
+        writer: { manifest: { novels: {}, series: { '1': { title: '同步系列', count: 1, files: [] } } } },
         async checkUpdates() {
           return { updates: [{ id: '1', title: '同步系列', saved: 0 }], failures: [] };
         },
       });
-      await sm26.pixivUpdate();
-      eq(msgs26.some((m) => m.includes('《同步系列》已同步') && !m.includes('新增 0 章')), true, 'ScrapeManager.pixivUpdate 在 saved=0 时提示已同步而非新增 0 章');
+      const upd26 = await sm26.pixivUpdate({ report() {}, finish() {} });
+      eq(upd26.msg.includes('《同步系列》已同步') && !upd26.msg.includes('新增 0 章'), true, 'ScrapeManager.pixivUpdate 在 saved=0 时提示已同步而非新增 0 章');
     }
 
     // 26.5 chapters / transforms / zh-convert：无括号章尾落款过滤、范围章升级 volume、前言…、—— 豁免、说著)/类似於/囚於
@@ -5281,6 +5296,7 @@ async function main() {
     );
   }
 
+  completed = true;
   console.log('===== 审查回归：通过 ' + pass + '，失败 0 =====');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

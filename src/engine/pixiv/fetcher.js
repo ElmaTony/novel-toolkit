@@ -26,10 +26,14 @@ class PixivError extends Error {
 // 可中断 sleep：signal 触发时立即 reject（限速退避 300s 期间点"取消"不再干等）
 const { sleep } = require('../async');
 
-// 接受裸 PHPSESSID 值、键值对、或整段 Cookie 头，统一归一成可直接注入的 Cookie 头
+// 接受裸 PHPSESSID 值（含引号包裹）、键值对、或整段 Cookie 头，统一归一成可直接注入的 Cookie 头
 function extractCookie(input) {
-  const s = String(input || '').replace(/[\r\n\x00-\x1f]+/g, ' ').trim();
+  let s = String(input || '').replace(/[\r\n\x00-\x1f]+/g, ' ').trim();
   if (!s) return '';
+  if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) {
+    const inner = s.slice(1, -1).trim();
+    if (inner && !inner.includes('=') && /^[\w%\-+.~]+$/.test(inner)) return 'PHPSESSID=' + inner;
+  }
   if (!s.includes('=') && /^[\w%\-+.~]+$/.test(s)) return 'PHPSESSID=' + s;
   if (/(?:^|[;\s])PHPSESSID=(?:$|[\s;]|""|'')/i.test(s)) return '';
   const m = s.match(/(?:^|[;\s])PHPSESSID=(?:"([^"\s;]+)"|'([^'\s;]+)'|([^;\s]+))/i);
@@ -144,13 +148,16 @@ class Fetcher {
 
   // 返回 json.body（pixiv ajax 约定 error:false + body）
   async getJson(url) {
+    const startedWithProxy = this._useProxy;
     for (let attempt = 0; ; attempt++) {
       if (this.signal && this.signal.aborted) {
+        if (this.proxy && startedWithProxy && !this._useProxy) this._useProxy = true;
         throw new PixivError('network', '已取消', { url });
       }
       try {
         await this._acquire();
       } catch (e) {
+        if (this.proxy && startedWithProxy && !this._useProxy) this._useProxy = true;
         throw new PixivError('network', (e && e.message) || '已取消', { url });
       }
       let res = null;
@@ -166,12 +173,16 @@ class Fetcher {
 
       if (netErr || res.status >= 500) {
         if (this.signal && this.signal.aborted) {
+          if (this.proxy && startedWithProxy && !this._useProxy) this._useProxy = true;
           throw new PixivError('network', '已取消', { url });
         }
         if (netErr && (netErr.isConfigError || netErr.noRetry)) {
+          if (this.proxy && startedWithProxy && !this._useProxy) this._useProxy = true;
           throw new PixivError('network', netErr.message, { url });
         }
         if (attempt >= this.maxRetries) {
+          // 若请求起初走代理、重试期间临时切直连同样失败，恢复代理通道防止后续章节全部困在不可达直连
+          if (this.proxy && startedWithProxy && !this._useProxy) this._useProxy = true;
           throw new PixivError('network', `网络失败: ${netErr ? netErr.message : 'HTTP ' + res.status}`, { url });
         }
         const waitMs = [3000, 8000, 20000][Math.min(attempt, 2)];
@@ -180,7 +191,10 @@ class Fetcher {
         // 收到 HTTP 5xx 说明当前通道连通正常，同样不翻转
         if (netErr && this.proxy && !(this._useProxy && attempt === 0)) this._flipChannel();
         try { await sleep(waitMs, this.signal); }
-        catch (_) { throw new PixivError('network', '已取消', { url }); }
+        catch (_) {
+          if (this.proxy && startedWithProxy && !this._useProxy) this._useProxy = true;
+          throw new PixivError('network', '已取消', { url });
+        }
         continue;
       }
       if (res.status === 429 || res.status === 412) {

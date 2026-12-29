@@ -28,6 +28,7 @@ function requestHttpBuffer(urlStr, opts = {}) {
     let activeRes = null;
     let tunnelSocket = null;
     let totalTimer = null;
+    let onAbort = null;
     const destroyActiveRes = () => {
       if (activeRes && !activeRes.destroyed && typeof activeRes.destroy === 'function') {
         try { activeRes.destroy(); } catch (_) { /* ignore */ }
@@ -44,6 +45,10 @@ function requestHttpBuffer(urlStr, opts = {}) {
       if (settled) return;
       settled = true;
       if (totalTimer) { clearTimeout(totalTimer); totalTimer = null; }
+      if (signal && onAbort && typeof signal.removeEventListener === 'function') {
+        signal.removeEventListener('abort', onAbort);
+      }
+      onAbort = null;
       if (fn === reject) {
         destroyActiveRes();
         destroyTunnelSocket();
@@ -55,6 +60,16 @@ function requestHttpBuffer(urlStr, opts = {}) {
 
     if (signal && signal.aborted) {
       return done(reject, new Error('已取消'));
+    }
+    if (signal && typeof signal.addEventListener === 'function') {
+      onAbort = () => {
+        const err = new Error('已取消');
+        if (activeTarget && typeof activeTarget.destroy === 'function') {
+          try { activeTarget.destroy(err); } catch (_) { /* ignore */ }
+        }
+        done(reject, err);
+      };
+      signal.addEventListener('abort', onAbort, { once: true });
     }
 
     let u;

@@ -6,19 +6,25 @@
 const cp = require('child_process');
 const path = require('path');
 
-const suites = ['syntax.test.js', 'engine.test.js', 'cool18-core.test.js', 'panel.test.js', 'panel-host.test.js', 'batch.test.js', 'commands.test.js', 'audit-regression.test.js'];
+const suites = ['syntax.test.js', 'engine.test.js', 'cool18-core.test.js', 'site-samples.test.js', 'panel.test.js', 'panel-host.test.js', 'batch.test.js', 'commands.test.js', 'audit-regression.test.js'];
 let failed = 0;
 
 for (const s of suites) {
   const r = cp.spawnSync(process.execPath, [path.join(__dirname, s)], { encoding: 'utf8' });
-  console.log('== ' + s + ' → ' + (r.status === 0 ? 'PASS' : 'FAIL'));
-  if (r.stdout) {
-    process.stdout.write(r.stdout);
+  const out = r.stdout || '';
+  const hasCompletionSummary = /通过|PASS/.test(out);
+  const ok = r.status === 0 && hasCompletionSummary;
+  console.log('== ' + s + ' → ' + (ok ? 'PASS' : 'FAIL'));
+  if (out) {
+    process.stdout.write(out);
   }
   if (r.stderr) {
     process.stderr.write(r.stderr);
   }
-  if (r.status !== 0) {
+  if (r.status === 0 && !hasCompletionSummary) {
+    console.error('✗ 套件以退出码 0 结束但未输出完成汇总（疑似未决 Promise 静默提前退出）: ' + s);
+  }
+  if (!ok) {
     failed++;
   }
 }
