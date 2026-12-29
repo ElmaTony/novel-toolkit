@@ -11,6 +11,8 @@ const { Api } = require('./api');
 const { renderContent } = require('./render');
 const { Writer, sanitizeName } = require('./writer');
 const { parseInput } = require('./parseInput');
+const { cnNumeral, foldFW } = require('../cool18/parse');
+const { t2s, MODES: T2S_MODES } = require('../zh-convert');
 
 const pad3 = (n) => String(n).padStart(3, '0');
 const novelUrl = (id) => `https://www.pixiv.net/novel/${id}`;
@@ -52,31 +54,54 @@ function emptyContentHint(novel) {
 
 const isR18FailRecord = (f) => !!(f && f.kind === 'empty' && (f.r18Hidden === true || /R-18\s*(?:章节|作品)/.test(f.message || '')));
 
-// 章节名行: 已带章节标记（支持开头带书名括号如【书名】第X章、第X章/话/卷/巻/幕/篇…、序章/前言/楔子/前篇/前編/间章/番外/番外編/外伝/あとがき、繁体終章/最終話/後記/尾聲/節/話、Chapter/Episode/EP./Ch./Part/Act/Scene/Stage/Prologue/Epilogue/Interlude）就用原标题, 否则补成 "第N话 标题"
-const CHAPTER_MARK_RE = /^\s*(?:[\[【《（(][^\]】》）)\n]{1,36}[\]】》）)]\s*)?(?:[\[【（(]\s*)?(?:第\s*[〇零一二三四五六七八九十百千万萬两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖拾佰仟0-9０-９]+\s*[章节節卷巻回部集话話幕篇]|[卷巻][〇零一二三四五六七八九十百千万萬两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖拾佰仟0-9０-９]+|序章|序言|前言|楔子|引子|尾声|后记|终章|最终章|最終章|最终话|最終話|番外編|番外编|番外|終章|後記|尾聲|前传|前傳|后传|後傳|前篇|中篇|后篇|後篇|上篇|下篇|前編|中編|後編|上編|下編|间章|間章|幕间|幕間|外传|外傳|外伝|プロローグ|エピローグ|あとがき|(?:chapter|episode|ep\.?|ch\.?|part|act\.?|scene\.?|stage\.?)\s*\d+(?:\.\d+)?|(?:prologue|epilogue|interlude)(?=$|[\s:：\-—–]))/i;
+// 章节名行: 已带章节标记（支持开头带书名括号如【书名】第X章、第X章/话/卷/巻/幕/篇及范围章如第1~5章…、序章/前言/楔子/前篇/前編/间章/番外/番外編/外伝/あとがき、繁体終章/最終話/後記/尾聲/節/話、Chapter/Episode/EP./Ch./Part/Act/Scene/Stage/Prologue/Epilogue/Interlude）就用原标题, 否则补成 "第N话 标题"
+const PIXIV_NUM_CHARS = '〇零一二三四五六七八九十百千万萬两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖拾佰仟0-9０-９';
+const CHAPTER_MARK_RE = new RegExp('^\\s*(?:[\\[【《（(][^\\]】》）)\\n]{1,36}[\\]】》）)]\\s*)?(?:[\\[【（(]\\s*)?(?:第\\s*[' + PIXIV_NUM_CHARS + ']+(?:\\s*[-~～至到]+\\s*第?\\s*[' + PIXIV_NUM_CHARS + ']+)?\\s*[章节節卷巻回部集话話幕篇]|[卷巻][' + PIXIV_NUM_CHARS + ']+|序章|序言|前言|楔子|引子|尾声|后记|终章|最终章|最終章|最终话|最終話|番外編|番外编|番外|終章|後記|尾聲|前传|前傳|后传|後傳|前篇|中篇|后篇|後篇|上篇|下篇|前編|中編|後編|上編|下編|间章|間章|幕间|幕間|外传|外傳|外伝|プロローグ|エピローグ|あとがき|(?:chapter|episode|ep\\.?|ch\\.?|part|act\\.?|scene\\.?|stage\\.?)\\s*\\d+(?:\\.\\d+)?|(?:prologue|epilogue|interlude)(?=$|[\\s:：\\-—–…⋯]))', 'i');
 const HEAD_VOL_PREFIX_RE = /^\s*(?:[\[【《（(][^\]】》）)\n]{1,36}[\]】》）)]\s*)?(?:[\[【（(]\s*)?(?:第\s*[〇零一二三四五六七八九十百千万萬两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖拾佰仟0-9０-９]{1,9}\s*[卷巻部]|[卷巻][〇零一二三四五六七八九十百千万萬两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖拾佰仟0-9０-９]{1,9})(?:(?:\s*[·・：:—–\-|｜/／]\s*|\s+)(?!第\s*[〇零一二三四五六七八九十百千万萬两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖拾佰仟0-9０-９]{1,9}\s*[章节節回话話幕篇])[^。！？；\n\s·・｜|/／]{1,20}|\s*[《【（(][^》】）)\n]{1,24}[》】）)])?(?:\s*[·・：:—–\-|｜/／]\s*|\s+)(?=(?:[\[【（(]\s*)?(?:第\s*[〇零一二三四五六七八九十百千万萬两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖拾佰仟0-9０-９]{1,9}\s*[章节節回话話幕篇]|(?:chapter|episode|ep\.?|ch\.?|part|act\.?)\s*\d+))/i;
+const HEAD_BOOK_PREFIX_RE = new RegExp('^\\s*[【《](?!\\s*(?:第\\s*[' + PIXIV_NUM_CHARS + ']{1,9}\\s*[章节節卷巻回部集话話幕篇]|[卷巻][' + PIXIV_NUM_CHARS + ']{1,9}))[^】》\\n]{1,36}[】》]\\s*');
+const NORM_CHAP_TOKEN_RE = new RegExp('第\\s*([' + PIXIV_NUM_CHARS + ']{1,9})(?:\\s*[-~～至到]+\\s*第?\\s*([' + PIXIV_NUM_CHARS + ']{1,9}))?\\s*([章节節卷巻回部集话話幕篇])', 'g');
+
+function normalizeChapComparable(s) {
+  const simp = t2s(foldFW(String(s || '')), { mode: T2S_MODES.STRICT });
+  const toN = (raw) => (/^\d+$/.test(raw) ? Number(raw) : cnNumeral(raw));
+  return simp.replace(NORM_CHAP_TOKEN_RE, (full, numRaw, endRaw, unit) => {
+    const n = toN(numRaw);
+    const normUnit = unit === '節' ? '节' : unit === '話' ? '话' : unit === '巻' ? '卷' : unit;
+    if (n <= 0) return full;
+    if (endRaw) {
+      const m = toN(endRaw);
+      return m > 0 ? ('第' + n + '~' + m + normUnit) : full;
+    }
+    return '第' + n + normUnit;
+  });
+}
 
 function dedupeChapterPayload(headLine, novelTitle, renderedText) {
   const bodyTrimmedStart = renderedText.replace(/^\n+/, '');
   const nlIdx = bodyTrimmedStart.indexOf('\n');
   const firstBodyLine = (nlIdx >= 0 ? bodyTrimmedStart.slice(0, nlIdx) : bodyTrimmedStart).trim();
+  const restBody = nlIdx >= 0 ? bodyTrimmedStart.slice(nlIdx + 1).replace(/^\n+/, '') : '';
   const normHead = (s) => String(s || '').trim().replace(/[\s\u3000]+/g, ' ');
-  const looseKey = (s) => String(s || '').replace(/[\s\u3000，,、：:·・—–\-|｜/／【】\[\]（）()《》]/g, '').toLowerCase();
+  const looseKey = (s) => normalizeChapComparable(s).replace(/[\s\u3000，,、：:·・—–\-|｜/／【】\[\]（）()《》「」『』]/g, '').toLowerCase();
   const normFirst = normHead(firstBodyLine);
   if (!normFirst) return headLine + '\n\n' + renderedText;
   if (normFirst === normHead(headLine) || (CHAPTER_MARK_RE.test(firstBodyLine) && normFirst === normHead(novelTitle))) {
     return bodyTrimmedStart;
   }
+  const kFirst = looseKey(firstBodyLine);
   if (CHAPTER_MARK_RE.test(firstBodyLine)) {
-    const strippedHead = headLine.replace(HEAD_VOL_PREFIX_RE, '').replace(/\s*[\]】）)]\s*$/, '').trim();
-    const kFirst = looseKey(firstBodyLine);
+    const strippedVol = headLine.replace(HEAD_VOL_PREFIX_RE, '').replace(/\s*[\]】）)]\s*$/, '').trim();
+    const strippedBook = headLine.replace(HEAD_BOOK_PREFIX_RE, '').trim();
     const kHead = looseKey(headLine);
-    const kStripped = looseKey(strippedHead);
-    if (kFirst && (kFirst === kHead || (kStripped && kFirst === kStripped))) {
-      // 保留含卷前缀的完整 headLine，去掉正文首行重复标题及其紧随空行
-      const restBody = nlIdx >= 0 ? bodyTrimmedStart.slice(nlIdx + 1).replace(/^\n+/, '') : '';
+    const kStrippedVol = looseKey(strippedVol);
+    const kStrippedBook = looseKey(strippedBook);
+    if (kFirst && (kFirst === kHead || (kStrippedVol && kFirst === kStrippedVol) || (kStrippedBook && kFirst === kStrippedBook))) {
+      // 保留含卷/书名前缀或规范数字格式的完整 headLine，去掉正文首行重复标题及其紧随空行
       return restBody ? (headLine + '\n\n' + restBody) : headLine;
     }
+  } else if (restBody && kFirst && (kFirst.length >= 2 || firstBodyLine === String(novelTitle || '').trim()) && kFirst === looseKey(novelTitle)) {
+    // 网页标题不含章节号（如“雨夜邂逅”被规范为“第1话 雨夜邂逅”）且正文首行重复写了相同标题时，去掉重复首行
+    return headLine + '\n\n' + restBody;
   }
   return headLine + '\n\n' + renderedText;
 }
@@ -239,8 +264,30 @@ class PixivCore {
     let seriesEnteredWritePhase = false;
     try {
     seriesEnteredWritePhase = true;
-    if (!chapters.length) this.log(`系列 ${seriesId} 没有可下载的章节`);
     let entry = this.writer.manifest.series[seriesId];
+    if (!chapters.length) {
+      if (!entry) {
+        const hasCookieNow = !!(this.fetcher && this.fetcher.cookie);
+        const hint = meta.publishedContentCount > 0 && !hasCookieNow
+          ? `（系列标示共 ${meta.publishedContentCount} 章但未返回可见章节，可能为 R-18 或登录限定，请设置有效 Cookie 后重试）`
+          : '';
+        this.log(`系列 ${seriesId} 没有可下载的章节${hint}`);
+        return {
+          type: 'series',
+          id: seriesId,
+          title: meta.title,
+          author: meta.userName,
+          total: 0,
+          saved: 0,
+          skipped: 0,
+          failures: [],
+          savedChapterIds: [],
+          allChapterIds: [],
+          mergedFile: '',
+        };
+      }
+      this.log(`系列 ${seriesId} 没有可下载的章节`);
+    }
     const legacy = !entry || !entry.dir;
     let dir = null;
     if (entry && entry.dir) {
@@ -629,12 +676,12 @@ class PixivCore {
       const rec = byId.get(String(ch.id));
       const order = (rec && rec.order) || ch.order;
       const title = (rec && rec.title) || `第${order}话`;
-      // 仅对已落盘记录定位文件路径（优先 rec.file，其次当前 dir 内路径），避免改名系列遇失败章时调 writer.chapterPath 凭空新建空目录
-      const file = rec
-        ? (rec.file ? this.writer.safePath(rec.file) : this.writer.safePath(path.join(dir, pad3(Math.max(1, Math.min(999999, Math.floor(Number(order)) || 1))) + ' ' + sanitizeName(title) + '.txt')))
-        : '';
       parts.push('');
       try {
+        // 仅对已落盘记录定位文件路径（优先 rec.file，其次当前 dir 内路径），移入 try 内防单条损坏路径炸毁整本合并
+        const file = rec
+          ? (rec.file ? this.writer.safePath(rec.file) : this.writer.safePath(path.join(dir, pad3(Math.max(1, Math.min(999999, Math.floor(Number(order)) || 1))) + ' ' + sanitizeName(title) + '.txt')))
+          : '';
         if (!file) throw new Error('chapter missing');
         // 章节文件自带章节名首行，直接拼接即可（剥除可能存在的 UTF-8 BOM）
         const text = fs.readFileSync(file, 'utf8');

@@ -548,7 +548,7 @@ class ScrapeManager {
     const msg = controller.signal.aborted ? '更新检查已取消，已完成进度已保存'
       : authError ? '更新检查失败：Cookie 缺失或已失效'
       : failures.length ? '更新检查有 ' + failures.length + ' 项失败，详见日志' + (updates.length ? '；已处理 ' + updates.length + ' 个系列' : '')
-      : updates.length ? '更新完成：' + updates.map(u => '《' + u.title + '》新增 ' + u.saved + ' 章').join('、')
+      : updates.length ? '更新完成：' + updates.map(u => '《' + u.title + '》' + (Number(u.saved) > 0 ? '新增 ' + u.saved + ' 章' : '已同步')).join('、')
       : '全部已抓系列均无更新';
     this.task(false, msg);
     reporter && reporter.finish({ updates }, msg);

@@ -5067,6 +5067,220 @@ async function main() {
     );
   }
 
+  // ── 26. v0.20.21 双站线上深度审查与核心引擎回归 ──
+  {
+    const c26P = require('../src/engine/cool18/parse');
+    const { Cool18Core: C26Core, buildMergedName: buildM26, findGaps: fg26 } = require('../src/engine/cool18/core');
+    const { PixivCore: PxCore26 } = require('../src/engine/pixiv/index');
+    const { t2s: t2s26 } = require('../src/engine/zh-convert');
+
+    // 26.1 cool18 半角缩进硬折行合并 + 保留元信息/章节/分隔线 + 短诗歌防误伤
+    const asciiWrappedHtml = [
+      '【新婚妻子同人-员工福利】（31）',
+      '作者：秋明老司机',
+      '',
+      '    他低头看着窗外逐渐暗下来的天色，心里忽然涌起一阵难以言说的情绪，于是轻声说道：“今天',
+      '晚上你早点回去休息吧。”',
+      '    她站在门廊下微微一愣，随后抬起眼帘露出一抹浅淡的微笑，伸手整理了一下被夜风吹乱的长',
+      '发，轻声回应着刚才的话语。',
+      '第一章 深夜归来',
+      '------',
+      '    夜色深沉，街灯把两个人的影子拉得很长。',
+    ].join('\n');
+    const asciiMerged = c26P.bodyToText(asciiWrappedHtml, { cleanAds: false });
+    eq(
+      asciiMerged,
+      [
+        '【新婚妻子同人-员工福利】（31）',
+        '作者：秋明老司机',
+        '    他低头看着窗外逐渐暗下来的天色，心里忽然涌起一阵难以言说的情绪，于是轻声说道：“今天晚上你早点回去休息吧。”',
+        '    她站在门廊下微微一愣，随后抬起眼帘露出一抹浅淡的微笑，伸手整理了一下被夜风吹乱的长发，轻声回应着刚才的话语。',
+        '第一章 深夜归来',
+        '------',
+        '    夜色深沉，街灯把两个人的影子拉得很长。',
+      ].join('\n'),
+      'cool18 bodyToText 合并半角缩进硬折行并保留元信息、章节头与分隔线'
+    );
+    eq(
+      c26P.bodyToText('    窗前明月光\n疑是地上霜\n    举头望明月\n低头思故乡', { cleanAds: false }),
+      '    窗前明月光\n疑是地上霜\n    举头望明月\n低头思故乡',
+      'cool18 bodyToText 对短行诗歌不误触发半角硬折行合并'
+    );
+
+    // 26.2 cool18 含空格作者标签、笔名含「作家」保护、主标题区【】优先、无括号紧贴区间/尾标签清理、跨卷番外防误报缺卷与错拼范围
+    eq(buildM26([{ key: c26P.chapterKey('【天香世家】（1-10）作 者：修道', 1), t: { title: '【天香世家】（1-10）作 者：修道', author: '搬运工' } }]), '天香世家【1-10】作者：修道.txt', 'buildMergedName 识别带空格「作 者：」不回退搬运工');
+    eq(buildM26([{ key: c26P.chapterKey('【小伙闯女校】（1）作者：小作家', 2), t: { title: '【小伙闯女校】（1）作者：小作家', author: '搬运工' } }]), '小伙闯女校【1-1】作者：小作家.txt', 'buildMergedName 保护笔名「小作家」不被协作者规则误截断');
+    eq(buildM26([{ key: c26P.chapterKey('【测试书】（1）作者：张三 续写：李四', 3), t: { title: '【测试书】（1）作者：张三 续写：李四', author: '搬运工' } }]), '测试书【1-1】作者：张三.txt', 'buildMergedName 仍截断以空格分隔的协作者尾部');
+    eq(c26P.extractExplicitBookTitle('【顽石录】第二十八章 波谲云诡探琉璃 - 【神秘书生】'), '顽石录', 'extractExplicitBookTitle 优先选取章节/破折号前主标题区【】');
+    eq(buildM26([{ key: c26P.chapterKey('【顽石录】第二十八章 波谲云诡探琉璃 - 【神秘书生】', 4), t: { title: '【顽石录】第二十八章 波谲云诡探琉璃 - 【神秘书生】', author: '搬运工' } }]), '顽石录【28-28】作者：搬运工.txt', 'buildMergedName 不被后半段更长作者【】覆盖书名');
+    eq(buildM26([{ key: c26P.chapterKey('别墅里隐藏的秘密1-10（轻微NTR，偏纯爱）', 5), t: { title: '别墅里隐藏的秘密1-10（轻微NTR，偏纯爱）', author: 'up' } }]), '别墅里隐藏的秘密（轻微NTR，偏纯爱）【1-10】作者：up.txt', 'buildMergedName 剥除紧贴区间且不在括号前残留多余下划线');
+    eq(buildM26([{ key: c26P.chapterKey('糾結的背德之吻 5-8章 「 NTL」「NTR」', 6), t: { title: '糾結的背德之吻 5-8章 「 NTL」「NTR」', author: 'up' } }]), '糾結的背德之吻【5-8】作者：up.txt', 'buildMergedName 剥除末尾短英文「NTL」「NTR」标签');
+    {
+      const mixedVolItems = [
+        { key: [0, 102, 0, 10, 102], cover: { vol: 0, a: 102, b: 102 }, t: { title: '【师尊，你的剑拿稳点！】（102） 作者：怪医', author: '怪医' } },
+        { key: [2, 14, 0, 11, 15], cover: { vol: 2, a: 14, b: 15 }, t: { title: '【师尊，你的剑拿稳点！】第二卷 番外：师徒禁忌（14-15） 作者：怪医', author: '怪医' } },
+      ];
+      eq(fg26(mixedVolItems), [], 'findGaps 存在 vol=0 正文时不误报第 1 卷整卷缺失');
+      eq(buildM26(mixedVolItems), '师尊，你的剑拿稳点！【102-102】作者：怪医.txt', 'buildMergedName 跨卷混排显式番外卷时按主卷算章号不拼成【14-102】');
+    }
+
+    // 26.3 cool18 （30终 上/下）、】下完、IF 篇、上、中部序、结局排无编号番外前、红包通知与用户名数字防误吞、6park 路径
+    eq(c26P.chapterKey('【被染绿的幸福】（30终 上）', 1), [0, 30, 1, 1, 30], 'chapterKey 识别（30终 上）为第 30 章部序 1');
+    eq(c26P.chapterKey('【被染绿的幸福】（30终 下）', 2), [0, 30, 3, 2, 30], 'chapterKey 识别（30终 下）为第 30 章部序 3');
+    eq(buildM26([{ key: [0, 30, 1, 1, 30], t: { title: '【被染绿的幸福】（30终 上）作者：甲', author: '甲' } }]), '被染绿的幸福【30-30】作者：甲.txt', 'buildMergedName 不把（30终 上）误判为完结');
+    eq(buildM26([
+      { key: [0, 30, 1, 1, 30], t: { title: '【被染绿的幸福】（30终 上）作者：甲', author: '甲' } },
+      { key: [0, 30, 3, 2, 30], t: { title: '【被染绿的幸福】（30终 下）作者：甲', author: '甲' } },
+    ]), '被染绿的幸福【完】作者：甲.txt', 'buildMergedName 识别（30终 下）为完结');
+    eq(c26P.chapterKey('【返妻计划】下完', 3), [0, 0, 3, 3, 0], 'chapterKey 识别】下完部序 3');
+    eq(buildM26([{ key: [0, 0, 3, 3, 0], t: { title: '【返妻计划】下完', author: '甲' } }]), '返妻计划【完】作者：甲.txt', 'buildMergedName 识别】下完为完结');
+    eq(c26P.chapterKey('【某书】（IF篇 1-2）', 4), [c26P.EXTRA_VOL, 1, 0, 4, 2], 'chapterKey 将 IF 篇隔离至 EXTRA_VOL');
+    eq(c26P.chapterKey('【某书】（番外：入园仪式 上、中）', 5), [c26P.EXTRA_VOL, 0, 1, 5, 0], 'chapterKey 识别上、中多部序连写并保留起始部序 1');
+    eq(c26P.chapterKey('(^-^) flz3721 领取了4.79金豆的幸运红包！', 6), [1e9, 0, 0, 6, 0], 'chapterKey 对系统红包通知帖不提取用户名数字 3721');
+    eq(c26P.chapterKey('【测试书】u71oz', 7), [1e9, 0, 0, 7, 0], 'chapterKey 裸数字兜底不提取字母粘连数字 u71oz');
+    eq(c26P.parseEntries('https://www.6park.com/bbs4/index.php?app=forum&act=threadview&tid=123456'), ['https://www.cool18.com/bbs4/index.php?app=forum&act=threadview&tid=123456'], 'parseEntries 兼容 6park.com/bbsX 板块路径');
+    {
+      const ordDir = folder('c26-ending-before-extra');
+      const wrap26 = (title, body, rootid = 700) =>
+        '<h1 class="main-title">' + title + '</h1>送交者: <a>作者</a> 于 2026-12-28 10:00' +
+        '<div id="content-section"><pre>' + body + '</pre></div><ul class="thread-list"></ul><input type="hidden" name="rootid" value="' + rootid + '"/>';
+      const pages26 = {
+        700: wrap26('【测试结局】（1）', '　　第一章正文。'),
+        701: wrap26('【测试结局】（番外）', '　　番外正文。'),
+        702: wrap26('【测试结局】（大结局）', '　　大结局正文。'),
+      };
+      const tree26 = [
+        { tid: '701', uid: '1', username: '作者', size: '5000', subject: '【测试结局】（番外）' },
+        { tid: '702', uid: '1', username: '作者', size: '6000', subject: '【测试结局】（大结局）' },
+        { tid: '703', uid: '2', username: 'flz3721', size: '0', subject: '(^-^) flz3721 领取了4.79金豆的幸运红包！' },
+        { tid: '704', uid: '3', username: 'user3', size: '0', subject: '给 作者 赠送一对小黄人！' },
+      ];
+      const core26 = new C26Core({
+        outputRoot: ordDir,
+        delayMs: 0,
+        fetchPage: async (u) => (u.includes('achildlist') ? JSON.stringify(tree26) : pages26[u.match(/tid=(\d+)/)[1]]),
+        log: () => {},
+      });
+      const res26 = await core26.scrape([pageUrl(700)], { deep: true });
+      eq(res26.files, ['001_【测试结局】（1）.txt', '002_【测试结局】（大结局）.txt', '003_【测试结局】（番外）.txt'], 'EXTRA_VOL 中独立大结局排在无编号番外之前且过滤红包与小黄人通知');
+
+      // 从红包子帖反查主帖时，剔除空正文系统红包通知帖
+      const redDir = folder('c26-redpacket-seed');
+      const redPages = {
+        800: wrap26('【金陵往事】（100章）作者：方鸿渐', '　　试读正文。', 800),
+        801: wrap26('(^-^) flz3721 领取了4.79金豆的幸运红包！', '', 800),
+      };
+      const redCore = new C26Core({
+        outputRoot: redDir,
+        delayMs: 0,
+        fetchPage: async (u) => (u.includes('achildlist') ? '[]' : redPages[u.match(/tid=(\d+)/)[1]]),
+        log: () => {},
+      });
+      const redRes = await redCore.scrape([pageUrl(801)], { deep: true });
+      eq(redRes.files, ['001_【金陵往事】（100章）作者：方鸿渐.txt'], '从红包通知子帖反查主帖后自动剔除空正文系统通知帖');
+    }
+
+    // 26.4 Pixiv 范围章、多维首行消重、首次空章节不建脏目录、writeMerged 单条坏路径隔离、pixivUpdate 0 新增同步提示
+    {
+      const px26Root = folder('px26-series');
+      const px26Logs = [];
+      const px26 = new PxCore26({ outputRoot: px26Root, saveUrlNote: false, log: (m) => px26Logs.push(m) });
+      // 首次抓取空章节系列不创建目录和 0 章 manifest
+      px26.api.seriesAll = async () => ({
+        meta: { id: '260', title: '空系列', userId: '26', userName: '作者26', publishedContentCount: 5 },
+        chapters: [],
+      });
+      const emptyRes26 = await px26.downloadSeries('260');
+      eq([emptyRes26.total, !!px26.writer.manifest.series['260'], fs.readdirSync(px26Root).length], [0, false, 0], 'Pixiv 首次抓取空章节系列不创建空目录与 0 章脏记录');
+      eq(px26Logs.some((l) => l.includes('可能为 R-18 或登录限定')), true, 'Pixiv 首次空章节系列且 publishedContentCount>0 输出清晰提示');
+
+      // 范围章、简繁/数字格式差异、纯书名前缀、无章号首行消重
+      px26.api.seriesAll = async () => ({
+        meta: { id: '261', title: '建文测试', userId: '26', userName: '作者26', publishedContentCount: 5 },
+        chapters: [
+          { id: '2611', order: 1, title: '前言… 楔子' },
+          { id: '2612', order: 2, title: '第2章 焚殿' },
+          { id: '2613', order: 3, title: '【红楼同人】第3章 惊变' },
+          { id: '2614', order: 4, title: '雨夜邂逅' },
+          { id: '2615', order: 5, title: '第1~5章 启程合集' },
+        ],
+      });
+      px26.api.novel = async (id) => {
+        const map = {
+          '2611': { id, title: '前言… 楔子', userId: '26', userName: '作者26', content: '前言正文。', tags: [] },
+          '2612': { id, title: '第2章 焚殿', userId: '26', userName: '作者26', content: '第二章　焚殿\n\n焚殿正文。', tags: [] },
+          '2613': { id, title: '【红楼同人】第3章 惊变', userId: '26', userName: '作者26', content: '第三章 惊变\n\n惊变正文。', tags: [] },
+          '2614': { id, title: '雨夜邂逅', userId: '26', userName: '作者26', content: '雨夜邂逅\n\n雨夜正文。', tags: [] },
+          '2615': { id, title: '第1~5章 启程合集', userId: '26', userName: '作者26', content: '第一～五章 启程合集\n\n第一章 起\n正文。', tags: [] },
+        };
+        return map[id];
+      };
+      const res261 = await px26.downloadSeries('261');
+      const merged261 = fs.readFileSync(res261.mergedFile, 'utf8');
+      eq(merged261.includes('第1话 前言') || merged261.includes('第5话 第1~5章'), false, 'Pixiv 前言… 与第1~5章范围章不重复拼接第N话');
+      eq((merged261.match(/焚殿/g) || []).length, 2, 'Pixiv 跨阿拉伯/中文数字（第2章 vs 第二章）精准消重不双写标题');
+      eq((merged261.match(/惊变/g) || []).length, 2, 'Pixiv 纯书名前缀【红楼同人】第3章与正文第三章精准消重');
+      eq((merged261.match(/雨夜邂逅/g) || []).length, 1, 'Pixiv 无章号标题与正文首行重复标题精准消重');
+      eq((merged261.match(/启程合集/g) || []).length, 1, 'Pixiv 范围章第1~5章与正文首行第一～五章精准消重');
+
+      // writeMerged 单条损坏越界路径不炸毁整本合并
+      px26.writer.manifest.series['261'].files[0].file = '../../escape.txt';
+      const rebuilt261 = px26.writeMerged(
+        { id: '261', title: '建文测试', userId: '26', userName: '作者26' },
+        [
+          { id: '2611', order: 1, title: '前言… 楔子' },
+          { id: '2612', order: 2, title: '第2章 焚殿' },
+        ],
+        [],
+        px26.writer.safePath(px26.writer.manifest.series['261'].dir)
+      );
+      const rebuiltTxt261 = fs.readFileSync(rebuilt261, 'utf8');
+      eq(rebuiltTxt261.includes('焚殿正文。') && rebuiltTxt261.includes('本地缺失'), true, 'writeMerged 单条损坏路径被 try/catch 隔离，其余章节正常合并');
+    }
+    {
+      const msgs26 = [];
+      const { ScrapeManager: Sm26 } = load('src/service/scrape.js', {
+        vscode: {
+          window: { createOutputChannel: () => ({ appendLine() {}, show() {}, dispose() {} }), showInformationMessage(m) { msgs26.push(m); } },
+          workspace: { getConfiguration: () => ({ get: (_k, d) => d }) },
+        },
+      });
+      const sm26 = new Sm26({ subscriptions: [] });
+      sm26.buildPixiv = async () => ({
+        async checkUpdates() {
+          return { updates: [{ id: '1', title: '同步系列', saved: 0 }], failures: [] };
+        },
+      });
+      await sm26.pixivUpdate();
+      eq(msgs26.some((m) => m.includes('《同步系列》已同步') && !m.includes('新增 0 章')), true, 'ScrapeManager.pixivUpdate 在 saved=0 时提示已同步而非新增 0 章');
+    }
+
+    // 26.5 chapters / transforms / zh-convert：无括号章尾落款过滤、范围章升级 volume、前言…、—— 豁免、说著)/类似於/囚於
+    const rangeAndCloseLines = [
+      '前言…  英靈: 鷹山千翼',
+      '第一章 始',
+      '第一章 全章完',
+      '第二章 续',
+      '第二章　完',
+      '第1~5章 合集',
+      '第一章 重开',
+      '第二章 再续',
+      '第28章 完',
+    ];
+    const rcEnts = chapters.chapterEntries(rangeAndCloseLines);
+    eq(rcEnts.map((e) => [e.line, e.kind]), [[0, 'chapter'], [1, 'chapter'], [3, 'chapter'], [5, 'volume'], [6, 'chapter'], [7, 'chapter'], [8, 'chapter']], 'chapters 过滤无括号同号章尾落款与全章完、升级范围章为 volume、保留独立第28章 完与前言…');
+    eq(chapters.chapterNumber('第6~10章 征途'), null, 'chapterNumber 对范围章返回 null 不污染编号序列');
+    eq(chapters.chapterGaps(['第一章 起', '第二章 承', '第3~4章 合集', '第三章 转', '第四章 合']).totalDuplicates, 0, 'chapterGaps 含范围章合集头零重复零乱序');
+    eq(transforms.scanLines(['第6~10章 合集说明']).mid, [], 'transforms.scanLines 豁免范围章号分隔空格');
+    eq(transforms.isShortPunctLine('——', 2), false, 'transforms.isShortPunctLine 豁免双破折号 —— 场景分隔符');
+    eq(transforms.isShortPunctLine('—', 2), true, 'transforms.isShortPunctLine 继续拦截单个破折号 — 残留');
+    eq(
+      t2s26('他帶著情緒似的說著)，這情況類似於被囚於高塔、陷於絕境、蒙於鼓裡；於先生與樊於期著書立說，白雪覆蓋一片狼藉。'),
+      '他带着情绪似的说着)，这情况类似于被囚于高塔、陷于绝境、蒙于鼓里；於先生与樊於期著书立说，白雪覆盖一片狼藉。',
+      'zh-convert 精准收敛说著)/类似於/囚於/陷於/蒙於并保护於先生/樊於期/著书/覆盖/狼藉'
+    );
+  }
+
   console.log('===== 审查回归：通过 ' + pass + '，失败 0 =====');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });
