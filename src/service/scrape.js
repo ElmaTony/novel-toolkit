@@ -401,6 +401,7 @@ class ScrapeManager {
       else failures.push('任务异常: ' + ((e && e.message) || e));
     } finally {
       this.active = null;
+      this.snapshotCache = null;
       this.releaseToken(tokenLink);
     }
     const out = { saved, failures, aborted: controller.signal.aborted, authError, outDir };
@@ -529,6 +530,7 @@ class ScrapeManager {
       this.log('增量更新异常: ' + ((e && e.message) || e));
     } finally {
       this.active = null;
+      this.snapshotCache = null;
       this.releaseToken(tokenLink);
     }
     if (emptyManifestMsg) {
@@ -580,14 +582,16 @@ class ScrapeManager {
             const failList = Array.isArray(e.failed) ? e.failed : [];
             const restrictedCount = failList.filter((f) => f && f.kind === 'restricted').length;
             const r18HiddenCount = failList.filter((f) => f && f.kind === 'empty' && (f.r18Hidden === true || /R-18\s*(?:章节|作品)/.test(f.message || ''))).length;
+            const loginOnlyCount = failList.filter((f) => f && f.kind === 'empty' && !(f.r18Hidden === true || /R-18\s*(?:章节|作品)/.test(f.message || '')) && (f.loginOnly === true || /登录限定作品/.test(f.message || ''))).length;
             const actionableFailures = failList.length - restrictedCount;
             const restrictedOnly = restrictedCount > 0 && !e.aborted && actionableFailures === 0 && (savedLen + restrictedCount) >= totalLen;
-            const r18HiddenOnly = !restrictedOnly && r18HiddenCount > 0 && !e.aborted && (failList.length - restrictedCount - r18HiddenCount) === 0 && (savedLen + restrictedCount + r18HiddenCount) >= totalLen;
+            const r18HiddenOnly = !restrictedOnly && r18HiddenCount > 0 && !e.aborted && (failList.length - restrictedCount - r18HiddenCount - loginOnlyCount) === 0 && (savedLen + restrictedCount + r18HiddenCount + loginOnlyCount) >= totalLen;
+            const loginOnlyOnly = !restrictedOnly && !r18HiddenOnly && loginOnlyCount > 0 && !e.aborted && (failList.length - restrictedCount - loginOnlyCount) === 0 && (savedLen + restrictedCount + loginOnlyCount) >= totalLen;
             const ts = e.fetchedAt ? Date.parse(e.fetchedAt) : NaN;
-            return { id, title: e.title || id, author: e.author || '', count, restrictedOnly, restrictedCount, r18HiddenOnly, r18HiddenCount, _ts: Number.isFinite(ts) ? ts : -Infinity, _idx: idx };
+            return { id, title: e.title || id, author: e.author || '', count, restrictedOnly, restrictedCount, r18HiddenOnly, r18HiddenCount, loginOnlyOnly, loginOnlyCount, _ts: Number.isFinite(ts) ? ts : -Infinity, _idx: idx };
           })
           .sort((a, b) => (b._ts - a._ts) || (a._idx - b._idx))
-          .map(({ id, title, author, count, restrictedOnly, restrictedCount, r18HiddenOnly, r18HiddenCount }) => {
+          .map(({ id, title, author, count, restrictedOnly, restrictedCount, r18HiddenOnly, r18HiddenCount, loginOnlyOnly, loginOnlyCount }) => {
             const out = { id, title, author, count };
             if (restrictedOnly) {
               out.restrictedOnly = true;
@@ -595,6 +599,11 @@ class ScrapeManager {
             } else if (r18HiddenOnly) {
               out.r18HiddenOnly = true;
               out.r18HiddenCount = r18HiddenCount;
+              if (restrictedCount > 0) out.restrictedCount = restrictedCount;
+              if (loginOnlyCount > 0) out.loginOnlyCount = loginOnlyCount;
+            } else if (loginOnlyOnly) {
+              out.loginOnlyOnly = true;
+              out.loginOnlyCount = loginOnlyCount;
               if (restrictedCount > 0) out.restrictedCount = restrictedCount;
             }
             return out;

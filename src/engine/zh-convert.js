@@ -149,7 +149,7 @@ const QIAN_NEXT = new Set([...'坤隆嘉道元阳天罡卦象爻宅造旦州县�
 const QIAN_PREV_CHECK = new Set([...'大康北南后']);
 const GAN_NEXT = new Set([...'净燥涸旱裂渴涩瘪巴枯脆杯粮果货菜肉鱼贝丝片粉面冰尸柴草花叶洗呕咳笑哭嚎瞪急着等坐看站靠吃拿领股红白酪爹娘妈爸亲瘦爽躁饭湿拌煸煎烧炒锅电癣物硬掉布']);
 const GAN_ZHU_PREFIX = ['乾著急', '乾著眼', '乾著等'];
-const GAN_PREFIX_KIN = ['乾儿子', '乾女儿', '乾妹妹', '乾姐姐', '乾哥哥', '乾弟弟', '乾断食', '乾地上', '乾地面', '乾衣服', '乾毛巾'];
+const GAN_PREFIX_KIN = ['乾儿子', '乾女儿', '乾妹妹', '乾姐姐', '乾哥哥', '乾弟弟', '乾断食', '乾地上', '乾地面', '乾衣服', '乾毛巾', '乾衣机', '乾衣区', '乾衣房', '乾衣间', '乾衣物', '乾衣休息', '乾披肩', '乾外套'];
 const GAN_PREV_FOOD = new Set([...'饼肉豆鱼果菜笋梅虾茶木']);
 const GAN_PREV2_FOOD = new Set(['豆腐', '葡萄', '萝卜', '红薯', '地瓜', '芒果', '桂圆', '龙眼', '荔枝', '香菇', '蘑菇', '番薯', '山芋', '紫薯']);
 const GAN_FOUR_WORDS = new Set(['外强中乾', '乳臭未乾', '口乾舌燥', '唇乾口燥', '精血枯乾', '天乾物燥', '外乾内湿', '乾乾净净', '乾乾脆脆', '乾乾巴巴', '乾乾瘪瘪', '乾乾涩涩', '乾乾巴巴']);
@@ -158,13 +158,16 @@ const GAN_STRONG_VERB_PREV = new Set([...'榨抽吸擦拭抹拧晒晾烤烘吹�
 const GAN_VERB_NEXT = new Set([...'了掉净透完光干着著过的得地机之后，。！？；：、”’」） 眼泪水汗酒茶血衣服头发身体']);
 const GAN_DEGREE_PREV = new Set([...'很太挺真好极蛮略稍颇微超']);
 const GAN_DRINK_AFTER_LE = new Set([...'这那一几半两满杯碗瓶壶口掉净光吧']);
-const GAN_STATE_PREV2 = new Set(['还没', '已经', '尚未', '不曾', '快要']);
+const GAN_STATE_PREV2 = new Set(['还没', '已经', '尚未', '不曾', '快要', '快点', '早点', '就能', '都能', '才能', '不能']);
 const GAN_STATE_PREV1 = new Set([...'没未不半全变发快难易口舌唇嗓服衣泪汗血水墨漆泥土地路鞋袜被巾布纸皮脸手喉咙井河池塘泉']);
 const GAN_STATE_NEXT = new Set([...'了透呢吗吧啊的，。！？；：、”’」） ']);
 
 // ⑨ 於
 const YU_KEEP_NEXT = new Set([...'菟乎戏邑陵潜']);
-const YU_SURNAME_FOLLOW_RE = /^(?:氏|家|府|公|老|总|师|兄|姐|叔|伯|姨|爷|奶|先生|小姐|夫人|大人|公子|姑娘|掌柜|大夫|教授|博士|院长|局长|主任|将军|尚书|侍郎)/;
+const YU_STRONG_PREP_PREV = new Set([...'对关至属由源始终处基鉴趋归沉陷囚蒙']);
+const YU_STRONG_TITLE_RE = /^(?:氏|先生|小姐|夫人|大人|公子|姑娘|掌柜|大夫|教授|博士|院长|局长|主任|将军|尚书|侍郎)/;
+const YU_SINGLE_HONORIFIC_RE = /^[公家府老总师兄姐叔伯姨爷奶]/;
+const YU_NOT_HONORIFIC_WORD_RE = /^(?:公会|公司|公主|公园|公开|公共|公平|公正|公告|公布|公众|公民|公室|公务|公爵|公认|公里|公斤|公分|公式|公理|公然|公认|公私|家庭|家族|家人|家乡|家具|家园|家主|家务|家伙|家长|家中|家门|府上|府中|府内|府邸|老师|老人|老板|老实|老家|老头|老婆|老爷|老鼠|老虎|老大|老早|老是|老旧|老去|老年|总部|总结|总裁|总理|总是|总计|总体|总算|总之|总管|师父|师傅|师兄|师姐|师弟|师妹|师徒|师门|师尊|师长|兄弟|姐妹|叔叔|伯父|阿姨|爷爷|奶奶)/;
 const YU_PREP_PREV = new Set([
   ...'在对关属由至处出源始终等大小高低多少优劣异便利善擅勇敢乐急忙困死生立位基鉴忠耻苦止流归趋合适见闻载溶亡败重轻强弱先后早晚长短难易安甘免溺偏勤疏习限严志专惯羞懒怯公诸著称了然留存居坐座行止发源受制取决求助无济莫过不亚无异有别投身置身致力献身立足着眼归功归咎受惠臣服屈服服务隶属受聘就读毕业受命出生来自周游流连沉迷沉浸正嵌失睡卧贴漫用较胜落藏隐浮挂印刻记露映照洒注渗涌踏登抵达临逊惧畏愧悔迷醉痴耽熟通晓遭逢值仅独尤将请须应可宜勿特曾已亦并乃遂复又再均皆俱悉似囚陷堕埋葬封锁缚绑蒙当惊近同',
 ]);
@@ -336,6 +339,7 @@ function decideAmbiguous(ch, i, s1, raw, tone, getTokenAt) {
       if (!tone.isPureSimplified) {
         if (GAN_VERB_PREV.has(prev) && (i + 1 === n || GAN_VERB_NEXT.has(next))) return '干';
         if (tone.hasStrongTrad && GAN_STRONG_VERB_PREV.has(prev)) return '干';
+        if (tone.hasStrongTrad && !QIAN_PREV_CHECK.has(prev) && ((next === '得' && !'到以罪势'.includes(s1[i + 2] || '')) || (next === '而' && i + 2 < n && isCjk(s1[i + 2])))) return '干';
         if (next === '了' && !QIAN_PREV_CHECK.has(prev) && GAN_DRINK_AFTER_LE.has(s1[i + 2] || '')) return '干';
         const prev2 = i >= 2 ? s1.slice(i - 2, i) : '';
         if ((GAN_STATE_PREV2.has(prev2) || GAN_STATE_PREV1.has(prev) || (tone.hasStrongTrad && GAN_DEGREE_PREV.has(prev))) && (i + 1 === n || GAN_STATE_NEXT.has(next))) {
@@ -348,7 +352,13 @@ function decideAmbiguous(ch, i, s1, raw, tone, getTokenAt) {
       if (tone.isPureSimplified) return '於';
       if (i >= 1 && s1.slice(i - 1, i + 2) === '樊於期') return '於';
       if (YU_KEEP_NEXT.has(next) || prev === '姓') return '於';
-      if (YU_SURNAME_FOLLOW_RE.test(s1.slice(i + 1))) return '於';
+      const afterYu = s1.slice(i + 1);
+      if (!YU_STRONG_PREP_PREV.has(prev)) {
+        if (YU_STRONG_TITLE_RE.test(afterYu)) return '於';
+        if (YU_SINGLE_HONORIFIC_RE.test(afterYu) && !YU_PREP_PREV.has(prev) && !YU_NOT_HONORIFIC_WORD_RE.test(afterYu) && !(afterYu.startsWith('公') && (s1[i + 2] === '於' || s1[i + 2] === '于'))) {
+          return '於';
+        }
+      }
       if (tone.hasStrongTrad) {
         if (next === '是') return '于';
         if (YU_PREP_PREV.has(prev)) return '于';

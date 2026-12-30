@@ -405,6 +405,24 @@ ok('HTML 注入脚本与 panel-script 模块一致', !!m && m[1].trim() === webv
     const meta779 = row779 && row779.children[1] && row779.children[1].children[1];
     ok('抓取: r18HiddenOnly 已配置 Cookie 时渲染琥珀「可补 R-18」徽标提示续传补齐',
       meta779 && meta779.children.some((c) => c.className === 'sbadge' && c.textContent === '可补 R-18' && c.title.includes('续传')));
+    elements.series.children.length = 0;
+    listeners.message({ data: { type: 'scrapeState', state: {
+      busy: false, taskText: '', cool18Out: 'x', cool18Proxy: '', pixivOut: 'y',
+      pixivProxy: '', series: [{ id: '780', title: '登录限定系列', author: '作者', count: '4/5', loginOnlyOnly: true, loginOnlyCount: 1 }], novelCount: 0, cookieSet: false,
+    } } });
+    const row780 = elements.series.children[0];
+    const meta780 = row780 && row780.children[1] && row780.children[1].children[1];
+    ok('抓取: loginOnlyOnly 无 Cookie 时渲染温和「需登录」徽标',
+      meta780 && meta780.children.some((c) => c.className === 'sbadge restricted' && c.textContent === '需登录' && c.title.includes('1 话')));
+    elements.series.children.length = 0;
+    listeners.message({ data: { type: 'scrapeState', state: {
+      busy: false, taskText: '', cool18Out: 'x', cool18Proxy: '', pixivOut: 'y',
+      pixivProxy: '', series: [{ id: '781', title: '登录限定系列2', author: '作者', count: '4/5', loginOnlyOnly: true, loginOnlyCount: 1 }], novelCount: 0, cookieSet: true,
+    } } });
+    const row781 = elements.series.children[0];
+    const meta781 = row781 && row781.children[1] && row781.children[1].children[1];
+    ok('抓取: loginOnlyOnly 已配置 Cookie 时渲染琥珀「可补登录章」徽标',
+      meta781 && meta781.children.some((c) => c.className === 'sbadge' && c.textContent === '可补登录章' && c.title.includes('续传')));
   } catch (e) {
     ok('冒烟: 脚本执行异常 ' + (e && e.message), false);
   }

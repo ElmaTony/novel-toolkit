@@ -10,8 +10,9 @@ const { EventEmitter } = require('events');
 const { makeTemp } = require('./temp');
 
 const c18Parse = require('../src/engine/cool18/parse');
-const { Cool18Core, buildMergedName } = require('../src/engine/cool18/core');
+const { Cool18Core, buildMergedName, findGaps } = require('../src/engine/cool18/core');
 const { PixivCore } = require('../src/engine/pixiv/index');
+const { parseInput: pixivParseInput } = require('../src/engine/pixiv/parseInput');
 const { Fetcher: PixivFetcher, extractCookie } = require('../src/engine/pixiv/fetcher');
 const { requestHttpBuffer } = require('../src/engine/http');
 const transforms = require('../src/engine/transforms');
@@ -167,6 +168,113 @@ async function main() {
     eq(c18Parse.extractBookCore('. ***辞旧迎新***测试短篇（6完）'), '测试短篇', 'cool18 extractBookCore 剥除前导点号星标与单字完括号');
   }
 
+  // 样本 6.1: &nbsp; 半角硬折行 + U+FFFC 残留清理 + [方括号书名] + 泛指锚文本跨书拦截 + 无「第」字高位汉字章
+  {
+    const html = readFixture('c18-nbsp-wrap.html');
+    const fetched = [];
+    const core = new Cool18Core({
+      outputRoot: subdir('c18-nbsp-wrap'),
+      delayMs: 0,
+      fetchPage: async (u) => {
+        const tid = u.match(c18Parse.TID_PARAM_RE)[1];
+        fetched.push(tid);
+        return tid === '840001' ? html : '<html><h1 class="main-title">【沧海旧梦】（完）</h1><pre>不应请求</pre></html>';
+      },
+      log: () => {},
+    });
+    const r = await core.scrape([c18Parse.BBS4 + '840001'], { deep: true });
+    eq(r.count, 1, 'cool18 &nbsp;硬折行样本抓取 1 帖并提前拦截泛指锚文本跨书链接');
+    eq(fetched, ['840001'], 'cool18 「旧文《沧海旧梦》：<a ...>点击这里</a>」零多余请求提前拦截');
+    eq(c18Parse.extractExplicitBookTitle('[青冥归途] (109-111) 作者：林溪'), '青冥归途', 'cool18 extractExplicitBookTitle 兼容行首中文方括号书名');
+    const saved = fs.readFileSync(path.join(r.outDir, r.files[0]), 'utf8').replace(/^\ufeff/, '');
+    eq(saved.includes('\uFFFC'), false, 'cool18 bodyToText 清除 U+FFFC 富文本图片占位残留');
+    const bodyLines = saved.split(/\r?\n/).slice(4);
+    const sc = transforms.scanLines(bodyLines);
+    eq([sc.mid.length, sc.short.length, sc.quote.length], [0, 0, 0], 'cool18 &nbsp;硬折行合并与 U+FFFC 清理后 0 脏空格、0 短行、0 引号断行');
+    const ents = chapters.chapterEntries(bodyLines);
+    eq(ents.map((e) => e.title), ['第一百零九章 雨夜问路', '第一百一十章 石桥微光', '一百一十一章 通缉'], 'chapters 识别无「第」字高位汉字章「一百一十一章 通缉」且 3 章连续');
+    eq(chapters.chapterGaps(bodyLines).totalMissing, 0, 'chapters 对含无「第」字高位汉字章文档 0 缺章');
+  }
+
+  // 样本 6.2: (卷二30）汉字+阿拉伯连写 + 分部完结防误判 + 删帖页 noRetry 快速失败 + 书名内数字隔离 + 英文双词作者 + 非作者提示词 + 超长区间
+  {
+    const rootHtml = readFixture('c18-multivol-partend.html');
+    const fetchCounts = new Map();
+    const pages = {
+      '850001': rootHtml,
+      '850002': '<html><h1 class="main-title">【星河远征】(卷二30）作者：星尘</h1><span class="sender">送交者: <a>星尘</a> 于 2026-12-30 12:00</span><div id="content-section"><pre>　　第二卷第三十章 正文。</pre></div></html>',
+      '850003': '<html><body><div class="alert">指定的主题不存在或已被删除</div></body></html>',
+    };
+    const core = new Cool18Core({
+      outputRoot: subdir('c18-partend'),
+      delayMs: 0,
+      fetchPage: async (u) => {
+        const tid = u.match(c18Parse.TID_PARAM_RE)[1];
+        fetchCounts.set(tid, (fetchCounts.get(tid) || 0) + 1);
+        return pages[tid];
+      },
+      log: () => {},
+    });
+    const r = await core.scrape([c18Parse.BBS4 + '850001'], { deep: true });
+    eq([r.count, r.failed.length, fetchCounts.get('850003')], [2, 1, 1], 'cool18 删帖提示页标为 noRetry 仅请求 1 次不重排队白等');
+    eq(r.failed[0].error.includes('不存在或已被删除'), true, 'cool18 删帖提示页返回精准错误提示');
+    eq(c18Parse.chapterKey('【星河远征】(卷二30）作者：星尘', 850002), [2, 30, 0, 850002, 30], 'cool18 chapterKey 拆分汉字卷号与紧贴阿拉伯章号 (卷二30）');
+    eq(c18Parse.chapterKey('【1999-2000往事】（下）', 1), [0, 0, 3, 1, 0], 'cool18 chapterKey 隔离【书名】内年份区间不误当章号');
+    eq(c18Parse.chapterKey('【重生(1)记忆】完结', 2), [1e9, 0, 0, 2, 0], 'cool18 chapterKey 隔离【书名】内括号数字不误当第1章');
+    const mergedName = fs.readdirSync(r.outDir).find((f) => !/^\d{3,}_/.test(f));
+    eq(mergedName.includes('【完】'), false, 'cool18 (107 第1 部完) 分部完结不误判整书【完】');
+    const mergedTxt = fs.readFileSync(path.join(r.outDir, mergedName), 'utf8');
+    eq(mergedTxt.includes('  ('), false, 'cool18 合并分隔头不含冗余双空格');
+    eq(buildMergedName([{ key: c18Parse.chapterKey('【青云传】（5）本章无绿[原创]', 3), t: { title: '【青云传】（5）本章无绿[原创]', author: '搬运丙' } }]), '青云传【5-5】作者：搬运丙.txt', 'cool18 buildMergedName 不将「本章无绿」内容提示误作作者名');
+    eq(buildMergedName([{ key: c18Parse.chapterKey('. 【苍穹游记】(1-8) Orusis Archives', 4), t: { title: '. 【苍穹游记】(1-8) Orusis Archives', author: 'UP' } }]), '苍穹游记【1-8】作者：Orusis_Archives.txt', 'cool18 buildMergedName 提取双词英文裸尾作者');
+    eq(buildMergedName([{ key: c18Parse.chapterKey('山间小屋 短篇 原创 作者：清风[原创]', 5), t: { title: '山间小屋 短篇 原创 作者：清风[原创]', author: 'UP' } }]), '山间小屋【1-1】作者：清风.txt', 'cool18 buildMergedName 清理无括号标题尾部裸短篇原创标签');
+    eq(findGaps([{ key: [0, 1, 0, 1, 2100], cover: { vol: 0, a: 1, b: 2100 } }]), [], 'cool18 findGaps 支持 2100 章超长网文不误报范围异常');
+  }
+
+  // 样本 6.3: _PageData JSON 搜索结果页回退 + GB18030 解码 + 从子帖反查主帖 + 前传/大结局上下/番外全树排序
+  {
+    const pdHtml = readFixture('c18-pagedata-search.html');
+    const pdRes = c18Parse.parseSearchResults(pdHtml);
+    eq(pdRes.map((x) => [x.tid, !!x.isBold, x.author]), [[860001, true, '青禾'], [860002, false, '青禾']], 'cool18 parseSearchResults 兼容空 ul 的 _PageData JSON 回退并去重');
+
+    const gbkBytes = Buffer.from([0xB2, 0xE2, 0xCA, 0xD4, 0xD0, 0xA1, 0xCB, 0xB5]); // 测试小说 (GB18030)
+    const gbkHtml = Buffer.concat([Buffer.from('<html><head><meta charset="gbk"></head><body><h1 class="main-title">'), gbkBytes, Buffer.from('</h1><pre>'), gbkBytes, Buffer.from('</pre></body></html>')]);
+    eq(c18Parse.extractThread(c18Parse.decodePage(gbkHtml)).title, '测试小说', 'cool18 GBK/GB18030 页面准确解码');
+
+    const endTree = readFixture('c18-ending-tree.json');
+    const wrapEnd = (title, body, rootid = 870001) =>
+      '<html><h1 class="main-title">' + title + '</h1><span class="sender">送交者: <a href="#">青松</a> 于 2026-12-30 14:00</span>' +
+      '<div id="content-section"><pre>' + body + '</pre></div><ul class="thread-list"></ul><input type="hidden" name="rootid" value="' + rootid + '"/>' +
+      '<script>const threadInfo={"uid":"707"};</script></html>';
+    const endPages = {
+      '870001': wrapEnd('【寒山剑录】（1-2）作者：青松', '　　第一章 初入寒山。\n　　第二章 剑鸣谷。'),
+      '870002': wrapEnd('【寒山剑录】（3-4）作者：青松', '　　第三章 风雪夜。\n　　第四章 决战前夕。'),
+      '870003': wrapEnd('【寒山剑录】（前传1）作者：青松', '　　前传 少年往事。'),
+      '870004': wrapEnd('【寒山剑录】（大结局 下）作者：青松', '　　大结局下篇 归隐。'),
+      '870005': wrapEnd('【寒山剑录】（大结局 上）作者：青松', '　　大结局上篇 破阵。'),
+      '870006': wrapEnd('【寒山剑录】（番外：雪夜煮茶）作者：青松', '　　番外 炉火暖茶。'),
+    };
+    const coreEnd = new Cool18Core({
+      outputRoot: subdir('c18-end-tree'),
+      delayMs: 0,
+      fetchPage: async (u) => (u.includes('achildlist') ? endTree : endPages[u.match(c18Parse.TID_PARAM_RE)[1]]),
+      log: () => {},
+    });
+    // 故意从跟帖树中段子帖 870004（大结局 下）出发，验证反查主帖并全树精准排序
+    const rEnd = await coreEnd.scrape([c18Parse.BBS4 + '870004'], { deep: true });
+    eq(rEnd.count, 6, 'cool18 从大结局子帖反查主帖拉全树并过滤红包通知，共收 6 帖');
+    eq(rEnd.files.map((f) => f.replace(/^\d+_【寒山剑录】/, '')), [
+      '（前传1）作者：青松.txt',
+      '（1-2）作者：青松.txt',
+      '（3-4）作者：青松.txt',
+      '（大结局_上）作者：青松.txt',
+      '（大结局_下）作者：青松.txt',
+      '（番外：雪夜煮茶）作者：青松.txt',
+    ], 'cool18 虚拟卷排序严格遵循 前传 → 正文(1-4) → 大结局上 → 大结局下 → 番外');
+    const endMerged = fs.readdirSync(rEnd.outDir).find((f) => !/^\d{3,}_/.test(f));
+    eq(endMerged, '寒山剑录【完】作者：青松.txt', 'cool18 含大结局下完结判定与合并命名准确');
+  }
+
   console.log('== 2. Pixiv 多形态测试样本（fixtures 端到端）');
   const pxData = JSON.parse(readFixture('pixiv-samples.json'));
 
@@ -268,6 +376,122 @@ async function main() {
     eq(authMerged.includes('登录后可见的 R-18 章节完整正文。') && authMerged.includes('登录后可见的第二段 R-18 正文。'), true, 'Pixiv 补齐 R-18 后同步重写合并稿');
   }
 
+  // 样本 9: 日轻多形态系列（207話 / 39字长【番外編】 / 书名带句号加短序号 / ◾︎ 装饰分隔符 / 登录限定章节无Cookie→补Cookie续传与 checkUpdates）
+  {
+    const dirJp = subdir('px-jp-special');
+    const makeJpBind = (core, opts = {}) => {
+      const requested = [];
+      const ds = pxData.series_jp_special;
+      const fake = {
+        cookie: opts.cookie || '',
+        calls: requested,
+        async getJson(url) {
+          requested.push(url);
+          let m;
+          if ((m = url.match(/\/ajax\/novel\/series\/(\d+)$/))) return ds.meta;
+          if ((m = url.match(/\/ajax\/novel\/series_content\/(\d+)/))) return { page: { seriesContents: ds.contents } };
+          if ((m = url.match(/\/ajax\/novel\/(\d+)$/))) {
+            const nov = Object.assign({}, ds.novels[m[1]]);
+            if (!opts.loggedIn && nov.isLoginOnly) nov.content = '';
+            return nov;
+          }
+          throw new Error('unmocked: ' + url);
+        },
+      };
+      core.fetcher = fake;
+      core.api.f = fake;
+      return fake;
+    };
+    const coreJpGuest = new PixivCore({ outputRoot: dirJp, cookie: '', saveUrlNote: false, log: () => {} });
+    makeJpBind(coreJpGuest, { loggedIn: false, cookie: '' });
+    const rJpGuest = await coreJpGuest.downloadSeries('93003');
+    eq([rJpGuest.saved, rJpGuest.failures.length, !!rJpGuest.failures[0].loginOnly], [4, 1, true], 'Pixiv 无 Cookie 精准标记非 R-18 登录限定章节 loginOnly=true');
+    const jpMerged = fs.readFileSync(rJpGuest.mergedFile, 'utf8').replace(/^\ufeff/, '');
+    eq(jpMerged.includes('本章为登录限定章节，请设置有效 Cookie 后重跑补齐') && !jpMerged.includes('本章下载失败'), true, 'Pixiv 合并稿对登录限定章输出精准提示，不误报下载失败');
+    eq(jpMerged.includes('第5话 207話'), false, 'Pixiv 无「第」字「207話」不重复拼接第5话');
+    const jpBodyLines = jpMerged.split(/\r?\n/).slice(2);
+    const jpScan = transforms.scanLines(jpBodyLines);
+    eq(jpScan.short.length, 0, 'transforms.scanLines 豁免日轻装饰分隔符 ◾︎，0 标点短行误报');
+    const jpEnts = chapters.chapterEntries(jpBodyLines);
+    eq(jpEnts.length, 5, 'chapters 全部识别 5 章（含句号+短序号 …。2 / …。10・完、39 字长【番外編】及无「第」字 207話）');
+
+    // 无 Cookie 下 checkUpdates 不重复空扫仅余登录限定章的系列
+    const fakeGuestUpd = makeJpBind(coreJpGuest, { loggedIn: false, cookie: '' });
+    const updGuest = await coreJpGuest.checkUpdates();
+    eq([updGuest.updates.length, fakeGuestUpd.calls.some((u) => u.includes('/series_content/'))], [0, false], 'Pixiv checkUpdates 在无 Cookie 且仅余登录限定章时不反复重扫');
+
+    // 配置 Cookie 后 checkUpdates 自动检出并补齐登录限定章
+    const coreJpAuth = new PixivCore({ outputRoot: dirJp, cookie: 'PHPSESSID=valid_session_999999', saveUrlNote: false, log: () => {} });
+    makeJpBind(coreJpAuth, { loggedIn: true, cookie: 'PHPSESSID=valid_session_999999' });
+    const updAuth = await coreJpAuth.checkUpdates();
+    eq([updAuth.updates.length, updAuth.updates[0].saved], [1, 1], 'Pixiv 配置 Cookie 后 checkUpdates 自动补齐登录限定章');
+    eq(fs.readFileSync(rJpGuest.mergedFile, 'utf8').includes('ログイン後に閲覧できる会員限定エピソード本文'), true, 'Pixiv 补齐登录限定章后同步更新合并稿');
+  }
+
+  // 样本 10: 中文多维首行消重（系列书名+卷头 / 短章号第二章 / 末尾句号）+ jumpuri 容错/去重 + 空 [b:]/[i:] + 顶行 [newpage] + 於/乾繁转简零漏转零误伤
+  {
+    const dirCn = subdir('px-cn-dedupe');
+    const cnLogs = [];
+    const coreCn = new PixivCore({ outputRoot: dirCn, saveUrlNote: false, log: (m) => cnLogs.push(m) });
+    bindFake(coreCn, pxData.series_cn_dedupe_and_marks);
+    const rCn = await coreCn.downloadSeries('94004');
+    eq([rCn.saved, rCn.failures.length], [4, 0], 'Pixiv 中文多维消重与容错标记系列 4 章全通');
+    eq(cnLogs.some((l) => l.includes('未识别标记')), false, 'Pixiv 含多余 ] 的 jumpuri 与空 [b:]/[i:] 零未知标记残留');
+    const cnMerged = fs.readFileSync(rCn.mergedFile, 'utf8').replace(/^\ufeff/, '');
+    eq(cnMerged.includes('[[jumpuri:') || cnMerged.includes('[b:') || cnMerged.includes('[i:'), false, 'Pixiv 合并稿零标记源码泄露');
+    eq(cnMerged.includes('快速導航連結：https://example.com/hub（https://example.com/hub）'), false, 'Pixiv jumpuri 标签尾已含同 URL 时不重复双写 URL');
+    eq(cnMerged.includes('《山海經・裂界裏錄》—— 異界獸譜（https://www.pixiv.net/novel/series/15094178）'), true, 'Pixiv 容错还原带多余 ] 的 jumpuri 链接');
+    const cnBodyLines = cnMerged.split(/\r?\n/).slice(2);
+    const cnEnts = chapters.chapterEntries(cnBodyLines);
+    const cnGaps = chapters.chapterGaps(cnBodyLines);
+    eq(cnEnts.filter((e) => e.kind === 'volume').length, 1, 'Pixiv 正文首行系列名+次行重复卷头精准消重，仅保留 1 个卷头');
+    eq([cnGaps.totalDuplicates, cnGaps.totalOutOfOrder, cnGaps.totalMissing], [0, 0, 0], 'Pixiv 短章号「第二章」与末尾句号标题全部消重，0 重复 0 乱序 0 缺章');
+    eq((cnMerged.match(/关于本系列免费阅读的说明/g) || []).length, 1, 'Pixiv 正文首行末尾多句号标题精准消重');
+
+    const convCn = zh.convertLines(cnBodyLines);
+    const cnSimp = convCn.lines.join('\n');
+    for (const mustHit of ['至于公会', '对于公司', '关于家庭', '对于老师', '干而稳', '干得像碎石', '干披肩', '干衣区', '快点干', '都能干']) {
+      eq(cnSimp.includes(mustHit), true, 'zh-convert 精准修复於/乾语境漏转: ' + mustHit);
+    }
+    for (const mustKeep of ['大乾得到了', '於先生', '神祇雕像', '覆盖着薄霜']) {
+      eq(cnSimp.includes(mustKeep), true, 'zh-convert 严格保护专名与合法简体: ' + mustKeep);
+    }
+  }
+
+  // 样本 11: Pixiv 作者主页全量抓取 + 失败系列防散落 + /n/ /u/ 短链解析
+  {
+    eq(pixivParseInput('https://www.pixiv.net/n/123456\nhttps://www.pixiv.net/u/789012'), [
+      { type: 'novel', id: '123456' },
+      { type: 'user', id: '789012' },
+    ], 'Pixiv parseInput 准确解析 /n/ 与 /u/ 官方短链');
+    const dirUser = subdir('px-user-works');
+    const coreUser = new PixivCore({ outputRoot: dirUser, saveUrlNote: false, log: () => {} });
+    const fakeUser = {
+      cookie: '',
+      async getJson(url) {
+        if (url.endsWith('/ajax/user/880')) return { userId: '880', name: '全量作者' };
+        if (url.endsWith('/ajax/user/880/profile/all')) {
+          return {
+            novelSeries: [{ id: '8801' }, { id: '8802' }],
+            novels: { '88011': null, '88021': null, '88099': null },
+          };
+        }
+        if (url.endsWith('/ajax/novel/series/8801')) return { id: '8801', title: '正常系列', userId: '880', userName: '全量作者', publishedContentCount: 1 };
+        if (url.includes('/ajax/novel/series_content/8801')) return { page: { seriesContents: [{ id: '88011', title: '第一章 始', series: { contentOrder: 1, viewableType: 3 } }] } };
+        if (url.endsWith('/ajax/novel/series/8802')) throw new Error('模拟系列接口临时超时');
+        if (url.endsWith('/ajax/novel/88011')) return { id: '88011', title: '第一章 始', userId: '880', userName: '全量作者', content: '系列正文。', tags: { tags: [] } };
+        if (url.endsWith('/ajax/novel/88021')) return { id: '88021', title: '失败系列章节', userId: '880', userName: '全量作者', content: '不应散落正文。', seriesNavData: { seriesId: '8802', title: '失败系列', order: 1 }, tags: { tags: [] } };
+        if (url.endsWith('/ajax/novel/88099')) return { id: '88099', title: '独立散篇', userId: '880', userName: '全量作者', content: '独立散篇正文。', tags: { tags: [] } };
+        throw new Error('unmocked: ' + url);
+      },
+    };
+    coreUser.fetcher = fakeUser;
+    coreUser.api.f = fakeUser;
+    const uRes = await coreUser.downloadUser('880');
+    eq([uRes.series, uRes.novels, uRes.saved, uRes.failures.length], [1, 1, 2, 1], 'Pixiv downloadUser 抓齐正常系列与独立散篇，隔离失败系列章节不散落根目录');
+    eq(fs.readdirSync(uRes.dir).some((f) => f.includes('失败系列章节')), false, 'Pixiv 失败系列章节未散落到作者根目录');
+  }
+
   console.log('== 3. 网络层可靠性与通道自愈回归');
   {
     // http.js 在响应流阻塞读取期间收到 AbortSignal 立即销毁流并 reject，且零监听器泄漏
@@ -316,6 +540,55 @@ async function main() {
     eq(fastPf._useProxy, true, 'Pixiv Fetcher 直连也失败退出后自动恢复代理通道，不锁死直连');
     eq(extractCookie('"1234567_AbcdEfgh1234567"'), 'PHPSESSID=1234567_AbcdEfgh1234567', 'Pixiv extractCookie 兼容双引号包裹的裸 PHPSESSID');
     eq(extractCookie("'1234567_AbcdEfgh1234567'"), 'PHPSESSID=1234567_AbcdEfgh1234567', 'Pixiv extractCookie 兼容单引号包裹的裸 PHPSESSID');
+    eq(extractCookie('1234567_AbcdEfgh1234567;'), 'PHPSESSID=1234567_AbcdEfgh1234567', 'Pixiv extractCookie 兼容尾随分号的裸 PHPSESSID');
+    eq(extractCookie('invalid cookie without eq'), '', 'Pixiv extractCookie 拒绝无等号的非法 Cookie 碎片');
+
+    // Pixiv Fetcher 在代理切直连后遭遇 HTTP 200 非 JSON 异常退出时同样自动恢复代理通道并报明确错误
+    const pf2 = new PixivFetcher({ proxy: 'http://127.0.0.1:7897', maxRetries: 2, intervalMs: 200 });
+    pf2._pace = async () => {};
+    let pf2Call = 0;
+    pf2._request = async () => {
+      pf2Call++;
+      if (pf2Call <= 2) throw new Error('ECONNRESET');
+      return { status: 200, headers: {}, text: 'plain non-json', json: null };
+    };
+    const origST2 = global.setTimeout;
+    const origCT2 = global.clearTimeout;
+    global.setTimeout = (fn) => origST2(fn, 1);
+    try {
+      await assert.rejects(() => pf2.getJson('https://www.pixiv.net/ajax/novel/2'), /无法解析的非 JSON 响应/);
+      pass++;
+    } finally {
+      global.setTimeout = origST2;
+      global.clearTimeout = origCT2;
+    }
+    eq(pf2._useProxy, true, 'Pixiv Fetcher 直连阶段遇非 JSON 异常退出后仍自动恢复代理通道');
+
+    // http.js 代理 CONNECT 隧道建立后若隧道非 200 或取消销毁期间 socket 抛出 error 不触发未捕获异常
+    let sockDestroyed = false;
+    const fakeProxyHttp = {
+      request: () => {
+        const tunnel = new EventEmitter();
+        tunnel.destroy = () => {};
+        tunnel.end = () => {
+          setImmediate(() => {
+            const sock = new EventEmitter();
+            sock.destroy = () => {
+              sockDestroyed = true;
+              sock.emit('error', new Error('ECONNRESET'));
+            };
+            tunnel.emit('connect', { statusCode: 502 }, sock, Buffer.alloc(0));
+          });
+        };
+        return tunnel;
+      },
+    };
+    await assert.rejects(
+      () => requestHttpBuffer('https://example.com/test', { proxy: 'http://127.0.0.1:7897', timeoutMs: 5000, httpModule: fakeProxyHttp }),
+      /代理 CONNECT 失败: HTTP 502/
+    );
+    pass++;
+    eq(sockDestroyed, true, 'http.js 代理隧道失败销毁时安全吞并 socket 错误零未捕获异常');
   }
 
   completed = true;

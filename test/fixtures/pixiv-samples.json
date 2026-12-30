@@ -153,5 +153,146 @@
         "xRestrict": 0
       }
     }
+  },
+  "series_jp_special": {
+    "meta": {
+      "id": "93003",
+      "title": "星影の図書館で物語を編む日々。",
+      "userId": "503",
+      "userName": "日轻作者",
+      "publishedContentCount": 5,
+      "isConcluded": true,
+      "latestNovelId": "930035",
+      "lastPublishedContentTimestamp": 1767000000
+    },
+    "contents": [
+      { "id": "930035", "title": "207話　『朧月の二人』", "textLength": 40, "series": { "contentOrder": 5, "viewableType": 3 } },
+      { "id": "930034", "title": "星影の図書館で物語を編む日々。10・完", "textLength": 50, "series": { "contentOrder": 4, "viewableType": 3 } },
+      { "id": "930033", "title": "会員限定エピソード", "textLength": 40, "series": { "contentOrder": 3, "viewableType": 3 } },
+      { "id": "930032", "title": "【番外編】担当アイドルに嫌われようとしたら、なぜか好感度が爆上がりする話（氷渡香名江編）", "textLength": 40, "series": { "contentOrder": 2, "viewableType": 3 } },
+      { "id": "930031", "title": "星影の図書館で物語を編む日々。2", "textLength": 60, "series": { "contentOrder": 1, "viewableType": 3 } }
+    ],
+    "novels": {
+      "930031": {
+        "id": "930031",
+        "title": "星影の図書館で物語を編む日々。2",
+        "userId": "503",
+        "userName": "日轻作者",
+        "content": "静かな夜、書庫の灯りがゆれる。\n\n◾︎\n\n次の朝、古い栞が見つかった。",
+        "tags": { "tags": [{ "tag": "小説" }] },
+        "createDate": "2026-12-26T10:00:00+09:00",
+        "wordCount": 35,
+        "xRestrict": 0
+      },
+      "930032": {
+        "id": "930032",
+        "title": "【番外編】担当アイドルに嫌われようとしたら、なぜか好感度が爆上がりする話（氷渡香名江編）",
+        "userId": "503",
+        "userName": "日轻作者",
+        "content": "長い副題の番外編でも正しく章見出しとして認識される。",
+        "tags": { "tags": [] },
+        "createDate": "2026-12-26T11:00:00+09:00",
+        "wordCount": 25,
+        "xRestrict": 0
+      },
+      "930033": {
+        "id": "930033",
+        "title": "会員限定エピソード",
+        "userId": "503",
+        "userName": "日轻作者",
+        "content": "ログイン後に閲覧できる会員限定エピソード本文。",
+        "tags": { "tags": [] },
+        "createDate": "2026-12-26T12:00:00+09:00",
+        "wordCount": 25,
+        "xRestrict": 0,
+        "isLoginOnly": true
+      },
+      "930034": {
+        "id": "930034",
+        "title": "星影の図書館で物語を編む日々。10・完",
+        "userId": "503",
+        "userName": "日轻作者",
+        "content": "物語は無事に幕を下ろした。",
+        "tags": { "tags": [] },
+        "createDate": "2026-12-26T13:00:00+09:00",
+        "wordCount": 20,
+        "xRestrict": 0
+      },
+      "930035": {
+        "id": "930035",
+        "title": "207話　『朧月の二人』",
+        "userId": "503",
+        "userName": "日轻作者",
+        "content": "朧月の光が石畳を照らす。",
+        "tags": { "tags": [] },
+        "createDate": "2026-12-26T14:00:00+09:00",
+        "wordCount": 20,
+        "xRestrict": 0
+      }
+    }
+  },
+  "series_cn_dedupe_and_marks": {
+    "meta": {
+      "id": "94004",
+      "title": "智能戒指",
+      "userId": "504",
+      "userName": "中文作者丙",
+      "publishedContentCount": 4,
+      "isConcluded": false,
+      "latestNovelId": "940044",
+      "lastPublishedContentTimestamp": 1767010000
+    },
+    "contents": [
+      { "id": "940044", "title": "必读，关于本系列免费阅读的说明", "textLength": 80, "series": { "contentOrder": 4, "viewableType": 3 } },
+      { "id": "940043", "title": "第三章 繁體實測與跳轉標記", "textLength": 140, "series": { "contentOrder": 3, "viewableType": 3 } },
+      { "id": "940042", "title": "第二章 风起云涌", "textLength": 60, "series": { "contentOrder": 2, "viewableType": 3 } },
+      { "id": "940041", "title": "第一卷 设局", "textLength": 60, "series": { "contentOrder": 1, "viewableType": 3 } }
+    ],
+    "novels": {
+      "940041": {
+        "id": "940041",
+        "title": "第一卷 设局",
+        "userId": "504",
+        "userName": "中文作者丙",
+        "content": "[newpage]智能戒指\n\n第一卷 设局\n\n第一章 戒指\n\n少年在旧货摊前停下了脚步。[b:][i:  ]",
+        "tags": { "tags": [] },
+        "createDate": "2026-12-27T10:00:00+09:00",
+        "wordCount": 50,
+        "xRestrict": 0
+      },
+      "940042": {
+        "id": "940042",
+        "title": "第二章 风起云涌",
+        "userId": "504",
+        "userName": "中文作者丙",
+        "content": "第二章\n\n窗外起风了，银色戒指在掌心微亮。",
+        "tags": { "tags": [] },
+        "createDate": "2026-12-27T11:00:00+09:00",
+        "wordCount": 30,
+        "xRestrict": 0
+      },
+      "940043": {
+        "id": "940043",
+        "title": "第三章 繁體實測與跳轉標記",
+        "userId": "504",
+        "userName": "中文作者丙",
+        "content": "❖.[[jumpuri:快速導航連結：https://example.com/hub > https://example.com/hub]]\n❖.[[jumpuri:《山海經・裂界裏錄》—— 異界獸譜] > https://www.pixiv.net/novel/series/15094178]]\n\n至於公會與對於公司、關於家庭、對於老師的討論，他聲音乾而穩、笑聲乾得像碎石，遞來一條乾披肩走向乾衣區問道：「要怎麼快點乾？所有人都能乾。」大乾得到了邊境地圖，於先生與神祇雕像覆蓋著薄霜。",
+        "tags": { "tags": [{ "tag": "繁體中文" }] },
+        "createDate": "2026-12-27T12:00:00+09:00",
+        "wordCount": 140,
+        "xRestrict": 0
+      },
+      "940044": {
+        "id": "940044",
+        "title": "必读，关于本系列免费阅读的说明",
+        "userId": "504",
+        "userName": "中文作者丙",
+        "content": "    必读，关于本系列免费阅读的说明。\n\n本系列全文免费开放阅读，感谢支持。",
+        "tags": { "tags": [] },
+        "createDate": "2026-12-27T13:00:00+09:00",
+        "wordCount": 40,
+        "xRestrict": 0
+      }
+    }
   }
 }

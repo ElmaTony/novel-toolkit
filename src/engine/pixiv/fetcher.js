@@ -26,19 +26,20 @@ class PixivError extends Error {
 // 可中断 sleep：signal 触发时立即 reject（限速退避 300s 期间点"取消"不再干等）
 const { sleep } = require('../async');
 
-// 接受裸 PHPSESSID 值（含引号包裹）、键值对、或整段 Cookie 头，统一归一成可直接注入的 Cookie 头
+// 接受裸 PHPSESSID 值（含引号包裹或尾随误粘分号）、键值对、或整段 Cookie 头，统一归一成可直接注入的 Cookie 头
 function extractCookie(input) {
   let s = String(input || '').replace(/[\r\n\x00-\x1f]+/g, ' ').trim();
   if (!s) return '';
-  if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) {
-    const inner = s.slice(1, -1).trim();
+  const bareClean = s.replace(/;+$/, '').trim();
+  if ((bareClean.startsWith('"') && bareClean.endsWith('"')) || (bareClean.startsWith("'") && bareClean.endsWith("'"))) {
+    const inner = bareClean.slice(1, -1).trim();
     if (inner && !inner.includes('=') && /^[\w%\-+.~]+$/.test(inner)) return 'PHPSESSID=' + inner;
   }
-  if (!s.includes('=') && /^[\w%\-+.~]+$/.test(s)) return 'PHPSESSID=' + s;
+  if (!bareClean.includes('=') && /^[\w%\-+.~]+$/.test(bareClean)) return 'PHPSESSID=' + bareClean;
   if (/(?:^|[;\s])PHPSESSID=(?:$|[\s;]|""|'')/i.test(s)) return '';
   const m = s.match(/(?:^|[;\s])PHPSESSID=(?:"([^"\s;]+)"|'([^'\s;]+)'|([^;\s]+))/i);
   if (m) return 'PHPSESSID=' + (m[1] || m[2] || m[3]);
-  return s;
+  return s.includes('=') ? s : '';
 }
 
 // 状态码 + error 标志 + message 关键词三重判断（防 pixiv 改文案导致误判）
@@ -149,91 +150,94 @@ class Fetcher {
   // 返回 json.body（pixiv ajax 约定 error:false + body）
   async getJson(url) {
     const startedWithProxy = this._useProxy;
-    for (let attempt = 0; ; attempt++) {
-      if (this.signal && this.signal.aborted) {
-        if (this.proxy && startedWithProxy && !this._useProxy) this._useProxy = true;
-        throw new PixivError('network', '已取消', { url });
-      }
-      try {
-        await this._acquire();
-      } catch (e) {
-        if (this.proxy && startedWithProxy && !this._useProxy) this._useProxy = true;
-        throw new PixivError('network', (e && e.message) || '已取消', { url });
-      }
-      let res = null;
-      let netErr = null;
-      try {
-        await this._pace();
-        res = await this._request(url);
-      } catch (e) {
-        netErr = e;
-      } finally {
-        this._release();
-      }
-
-      if (netErr || res.status >= 500) {
+    let succeeded = false;
+    try {
+      for (let attempt = 0; ; attempt++) {
         if (this.signal && this.signal.aborted) {
-          if (this.proxy && startedWithProxy && !this._useProxy) this._useProxy = true;
           throw new PixivError('network', '已取消', { url });
         }
-        if (netErr && (netErr.isConfigError || netErr.noRetry)) {
-          if (this.proxy && startedWithProxy && !this._useProxy) this._useProxy = true;
-          throw new PixivError('network', netErr.message, { url });
+        try {
+          await this._acquire();
+        } catch (e) {
+          throw new PixivError('network', (e && e.message) || '已取消', { url });
         }
-        if (attempt >= this.maxRetries) {
-          // 若请求起初走代理、重试期间临时切直连同样失败，恢复代理通道防止后续章节全部困在不可达直连
-          if (this.proxy && startedWithProxy && !this._useProxy) this._useProxy = true;
-          throw new PixivError('network', `网络失败: ${netErr ? netErr.message : 'HTTP ' + res.status}`, { url });
+        let res = null;
+        let netErr = null;
+        try {
+          await this._pace();
+          res = await this._request(url);
+        } catch (e) {
+          netErr = e;
+        } finally {
+          this._release();
         }
-        const waitMs = [3000, 8000, 20000][Math.min(attempt, 2)];
-        this.log(`网络错误(${netErr ? netErr.message : 'HTTP ' + res.status})，${waitMs / 1000}s 后重试: ${url}`);
-        // 仅连接/隧道错误才翻转通道；代理偶发抖动时首轮先保持代理重试一次，避免立即切到不通直连
-        // 收到 HTTP 5xx 说明当前通道连通正常，同样不翻转
-        if (netErr && this.proxy && !(this._useProxy && attempt === 0)) this._flipChannel();
-        try { await sleep(waitMs, this.signal); }
-        catch (_) {
-          if (this.proxy && startedWithProxy && !this._useProxy) this._useProxy = true;
-          throw new PixivError('network', '已取消', { url });
-        }
-        continue;
-      }
-      if (res.status === 429 || res.status === 412) {
-        if (attempt >= this.maxRetries) {
-          throw new PixivError('rate', `触发限速(HTTP ${res.status})`, { status: res.status, url });
-        }
-        const retryMs = res.headers ? parseRetryAfter(res.headers['retry-after'], { minMs: 5000, maxMs: 300000 }) : null;
-        const waitMs = retryMs !== null ? retryMs : [15000, 60000, 300000][Math.min(attempt, 2)];
-        this.log(`限速(HTTP ${res.status})，等待 ${waitMs / 1000}s 后重试`);
-        try { await sleep(waitMs, this.signal); }
-        catch (_) { throw new PixivError('network', '已取消', { url }); }
-        continue;
-      }
 
-      const json = res.json;
-      if (res.status === 200 && json && json.error === false) {
-        if (json.body == null) {
-          throw new PixivError('api', '响应缺少 body（Pixiv 接口可能已改版）', { url });
+        if (netErr || res.status >= 500) {
+          if (this.signal && this.signal.aborted) {
+            throw new PixivError('network', '已取消', { url });
+          }
+          if (netErr && (netErr.isConfigError || netErr.noRetry)) {
+            throw new PixivError('network', netErr.message, { url });
+          }
+          if (attempt >= this.maxRetries) {
+            throw new PixivError('network', `网络失败: ${netErr ? netErr.message : 'HTTP ' + res.status}`, { url });
+          }
+          const waitMs = [3000, 8000, 20000][Math.min(attempt, 2)];
+          this.log(`网络错误(${netErr ? netErr.message : 'HTTP ' + res.status})，${waitMs / 1000}s 后重试: ${url}`);
+          // 仅连接/隧道错误才翻转通道；代理偶发抖动时首轮先保持代理重试一次，避免立即切到不通直连
+          // 收到 HTTP 5xx 说明当前通道连通正常，同样不翻转
+          if (netErr && this.proxy && !(this._useProxy && attempt === 0)) this._flipChannel();
+          try { await sleep(waitMs, this.signal); }
+          catch (_) {
+            throw new PixivError('network', '已取消', { url });
+          }
+          continue;
         }
-        return json.body;
-      }
-      if (res.status === 200 && !json) {
-        const rawText = String(res.text || '');
-        if (/<(?:!doctype|html|head|body)\b/i.test(rawText)) {
-          const isAuthHint = /login|log\s?in|sign\s?in|登录|登入|ログイン/i.test(rawText);
-          throw new PixivError(
-            isAuthHint ? 'api' : 'blocked',
-            'Pixiv 返回了非 JSON 页面（可能触发风控挑战或需重新登录，HTTP 200）',
-            { status: 200, url }
-          );
+        if (res.status === 429 || res.status === 412) {
+          if (attempt >= this.maxRetries) {
+            throw new PixivError('rate', `触发限速(HTTP ${res.status})`, { status: res.status, url });
+          }
+          const retryMs = res.headers ? parseRetryAfter(res.headers['retry-after'], { minMs: 5000, maxMs: 300000 }) : null;
+          const waitMs = retryMs !== null ? retryMs : [15000, 60000, 300000][Math.min(attempt, 2)];
+          this.log(`限速(HTTP ${res.status})，等待 ${waitMs / 1000}s 后重试`);
+          try { await sleep(waitMs, this.signal); }
+          catch (_) { throw new PixivError('network', '已取消', { url }); }
+          continue;
         }
-      }
-      if (res.status >= 300 && res.status < 400 && res.headers && res.headers.location) {
-        if (/accounts\.pixiv\.net|\/login\b/i.test(String(res.headers.location))) {
-          throw new PixivError('auth', '需要登录 Pixiv（Cookie 缺失或已失效）', { status: res.status, url });
+
+        const json = res.json;
+        if (res.status === 200 && json && json.error === false) {
+          if (json.body == null) {
+            throw new PixivError('api', '响应缺少 body（Pixiv 接口可能已改版）', { url });
+          }
+          succeeded = true;
+          return json.body;
         }
+        if (res.status === 200 && !json) {
+          const rawText = String(res.text || '');
+          if (/<(?:!doctype|html|head|body)\b/i.test(rawText)) {
+            const isAuthHint = /login|log\s?in|sign\s?in|登录|登入|ログイン/i.test(rawText);
+            throw new PixivError(
+              isAuthHint ? 'api' : 'blocked',
+              'Pixiv 返回了非 JSON 页面（可能触发风控挑战或需重新登录，HTTP 200）',
+              { status: 200, url }
+            );
+          }
+          throw new PixivError('api', 'Pixiv 返回了无法解析的非 JSON 响应（HTTP 200）', { status: 200, url });
+        }
+        if (res.status >= 300 && res.status < 400 && res.headers && res.headers.location) {
+          if (/accounts\.pixiv\.net|\/login\b/i.test(String(res.headers.location))) {
+            throw new PixivError('auth', '需要登录 Pixiv（Cookie 缺失或已失效）', { status: res.status, url });
+          }
+        }
+        const kind = classify(res.status, json);
+        throw new PixivError(kind, (json && json.message) ? String(json.message) : `HTTP ${res.status}`, { status: res.status, url });
       }
-      const kind = classify(res.status, json);
-      throw new PixivError(kind, (json && json.message) ? String(json.message) : `HTTP ${res.status}`, { status: res.status, url });
+    } finally {
+      // 若请求起初走代理、重试期间切直连最终未能成功，无论何种异常退出均恢复代理通道，防止后续章节锁死在不通直连
+      if (!succeeded && this.proxy && startedWithProxy && !this._useProxy) {
+        this._useProxy = true;
+      }
     }
   }
 

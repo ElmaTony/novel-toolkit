@@ -369,11 +369,25 @@ function renderScrape(state) {
           badge.className = 'sbadge';
           badge.textContent = '可补 R-18';
           badge.title = '已设置 Cookie，点击右侧续传可补齐 ' + (entry.r18HiddenCount || 0) + ' 话 R-18 章节' +
+            (entry.loginOnlyCount ? '、' + entry.loginOnlyCount + ' 话登录限定章节' : '') +
             (entry.restrictedCount ? '（另含 ' + entry.restrictedCount + ' 话受限章节）' : '');
         } else {
           badge.className = 'sbadge restricted';
           badge.textContent = '含 R-18';
           badge.title = '含 ' + (entry.r18HiddenCount || 0) + ' 话 R-18 章节（需设置有效 Cookie 并开启 R-18 显示后补齐）' +
+            (entry.loginOnlyCount ? '、' + entry.loginOnlyCount + ' 话登录限定章节' : '') +
+            (entry.restrictedCount ? '，另含 ' + entry.restrictedCount + ' 话受限章节' : '');
+        }
+      } else if (entry.loginOnlyOnly) {
+        if (state.cookieSet) {
+          badge.className = 'sbadge';
+          badge.textContent = '可补登录章';
+          badge.title = '已设置 Cookie，点击右侧续传可补齐 ' + (entry.loginOnlyCount || 0) + ' 话登录限定章节' +
+            (entry.restrictedCount ? '（另含 ' + entry.restrictedCount + ' 话受限章节）' : '');
+        } else {
+          badge.className = 'sbadge restricted';
+          badge.textContent = '需登录';
+          badge.title = '含 ' + (entry.loginOnlyCount || 0) + ' 话登录限定章节（需设置有效 Cookie 后补齐）' +
             (entry.restrictedCount ? '，另含 ' + entry.restrictedCount + ' 话受限章节' : '');
         }
       } else {

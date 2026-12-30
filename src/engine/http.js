@@ -163,7 +163,11 @@ function requestHttpBuffer(urlStr, opts = {}) {
     if (proxyInfo) {
       const targetHostPort = formatHostPort(cleanHost, targetPort);
       if (!isHttps) {
-        const reqHeaders = Object.assign({}, headers, { Host: u.host });
+        const reqHeaders = {};
+        for (const [k, v] of Object.entries(headers || {})) {
+          if (k.toLowerCase() !== 'host') reqHeaders[k] = v;
+        }
+        reqHeaders.Host = u.host;
         if (proxyInfo.authHeader) reqHeaders['Proxy-Authorization'] = proxyInfo.authHeader;
         const req = httpModule.request({
           host: proxyInfo.host,
@@ -189,6 +193,9 @@ function requestHttpBuffer(urlStr, opts = {}) {
       });
       activeTarget = tunnel;
       tunnel.on('connect', (res, socket, head) => {
+        if (socket && typeof socket.on === 'function') {
+          socket.on('error', () => {});
+        }
         if (settled) {
           socket.destroy();
           return;

@@ -300,6 +300,33 @@ async function main() {
 
     await assert.rejects(() => pm208.handle({ command: 'run', name: 'check' }), /命令异步异常/);
     passed++;
+
+    // v0.20.23 ScrapeManager.snapshot 识别 loginOnlyOnly 及任务结束后失效 snapshotCache
+    const { makeTemp } = require('./temp');
+    const snapRoot = makeTemp('panel-host-snap-');
+    fs.writeFileSync(path.join(snapRoot, 'pixiv-manifest.json'), JSON.stringify({
+      version: 2,
+      novels: {},
+      series: {
+        '93003': {
+          title: '登录限定测试',
+          author: '作者',
+          count: 5,
+          aborted: false,
+          files: [{ id: '1' }, { id: '2' }, { id: '3' }, { id: '4' }],
+          failed: [{ id: '5', kind: 'empty', loginOnly: true, message: 'Pixiv 返回了空正文（登录限定作品）' }],
+          fetchedAt: '2026-12-30T12:00:00.000Z',
+        },
+      },
+    }), 'utf8');
+    const snapMgr = new ScrapeManager(context);
+    snapMgr.pixivOutputRoot = () => snapRoot;
+    snapMgr.pixivCookie = async () => '';
+    const snap1 = snapMgr.snapshot();
+    eq([snap1.series[0].count, snap1.series[0].loginOnlyOnly, snap1.series[0].loginOnlyCount], ['4/5', true, 1], 'ScrapeManager.snapshot 精准输出 loginOnlyOnly 与计数');
+    snapMgr.buildPixivCore = () => ({ writer: { manifest: { novels: {}, series: {} } }, async downloadNovel() { return { type: 'novel', title: '单篇', skipped: true }; } });
+    await snapMgr.executePixiv([{ type: 'novel', id: '1' }], { report() {}, finish() {} });
+    eq(snapMgr.snapshotCache, null, 'executePixiv 结束后立即失效 snapshotCache');
   }
 
   const pkg = require('../package.json');
