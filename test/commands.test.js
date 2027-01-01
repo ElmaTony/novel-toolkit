@@ -186,6 +186,32 @@ async function main() {
   await histCmds.showHistory();
   eq(historyCleared, true, 'showHistory 清空按钮正确触发 clearHistory');
 
+  // pixivSetCookie 与 extractCookie 对齐：兼容引号包裹与尾随分号的裸 PHPSESSID
+  const savedCookies = [];
+  let cookieInput = '';
+  let cookieErrors = [];
+  const ckCmds = {};
+  const ckVs = {
+    window: {
+      showInputBox: async () => cookieInput,
+      showInformationMessage: async () => {},
+      showWarningMessage: async () => {},
+      showErrorMessage: async (m) => { cookieErrors.push(m); },
+    },
+  };
+  loadCommands('scrape.js', ckVs, {
+    '../service/scrape': { parseCool18Entries: () => [], isCool18ish: () => false, parsePixivInput: parseInput },
+  }).registerScrapeCommands({
+    reg: (n, fn) => { ckCmds[n] = fn; },
+    panel: { postScrapeState() {} },
+    scrape: { setCookie: async (v) => { savedCookies.push(v); } },
+  });
+  cookieInput = '"1234567_AbcdEfgh1234567"';
+  await ckCmds.pixivSetCookie();
+  cookieInput = '1234567_AbcdEfgh1234567;';
+  await ckCmds.pixivSetCookie();
+  eq([savedCookies.length, cookieErrors.length], [2, 0], 'pixivSetCookie 接受引号包裹与尾随分号的裸 PHPSESSID，与 extractCookie 保持一致');
+
   console.log('===== 命令测试：通过 ' + pass + '，失败 0 =====');
 }
 

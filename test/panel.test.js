@@ -423,6 +423,9 @@ ok('HTML 注入脚本与 panel-script 模块一致', !!m && m[1].trim() === webv
     const meta781 = row781 && row781.children[1] && row781.children[1].children[1];
     ok('抓取: loginOnlyOnly 已配置 Cookie 时渲染琥珀「可补登录章」徽标',
       meta781 && meta781.children.some((c) => c.className === 'sbadge' && c.textContent === '可补登录章' && c.title.includes('续传')));
+    listeners.message({ data: { type: 'task', running: false, text: 'cool18 抓取完成：1 帖；其中 1 帖需站内金豆解锁，当前未获取到公开正文（详见日志）' } });
+    ok('抓取: cool18 金豆全锁定提示渲染为琥珀警示态',
+      elements.taskDot.className === 'dot warn' && elements.taskText.className === 'is-warn');
   } catch (e) {
     ok('冒烟: 脚本执行异常 ' + (e && e.message), false);
   }

@@ -45,11 +45,11 @@ function buildMergedName(items) {
   const AUTHOR_LABEL_SRC = '(?:作[\\s\\u3000]*者|作[\\s\\u3000]*家|译[\\s\\u3000]*者|譯[\\s\\u3000]*者|翻[\\s\\u3000]*译|翻[\\s\\u3000]*譯|原[\\s\\u3000]*著)';
   const AUTHOR_EXPLICIT_RE = new RegExp('(?:' + AUTHOR_LABEL_SRC + '[:：_\\s]+|作[:：]\\s*)([^\\n（(【】）)\\[\\]［］『』「」《》〖〗]+)');
   const AUTHOR_TIGHT_RE = new RegExp(AUTHOR_LABEL_SRC + '([^\\n（(【】）)\\[\\]［］『』「」《》〖〗]+)');
-  const AUTHOR_COLLAB_TAIL_RE = new RegExp('(?:\\s*[-—–/／]\\s*(?:第?\\s*\\d+\\s*[-~～]\\s*\\d+|第\\s*\\d+\\s*[章节回]|(?:' + AUTHOR_LABEL_SRC + '|续写|續寫|润色|潤色|改编者?|改編者?|整理|校对|校對)(?:[:：_\\s]|$)|作[:：]|完结|完結|完本|全文完)|\\s+(?:第?\\s*\\d+\\s*[-~～]\\s*\\d+|第\\s*\\d+\\s*[章节回]|(?:' + AUTHOR_LABEL_SRC + '|续写|續寫|润色|潤色|改编者?|改編者?|整理|校对|校對)(?:[:：_\\s]|$)|作[:：]|完结|完結|完本|全文完)|(?:' + AUTHOR_LABEL_SRC + '|续写|續寫|润色|潤色|改编者?|改編者?|整理|校对|校對)[:：_]|第?\\s*\\d+\\s*[-~～]\\s*\\d+|第\\s*\\d+\\s*[章节回]|作[:：]|完结|完結|完本|全文完).*$');
+  const AUTHOR_COLLAB_TAIL_RE = new RegExp('(?:\\s*[-—–/／]\\s*(?:第?\\s*\\d+\\s*[-~～]\\s*\\d+|第\\s*\\d+\\s*[章节回]|(?:' + AUTHOR_LABEL_SRC + '|续写|續寫|润色|潤色|改编者?|改編者?|整理|校对|校對)(?:[:：_\\s]|$)|[作翻译譯校][:：]|完结|完結|完本|全文完)|\\s+(?:第?\\s*\\d+\\s*[-~～]\\s*\\d+|第\\s*\\d+\\s*[章节回]|(?:' + AUTHOR_LABEL_SRC + '|续写|續寫|润色|潤色|改编者?|改編者?|整理|校对|校對)(?:[:：_\\s]|$)|[作翻译譯校][:：]|完结|完結|完本|全文完)|(?:' + AUTHOR_LABEL_SRC + '|续写|續寫|润色|潤色|改编者?|改編者?|整理|校对|校對)[:：_]|第?\\s*\\d+\\s*[-~～]\\s*\\d+|第\\s*\\d+\\s*[章节回]|[作翻译譯校][:：]|完结|完結|完本|全文完).*$');
   const cleanAuthor = (raw) => {
     let a = String(raw || '')
-      .replace(/[（(【】）)\[\]［］『』「」《》〖〗:：？?！!，,。；;].*$/, '')
       .replace(AUTHOR_COLLAB_TAIL_RE, '')
+      .replace(/[（(【】）)\[\]［］『』「」《》〖〗:：？?！!，,。；;].*$/, '')
       .replace(/\s+完\s*$/, '')
       .replace(/[-—–.\s]+$/, '')
       .trim();
@@ -414,6 +414,7 @@ class Cool18Core {
       const fetchedChildTrees = new Map();
       let visitedPages = 0; // 包含重复与失败页，避免去重绕过访问上限
       let rootBook = '';
+      let seedExplicitBook = '';
       const INTRO_TITLE_RE = /^\s*(?:[•·\-]\s*)?(?:[\[【《（(][^\]】》）)\n]{1,40}[\]】》）)]\s*)?(?:[（(\[【]\s*)?(?:序章|序言|楔子|引子|前言|人物介绍|设定|简介)(?![\u4e00-\u9fff]{6,})/;
       const boardOf = (u) => {
         const bm = String(u || '').match(/(?:cool18|6park)\.com\/(bbs\d+)\//i);
@@ -547,12 +548,26 @@ class Cool18Core {
           }
           continue;
         }
-        // 确定本书权威书名并拦截通过帖内正文链接或跟帖树爬到的跨书旧文/推荐帖
+        // 确定本书权威书名并拦截通过帖内正文链接、跟帖树或借楼回溯主帖爬到的跨书旧文/推荐帖
         const explicitTitle = extractExplicitBookTitle(t.title);
-        if (item.isSeed || item.isRootBacktrack) {
-          const seedBook = explicitTitle || (extractBookCore(t.title).length >= 3 ? extractBookCore(t.title) : '');
-          if (seedBook && (!rootBook || item.isRootBacktrack)) {
-            rootBook = seedBook;
+        const candidateBook = explicitTitle || (extractBookCore(t.title).length >= 3 ? extractBookCore(t.title) : '');
+        if (item.isSeed) {
+          if (explicitTitle) seedExplicitBook = explicitTitle;
+          if (candidateBook && !rootBook) {
+            rootBook = candidateBook;
+          }
+        } else if (item.isRootBacktrack) {
+          // 仅当种子帖自带明确括号书名（如借楼回复的独立小说《红楼一梦》），且反查到的主帖也有无关明确书名时，才拦截跨书主帖并阻断扩散
+          if (seedExplicitBook && explicitTitle && !isRelatedBook(seedExplicitBook, explicitTitle)) {
+            this.log('[跳过跨书主帖] tid=' + (tm ? tm[1] : '') + ' 《' + explicitTitle + '》（与种子书《' + seedExplicitBook + '》无关，已阻断回溯扩散）');
+            if (queue.length && !(await waitNext(this._nextDelay(), signal))) {
+              this.log('[停止] 用户中断');
+              break;
+            }
+            continue;
+          }
+          if (candidateBook) {
+            rootBook = candidateBook;
           }
         } else if ((item.source === 'bodyLink' || item.source === 'childTree') && rootBook && explicitTitle && !isRelatedBook(rootBook, explicitTitle)) {
           this.log('[跳过跨书帖] tid=' + (tm ? tm[1] : '') + ' 《' + explicitTitle + '》（与当前书《' + rootBook + '》无关，已阻断继续扩散）');
@@ -563,8 +578,14 @@ class Cool18Core {
           continue;
         }
         if (t.paywalled) {
-          paywalled.push({ tid: tm ? Number(tm[1]) : 0, title: t.title, url });
-          this.log('⚠ [金豆试读] ' + t.title + '（本帖需站内赠送金豆解锁，仅抓取到试读部分）');
+          const lockedEmpty = !String(t.body || '').trim();
+          if (lockedEmpty) {
+            t.body = '（本帖需站内赠送金豆解锁，当前未获取到公开正文）';
+          }
+          paywalled.push({ tid: tm ? Number(tm[1]) : 0, title: t.title, url, locked: lockedEmpty });
+          this.log(lockedEmpty
+            ? '⚠ [金豆锁定] ' + t.title + '（本帖需站内赠送金豆解锁，当前未获取到公开正文）'
+            : '⚠ [金豆试读] ' + t.title + '（本帖需站内赠送金豆解锁，仅抓取到试读部分）');
         }
         let allLinks;
         try {
@@ -735,8 +756,14 @@ class Cool18Core {
         }
         if (t.paywalled) {
           const tmPw = String(url || '').match(TID_PARAM_RE);
-          paywalled.push({ tid: tmPw ? Number(tmPw[1]) : 0, title: t.title, url });
-          this.log('⚠ [金豆试读] ' + t.title + '（本帖需站内赠送金豆解锁，仅抓取到试读部分）');
+          const lockedEmpty = !String(t.body || '').trim();
+          if (lockedEmpty) {
+            t.body = '（本帖需站内赠送金豆解锁，当前未获取到公开正文）';
+          }
+          paywalled.push({ tid: tmPw ? Number(tmPw[1]) : 0, title: t.title, url, locked: lockedEmpty });
+          this.log(lockedEmpty
+            ? '⚠ [金豆锁定] ' + t.title + '（本帖需站内赠送金豆解锁，当前未获取到公开正文）'
+            : '⚠ [金豆试读] ' + t.title + '（本帖需站内赠送金豆解锁，仅抓取到试读部分）');
         }
         items.push({ key: [0, i + 1, 0, i + 1, i + 1], t, url });
         onProgress('[' + (i + 1) + '/' + total + '] ' + t.title + '（正文 ' + t.body.length + ' 字）');

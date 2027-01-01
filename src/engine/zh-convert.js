@@ -114,7 +114,7 @@ function buildTokenMap(text) {
 }
 
 // ② 瞭
-const LIAO_AFTER_MING_OK = new Set([...'的了著地吗呢吧啊呀于在，。！？；：、”’」） ']);
+const LIAO_AFTER_MING_OK = new Set([...'的了著地吗呢吧啊呀于在，。！？；：、”’」）…⋯!? ']);
 
 // ③ 祇
 const QI_DEITY_PREV = new Set([...'神地山川水天灵古诸众百群仙魔妖鬼星龙皇社祭上下']);
@@ -134,7 +134,7 @@ const FU_PHRASES = new Set([
 // ⑥ 甦 / 昇 / 麴
 const SHENG_NEXT = new Set([...'华降迁级温空天腾平起']);
 const SHENG_PREV = new Set([...'东回上提攀晋飞高直冉']);
-const SHENG_AFTER_PREV_OK = new Set([...'的了着著过地得吗呢吧啊呀么，。！？；：、”’」） ']);
+const SHENG_AFTER_PREV_OK = new Set([...'的了着著过地得吗呢吧啊呀么，。！？；：、”’」）…⋯!? ']);
 const QU_PREV = new Set([...'酒红神大小麦米']);
 const QU_NEXT = new Set([...'霉蘖酒']);
 
@@ -147,7 +147,7 @@ const ZHENG_NEXT = new Set([...'兆象候兵募召收用集聘求询讨伐战税
 // ⑧ 乾
 const QIAN_NEXT = new Set([...'坤隆嘉道元阳天罡卦象爻宅造旦州县陵帝皇王后妃朝国宗门派教宫殿清盛世闼连']);
 const QIAN_PREV_CHECK = new Set([...'大康北南后']);
-const GAN_NEXT = new Set([...'净燥涸旱裂渴涩瘪巴枯脆杯粮果货菜肉鱼贝丝片粉面冰尸柴草花叶洗呕咳笑哭嚎瞪急着等坐看站靠吃拿领股红白酪爹娘妈爸亲瘦爽躁饭湿拌煸煎烧炒锅电癣物硬掉布']);
+const GAN_NEXT = new Set([...'净燥涸旱裂渴涩瘪巴枯脆杯粮果货菜肉鱼贝丝片粉面冰尸柴草花叶洗呕咳笑哭嚎瞪急着等坐看站靠吃拿领股红白酪爹娘妈爸亲瘦爽躁饭湿拌煸煎烧炒锅电癣物硬掉布性']);
 const GAN_ZHU_PREFIX = ['乾著急', '乾著眼', '乾著等'];
 const GAN_PREFIX_KIN = ['乾儿子', '乾女儿', '乾妹妹', '乾姐姐', '乾哥哥', '乾弟弟', '乾断食', '乾地上', '乾地面', '乾衣服', '乾毛巾', '乾衣机', '乾衣区', '乾衣房', '乾衣间', '乾衣物', '乾衣休息', '乾披肩', '乾外套'];
 const GAN_PREV_FOOD = new Set([...'饼肉豆鱼果菜笋梅虾茶木']);
@@ -155,12 +155,12 @@ const GAN_PREV2_FOOD = new Set(['豆腐', '葡萄', '萝卜', '红薯', '地瓜'
 const GAN_FOUR_WORDS = new Set(['外强中乾', '乳臭未乾', '口乾舌燥', '唇乾口燥', '精血枯乾', '天乾物燥', '外乾内湿', '乾乾净净', '乾乾脆脆', '乾乾巴巴', '乾乾瘪瘪', '乾乾涩涩', '乾乾巴巴']);
 const GAN_VERB_PREV = new Set([...'喝吃吸擦拭抹拧晒晾烤烘吹沥抽榨哭流烧煮熬风阴冻弄搞耗甩脱舔']);
 const GAN_STRONG_VERB_PREV = new Set([...'榨抽吸擦拭抹拧晒晾烤烘吹沥烧煮熬风阴冻舔']);
-const GAN_VERB_NEXT = new Set([...'了掉净透完光干着著过的得地机之后，。！？；：、”’」） 眼泪水汗酒茶血衣服头发身体']);
+const GAN_VERB_NEXT = new Set([...'了掉净透完光干着著过的得地机之后，。！？；：、”’」）…⋯!? 眼泪水汗酒茶血衣服头发身体']);
 const GAN_DEGREE_PREV = new Set([...'很太挺真好极蛮略稍颇微超']);
 const GAN_DRINK_AFTER_LE = new Set([...'这那一几半两满杯碗瓶壶口掉净光吧']);
 const GAN_STATE_PREV2 = new Set(['还没', '已经', '尚未', '不曾', '快要', '快点', '早点', '就能', '都能', '才能', '不能']);
 const GAN_STATE_PREV1 = new Set([...'没未不半全变发快难易口舌唇嗓服衣泪汗血水墨漆泥土地路鞋袜被巾布纸皮脸手喉咙井河池塘泉']);
-const GAN_STATE_NEXT = new Set([...'了透呢吗吧啊的，。！？；：、”’」） ']);
+const GAN_STATE_NEXT = new Set([...'了透呢吗吧啊的，。！？；：、”’」）…⋯!? ']);
 
 // ⑨ 於
 const YU_KEEP_NEXT = new Set([...'菟乎戏邑陵潜']);
@@ -169,16 +169,17 @@ const YU_STRONG_TITLE_RE = /^(?:氏|先生|小姐|夫人|大人|公子|姑娘|�
 const YU_SINGLE_HONORIFIC_RE = /^[公家府老总师兄姐叔伯姨爷奶]/;
 const YU_NOT_HONORIFIC_WORD_RE = /^(?:公会|公司|公主|公园|公开|公共|公平|公正|公告|公布|公众|公民|公室|公务|公爵|公认|公里|公斤|公分|公式|公理|公然|公认|公私|家庭|家族|家人|家乡|家具|家园|家主|家务|家伙|家长|家中|家门|府上|府中|府内|府邸|老师|老人|老板|老实|老家|老头|老婆|老爷|老鼠|老虎|老大|老早|老是|老旧|老去|老年|总部|总结|总裁|总理|总是|总计|总体|总算|总之|总管|师父|师傅|师兄|师姐|师弟|师妹|师徒|师门|师尊|师长|兄弟|姐妹|叔叔|伯父|阿姨|爷爷|奶奶)/;
 const YU_PREP_PREV = new Set([
-  ...'在对关属由至处出源始终等大小高低多少优劣异便利善擅勇敢乐急忙困死生立位基鉴忠耻苦止流归趋合适见闻载溶亡败重轻强弱先后早晚长短难易安甘免溺偏勤疏习限严志专惯羞懒怯公诸著称了然留存居坐座行止发源受制取决求助无济莫过不亚无异有别投身置身致力献身立足着眼归功归咎受惠臣服屈服服务隶属受聘就读毕业受命出生来自周游流连沉迷沉浸正嵌失睡卧贴漫用较胜落藏隐浮挂印刻记露映照洒注渗涌踏登抵达临逊惧畏愧悔迷醉痴耽熟通晓遭逢值仅独尤将请须应可宜勿特曾已亦并乃遂复又再均皆俱悉似囚陷堕埋葬封锁缚绑蒙当惊近同',
+  ...'在对关属由至处出源始终等大小高低多少优劣异便利善擅勇敢乐急忙困死生立位基鉴忠耻苦止流归趋合适见闻载溶亡败重轻强弱先后早晚长短难易安甘免溺偏勤疏习限严志专惯羞懒怯公诸著称了然留存居坐座行止发源受制取决求助无济莫过不亚无异有别投身置身致力献身立足着眼归功归咎受惠臣服屈服服务隶属受聘就读毕业受命出生来自周游流连沉迷沉浸正嵌失睡卧贴漫用较胜落藏隐浮挂印刻记露映照洒注渗涌踏登抵达临逊惧畏愧悔迷醉痴耽熟通晓遭逢值仅独尤只将请须应可宜勿特曾已亦并乃遂复又再均皆俱悉似囚陷堕埋葬封锁缚绑蒙当惊近同表布刊起建创卒耿',
 ]);
 const YU_PREP_NEXT = new Set([
   ...'此斯今心事理法情公私人己我你他她它世无乱万百千各某何其那这年月日春秋冬夏京江海山天下中内前',
 ]);
+const YU_FIXED_AFTER_RE = /^(?:死地|绝境|险境|不顾|度外|脑后|无形|未然|怀|衷|一体|一身|一堂|一隅|一炉)/;
 const YU_SHI_COMMON = new Set([...'无界上人间代道俗']);
 
 // ⑩ 著
 const ZHU_KEEP_PREV = new Set([...'名原专编译论遗拙巨新近旧显昭卓土久素夙超']);
-const ZHE_HE_VERB_PREV2 = new Set(['迎合', '配合', '结合', '吻合', '贴合', '闭合', '复合', '撮合', '附合', '融合', '契合', '聚合', '组合', '混合', '咬合', '缝合', '愈合', '弥合', '拼合', '汇合']);
+const ZHE_HE_VERB_PREV2 = new Set(['迎合', '配合', '结合', '吻合', '贴合', '闭合', '复合', '撮合', '附合', '融合', '契合', '聚合', '组合', '混合', '咬合', '缝合', '愈合', '弥合', '拼合', '汇合', '综合', '整合', '重合', '符合', '适合', '切合', '凑合', '拢合', '开合', '绞合', '捏合', '揉合', '联合']);
 const ZHE_DA_NEXT = new Set([...'胆肚嗓眼步手嘴舌口']);
 const ZHE_ZHI_NEXT = new Set([...'刀剑枪戟笔鞭扇杖弓盾手杯盏棋子']);
 const ZHU_AFTER_NEXT = new Set([...'作述者名称录书文史言说论定']);
@@ -203,9 +204,9 @@ const SHEN_FIXED_WORDS = [
 ];
 const SHEN_TAIL_PREV = new Set([...'深低昏阴消浮下击']);
 const SHEN_NAME_CALL_PREV2 = new Set([...'与和同对向叫喊找见姓']);
-const SHEN_TAIL_NEXT_OK = new Set([...'的了着著过地得吗呢吧啊不下来去入起透度感，。！？；：、”’」） ']);
+const SHEN_TAIL_NEXT_OK = new Set([...'的了着著过地得吗呢吧啊不下来去入起透度感，。！？；：、”’」）…⋯!? ']);
 const SHEN_AFTER_WORD_OK = new Set([
-  ...'的了着著过地得吗呢吧啊呀么不下来去出入起开住到在从于於向往把被让给和与及或而但却又也还都只就才正已曾很太更最再良片许半一多之里中寡无万整深透彻，。！？；：、”’」） ',
+  ...'的了着著过地得吗呢吧啊呀么不下来去出入起开住到在从于於向往把被让给和与及或而但却又也还都只就才正已曾很太更最再良片许半一多之里中寡无万整深透彻，。！？；：、”’」）…⋯!? ',
 ]);
 const SHEN_FIXED_3 = ['沈没成本', '沈积岩', '沈砂池', '沈淀物', '沈淀剂', '沈滞性'];
 const SHEN_HEAD_STRICT_TRAD = new Set([...'闷沦淀积滞郁疴']);
@@ -213,8 +214,8 @@ const SHEN_HEAD_CERTAIN_NEXT = new Set([...'溺湎痼痛浸寂吟没船降陷落
 const SHEN_TITLE_FOLLOW_RE = /^(?:小姐|公子|先生|大人|姑娘|夫人|师兄|师姐|师父|长老|将军)/;
 const SHEN_PERSON_ACTION_AFTER = new Set([...'说道笑看望问点头转身皱眉']);
 const SHEN_HEAD_AMBIG_NEXT = new Set([...'默思静重醉']);
-const SHEN_STATE_AFTER_RE = /^(?:[着著]|不语|寡言|不醒|下来|片刻|良久|许久|半晌|已久|多时|一阵|一会儿|之中)/;
-const SHEN_STATE_BEFORE_RE = /(?:陷入|保持|打破|一片|一阵|一番|几分|十分|非常|极为|颇为|格外|有些|略显|显得|变得|愈发|越发|渐渐|久久|长久|短暂|面色|神色|脸色|心情|心头|气氛|空气|声音|嗓音|语气|语调|脚步|眼皮|脑袋|呼吸|胸口|房间里|屋里|室内|低头|闭目|而|却|且|更|愈|越|又|仍|亦|颇|甚|极|微|略|稍)[了的地]*$/;
+const SHEN_STATE_AFTER_RE = /^(?:[着著]|不语|寡言|不醒|下来|片刻|良久|许久|半晌|已久|多时|一阵|一会儿|之中|了(?:很|许|良|半|一|片|下|几|多|好))/;
+const SHEN_STATE_BEFORE_RE = /(?:陷入|保持|打破|(?:抱|怀|带|顶|忍|透|泛|藏)[着著]|露出|浮现|感到|觉得|充满|一片|一阵|一番|几分|十分|非常|极为|颇为|格外|有些|略显|显得|变得|愈发|越发|渐渐|久久|长久|短暂|面色|神色|脸色|心情|心头|气氛|空气|声音|嗓音|语气|语调|脚步|眼皮|脑袋|呼吸|胸口|房间里|屋里|室内|低头|闭目|而|却|且|更|愈|越|又|仍|亦|颇|甚|极|微|略|稍)[了的地]*$/;
 
 // ⑫ 鍊 / 畫 一繁多简与高频异形分流
 const LIAN_CHAIN_PREV = new Set([...'项锁铁拉手脚金银铜钢珠颈腕腰表怀狗锚铰掉上脱断栓拴绑捆宝魔魂灵胸细粗长短星应物业块态据因利价外内超']);
@@ -299,7 +300,8 @@ function decideAmbiguous(ch, i, s1, raw, tone, getTokenAt) {
       const s4b = i >= 1 ? s1.slice(i - 1, i + 3) : '';
       if (
         s4 === '乾乾净净' || s4 === '乾乾脆脆' || s4 === '乾乾巴巴' || s4 === '乾乾瘪瘪' || s4 === '乾乾涩涩' ||
-        s4b === '乾乾净净' || s4b === '乾乾脆脆' || s4b === '乾乾巴巴' || s4b === '乾乾瘪瘪' || s4b === '乾乾涩涩'
+        s4b === '乾乾净净' || s4b === '乾乾脆脆' || s4b === '乾乾巴巴' || s4b === '乾乾瘪瘪' || s4b === '乾乾涩涩' ||
+        s1.startsWith('乾乾的', i) || (i >= 1 && s1.startsWith('乾乾的', i - 1))
       ) {
         return '干';
       }
@@ -320,6 +322,7 @@ function decideAmbiguous(ch, i, s1, raw, tone, getTokenAt) {
       for (const kw of GAN_ZHU_PREFIX) {
         if (s1.startsWith(kw, i)) return '干';
       }
+      if (next === '著' && !QIAN_PREV_CHECK.has(prev) && !ZHU_AFTER_NEXT.has(s1[i + 2] || '')) return '干';
       if (GAN_NEXT.has(next)) return '干';
       if ((next === '冷' || next === '热' || next === '闷') && !QIAN_PREV_CHECK.has(prev)) return '干';
       if (next === '呕' || next === '瞪' || (next === '瘪' && prev === '乾')) return '干';
@@ -340,7 +343,10 @@ function decideAmbiguous(ch, i, s1, raw, tone, getTokenAt) {
         if (GAN_VERB_PREV.has(prev) && (i + 1 === n || GAN_VERB_NEXT.has(next))) return '干';
         if (tone.hasStrongTrad && GAN_STRONG_VERB_PREV.has(prev)) return '干';
         if (tone.hasStrongTrad && !QIAN_PREV_CHECK.has(prev) && ((next === '得' && !'到以罪势'.includes(s1[i + 2] || '')) || (next === '而' && i + 2 < n && isCjk(s1[i + 2])))) return '干';
-        if (next === '了' && !QIAN_PREV_CHECK.has(prev) && GAN_DRINK_AFTER_LE.has(s1[i + 2] || '')) return '干';
+        if (next === '了' && !QIAN_PREV_CHECK.has(prev) && (
+          GAN_DRINK_AFTER_LE.has(s1[i + 2] || '') ||
+          (tone.hasStrongTrad && (!prev || !isCjk(prev) || '又都全快刚就'.includes(prev)) && (i + 2 >= n || '，。！？；：、”’」）…⋯!? '.includes(s1[i + 2])))
+        )) return '干';
         const prev2 = i >= 2 ? s1.slice(i - 2, i) : '';
         if ((GAN_STATE_PREV2.has(prev2) || GAN_STATE_PREV1.has(prev) || (tone.hasStrongTrad && GAN_DEGREE_PREV.has(prev))) && (i + 1 === n || GAN_STATE_NEXT.has(next))) {
           return '干';
@@ -361,6 +367,7 @@ function decideAmbiguous(ch, i, s1, raw, tone, getTokenAt) {
       }
       if (tone.hasStrongTrad) {
         if (next === '是') return '于';
+        if (YU_FIXED_AFTER_RE.test(afterYu)) return '于';
         if (YU_PREP_PREV.has(prev)) return '于';
         if (YU_PREP_NEXT.has(next)) {
           if (next === '世') {
@@ -459,7 +466,7 @@ function decideAmbiguous(ch, i, s1, raw, tone, getTokenAt) {
           SHEN_STATE_AFTER_RE.test(s1.slice(i + 2)) ||
           SHEN_STATE_BEFORE_RE.test(s1.slice(Math.max(0, i - 6), i)) ||
           (next === '思' && isMultiCharNextWord && !SHEN_PERSON_ACTION_AFTER.has(afterWord)) ||
-          (next === '默' && (i + 2 === n || '，。！？；：、”’」） '.includes(afterWord)) && (!prev || !'叫喊找问和与同对给是'.includes(prev)))
+          (next === '默' && (i + 2 === n || '，。！？；：、”’」）…⋯!? 地'.includes(afterWord) || (afterWord === '的' && !SHEN_PERSON_ACTION_AFTER.has(s1[i + 3] || ''))) && (!prev || !'叫喊找问和与同对给是'.includes(prev)))
         ) {
           return '沉';
         }

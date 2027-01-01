@@ -18,14 +18,14 @@ function renderContent(raw, opts = {}) {
     if (!l || l === u || l.endsWith(u)) return l || u;
     return `${l}（${u}）`;
   };
-  text = text.replace(/\[\[jumpuri:([^\[\]>]+?)\s*>\s*([^\[\]\s]+)\s*\]\]/gi, (m, label, url) => formatJumpUri(label, url));
-  text = text.replace(/\[\[jumpuri:([^\n>]+?)\s*>\s*(https?:\/\/[^\[\]\s]+)\s*\]\]/gi, (m, label, url) => formatJumpUri(label.replace(/\]+$/, ''), url));
-  text = text.replace(/\[\[jumpuri:([^\[\]:>]+):([^\[\]>]+)\]\]/gi, (m, label, url) => formatJumpUri(label, url));
-  text = text.replace(/\[jumpuri:([^\[\]>]+?)\s*>\s*([^\[\]\s]+)\s*\]/gi, (m, label, url) => formatJumpUri(label, url));
-  text = text.replace(/\[jumpuri:([^\n>]+?)\s*>\s*(https?:\/\/[^\[\]\s]+)\s*\]/gi, (m, label, url) => formatJumpUri(label.replace(/\]+$/, ''), url));
-  text = text.replace(/\[jumpuri:([^\[\]:>]+):([^\[\]>]+)\]/gi, (m, label, url) => formatJumpUri(label, url));
-  text = text.replace(/\[pixivimage:(\d+)(?:-(\d+))?\](?=([^\r\n\s]?))/gi, (m, id, page, after) => `［插图］https://www.pixiv.net/artworks/${id}${page ? '（P' + page + '）' : ''}${after ? '\n' : ''}`);
-  text = text.replace(/\[uploadedimage:(\d+(?:-\d+)?)\](?=([^\r\n\s]?))/gi, (m, rawId, after) => {
+  text = text.replace(/\[\[jumpuri:([^\[\]>＞]+?)\s*[>＞]\s*([^\[\]\s]+)\s*\]\]/gi, (m, label, url) => formatJumpUri(label, url));
+  text = text.replace(/\[\[jumpuri:([^\n>＞]+?)\s*[>＞]\s*(https?:\/\/[^\[\]\s]+)\s*\]\]/gi, (m, label, url) => formatJumpUri(label.replace(/\]+$/, ''), url));
+  text = text.replace(/\[\[jumpuri:([^\[\]:>＞]+):([^\[\]>＞]+)\]\]/gi, (m, label, url) => formatJumpUri(label, url));
+  text = text.replace(/\[jumpuri:([^\[\]>＞]+?)\s*[>＞]\s*([^\[\]\s]+)\s*\]/gi, (m, label, url) => formatJumpUri(label, url));
+  text = text.replace(/\[jumpuri:([^\n>＞]+?)\s*[>＞]\s*(https?:\/\/[^\[\]\s]+)\s*\]/gi, (m, label, url) => formatJumpUri(label.replace(/\]+$/, ''), url));
+  text = text.replace(/\[jumpuri:([^\[\]:>＞]+):([^\[\]>＞]+)\]/gi, (m, label, url) => formatJumpUri(label, url));
+  text = text.replace(/\[pixivimage:\s*(\d+)(?:-(\d+))?\](?=([^\r\n\s]?))/gi, (m, id, page, after) => `［插图］https://www.pixiv.net/artworks/${id}${page ? '（P' + page + '）' : ''}${after ? '\n' : ''}`);
+  text = text.replace(/\[uploadedimage:\s*(\d+(?:-\d+)?)\](?=([^\r\n\s]?))/gi, (m, rawId, after) => {
     const baseId = rawId.split('-')[0];
     const entry = embeddedImages && (embeddedImages[rawId] || embeddedImages[baseId]);
     const urls = entry && entry.urls && typeof entry.urls === 'object' ? entry.urls : null;
@@ -43,12 +43,12 @@ function renderContent(raw, opts = {}) {
   const INLINE_BI_RE = /\[(?:b|i):((?:[^\[\]\n]|\[(?![a-zA-Z][a-zA-Z0-9_]*:)[^\[\]\n]*\])*)\]/gi;
   const CHAPTER_TAG_RE = /\[chapter:((?:[^\[\]\n]|\[(?![a-zA-Z][a-zA-Z0-9_]*:)[^\[\]\n]*\])*)\]/gi;
   text = text.replace(INLINE_BI_RE, '$1').replace(CHAPTER_TAG_RE, '$1');
-  text = text.replace(/\[\[rb:([^>\[\]]+)>([^\[\]]+)\]\]/gi, (m, base, ruby) => (rubyKeep ? `${base.trim()}（${ruby.trim()}）` : base.trim()));
-  text = text.replace(/\[\[rb:([^>\[\]\n]+?)>([^\[\]\n]+?)\]/gi, (m, base, ruby) => (rubyKeep ? `${base.trim()}（${ruby.trim()}）` : base.trim()));
-  text = text.replace(/\[rb:([^>\[\]]+)>([^\[\]]+)\]/gi, (m, base, ruby) => (rubyKeep ? `${base.trim()}（${ruby.trim()}）` : base.trim()));
-  text = text.replace(/\[\[emphasismark:([^>\[\]\n]+?)>([^\[\]\n]+?)\]\]/gi, (m, base) => base.trim());
-  text = text.replace(/\[\[emphasismark:([^>\[\]\n]+?)>([^\[\]\n]+?)\]/gi, (m, base) => base.trim());
-  text = text.replace(/\[emphasismark:([^>\[\]\n]+?)>([^\[\]\n]+?)\]/gi, (m, base) => base.trim());
+  text = text.replace(/\[\[rb:([^>＞\[\]]+)[>＞]([^\[\]]+)\]\]/gi, (m, base, ruby) => (rubyKeep ? `${base.trim()}（${ruby.trim()}）` : base.trim()));
+  text = text.replace(/\[\[rb:([^>＞\[\]\n]+?)[>＞]([^\[\]\n]+?)\]/gi, (m, base, ruby) => (rubyKeep ? `${base.trim()}（${ruby.trim()}）` : base.trim()));
+  text = text.replace(/\[rb:([^>＞\[\]]+)[>＞]([^\[\]]+)\]/gi, (m, base, ruby) => (rubyKeep ? `${base.trim()}（${ruby.trim()}）` : base.trim()));
+  text = text.replace(/\[\[emphasismark:([^>＞\[\]\n]+?)[>＞]([^\[\]\n]+?)\]\]/gi, (m, base) => base.trim());
+  text = text.replace(/\[\[emphasismark:([^>＞\[\]\n]+?)[>＞]([^\[\]\n]+?)\]/gi, (m, base) => base.trim());
+  text = text.replace(/\[emphasismark:([^>＞\[\]\n]+?)[>＞]([^\[\]\n]+?)\]/gi, (m, base) => base.trim());
   for (let pass = 0; pass < 6; pass++) {
     const next = text
       .replace(INLINE_BI_RE, '$1')
@@ -58,7 +58,7 @@ function renderContent(raw, opts = {}) {
     text = next;
   }
   text = text.replace(/\[chapter:((?:[^\[\]\n]|\[[^\[\]\n]*\])*)\]/gi, (m, t) => t);
-  text = text.replace(/\[jump:(\d+)\]/gi, (m, page) => `[→第${page}页]`);
+  text = text.replace(/\[jump:\s*(\d+)\]/gi, (m, page) => `[→第${page}页]`);
   text = text.replace(/^\n*\[newpage\]\n*/i, () => (pageSeparator ? `${pageSeparator}\n\n` : ''));
   text = text.replace(/\n*\[newpage\]\n*/gi, () => (pageSeparator ? `\n\n${pageSeparator}\n\n` : '\n\n'));
 

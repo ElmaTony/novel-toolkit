@@ -13,7 +13,8 @@ const WORDISH_RE = /[\p{L}\p{N}_]/u;
 // 英文单词间空格、中英文之间的空格、章节标题的标记分隔空格不报（排版规范允许）
 const MID_SPACE_RE = /[\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF]([ \t\u00a0]+)(?=[\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF])/g;
 const TRAIL_SPACE_RE = /[ \t\u00a0\u3000\u2003]+$/;
-const CHAPTER_TOKEN_SRC = '(?:第\\s*[〇零一二三四五六七八九十百千万萬两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖拾佰仟0-9０-９]{1,9}(?:\\s*[-~～至到]+\\s*第?\\s*[〇零一二三四五六七八九十百千万萬两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖拾佰仟0-9０-９]{1,9})?\\s*[章节節卷巻回部集话話幕篇]|(?:[0-9０-９]{1,4}|[〇零一二三四五六七八九两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖]*[十百千拾佰仟廿卅卌][〇零一二三四五六七八九十百千拾佰仟两兩壹贰貳叁參肆伍陆陸柒捌玖]{0,7})\\s*[章节節回话話幕](?=$|[\\s:：·・—–\\-（(【\\[『「《])|[卷巻][〇零一二三四五六七八九十百千万萬两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖拾佰仟0-9０-９]{1,9}|(?:序章|序言|前言|楔子|引子|尾声|终章|最终章|最終章|最终话|最終話|后记|番外編|番外编|番外|終章|後記|尾聲|前传|前傳|后传|後傳|前篇|中篇|后篇|後篇|上篇|下篇|前編|中編|後編|上編|下編|间章|間章|幕间|幕間|外传|外傳|外伝|プロローグ|エピローグ|あとがき)(?:\\s*(?:[〇零一二三四五六七八九十百千万萬两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖拾佰仟0-9０-９]{1,4}|[上中下前后後]))?)';
+const MERGED_HEADER_RE = /^\s*={10,}\s+.+\s+={10,}\s*$/;
+const CHAPTER_TOKEN_SRC = '(?:第\\s*[〇零一二三四五六七八九十百千万萬两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖拾佰仟0-9０-９]{1,9}(?:\\s*[-~～至到]+\\s*第?\\s*[〇零一二三四五六七八九十百千万萬两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖拾佰仟0-9０-９]{1,9})?\\s*[章节節卷巻回部集话話幕篇]|(?:[0-9０-９]{1,4}|[〇零一二三四五六七八九两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖]*[十百千拾佰仟廿卅卌][〇零一二三四五六七八九十百千拾佰仟两兩壹贰貳叁參肆伍陆陸柒捌玖]{0,7})\\s*[章节節回话話幕](?=$|[\\s:：·・—–\\-（(【\\[『「《])|[卷巻][〇零一二三四五六七八九十百千万萬两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖拾佰仟0-9０-９]{1,9}|(?:序章|序言|前言|楔子|引子|尾声|终章|最终章|最終章|最终话|最終話|最终回|最終回|终幕|終幕|后记|番外編|番外编|番外|終章|後記|尾聲|前传|前傳|后传|後傳|前篇|中篇|后篇|後篇|上篇|下篇|前編|中編|後編|上編|下編|间章|間章|幕间|幕間|闲话|閑話|外传|外傳|外伝|プロローグ|エピローグ|あとがき|前書き|後書き)(?:\\s*(?:[〇零一二三四五六七八九十百千万萬两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖拾佰仟0-9０-９]{1,4}|[上中下前后後]))?)';
 const CHAPTER_HEAD_PREFIX_RE = new RegExp('^\\s*(?:[【《](?!\\s*(?:第\\s*[〇零一二三四五六七八九十百千万萬两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖拾佰仟0-9０-９]{1,9}\\s*[章节節卷巻回部集话話幕篇]|[卷巻][〇零一二三四五六七八九十百千万萬两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖拾佰仟0-9０-９]{1,9}))[^】》\\n]{1,36}[】》]\\s*)?(?:[\\[【（(]\\s*)?(?:(?:单元|單元)\\s*[〇零一二三四五六七八九十百千万萬两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖拾佰仟0-9０-９]{1,6}\\s+)?' + CHAPTER_TOKEN_SRC + '(?:\\s*[\\]】）)]?(?:\\s*[\\[【（(][^\\]】）)\\n]{1,6}[\\]】）)])?(?:\\s*[《【（(][^》】）)\\n]{1,24}[》】）)]|(?:\\s*[·・：:—–\\-|｜/／]\\s*|\\s+)[^。！？；\\n\\s·・：:—–\\-|｜/／]{1,16})?(?:\\s*[·・：:—–\\-|｜/／]\\s*|\\s*)(?:[\\[【（(]\\s*)?' + CHAPTER_TOKEN_SRC + '(?:\\s*[\\]】）)])?)?');
 
 const isBlank = (text) => text.trim() === '';
@@ -124,16 +125,18 @@ function quoteIssues(line) {
 function findLineSpaceIssues(text, isChap) {
   const s = String(text || '');
   const out = [];
-  const headMatch = isChap ? s.match(CHAPTER_HEAD_PREFIX_RE) : null;
-  const headEnd = headMatch ? headMatch[0].length : -1;
-  let skippedCustomSep = false;
-  for (const ms of s.matchAll(MID_SPACE_RE)) {
-    const spacePos = ms.index + 1;
-    if (isChap) {
-      if (headEnd >= 0 && spacePos <= headEnd && ms[1] === ' ') continue;
-      if (headEnd < 0 && !skippedCustomSep && ms[1] === ' ') { skippedCustomSep = true; continue; }
+  if (!MERGED_HEADER_RE.test(s)) {
+    const headMatch = isChap ? s.match(CHAPTER_HEAD_PREFIX_RE) : null;
+    const headEnd = headMatch ? headMatch[0].length : -1;
+    let skippedCustomSep = false;
+    for (const ms of s.matchAll(MID_SPACE_RE)) {
+      const spacePos = ms.index + 1;
+      if (isChap) {
+        if (headEnd >= 0 && spacePos <= headEnd && ms[1] === ' ') continue;
+        if (headEnd < 0 && !skippedCustomSep && ms[1] === ' ') { skippedCustomSep = true; continue; }
+      }
+      out.push({ col: spacePos, len: ms[1].length, desc: '正文汉字之间有空格' });
     }
-    out.push({ col: spacePos, len: ms[1].length, desc: '正文汉字之间有空格' });
   }
   const ts = s.match(TRAIL_SPACE_RE);
   if (ts) {

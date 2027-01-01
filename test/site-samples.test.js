@@ -275,6 +275,71 @@ async function main() {
     eq(endMerged, '寒山剑录【完】作者：青松.txt', 'cool18 含大结局下完结判定与合并命名准确');
   }
 
+  // 样本 6.4: PHP nl2br <br>\n 全角缩进硬折行合并 + 裸 URL 抓取与跨书裸链拦截 + 金豆全锁定占位 + 借楼跨书回溯阻断 + _PageData 含 ]; 字符串 + 合作署名 + 合并分隔头零空格误报
+  {
+    const brnlHtml = readFixture('c18-brnl-hardwrap.html');
+    const tBr = c18Parse.extractThread(brnlHtml, { cleanAds: true });
+    const brLines = tBr.body.split(/\r?\n/);
+    const brScan = transforms.scanLines(brLines);
+    eq([brScan.short.length, brScan.quote.length, brScan.mid.length], [0, 0, 0], 'cool18 <br>\\n 硬折行帖合并后 0 短行、0 引号断行、0 脏空格');
+    eq(tBr.body.includes('万一山谷里起大风，恐怕连落脚的地方都找不到。」'), true, 'cool18 <br>\\n 跨折行对话精准无缝合并');
+    eq(tBr.body.includes('贴主:青松客'), false, 'cool18 <br>\\n 帖尾编辑记录正常清理');
+
+    // 裸 URL 抓取（含跨书旧文裸链提前拦截 + 本书续章裸链 + 全锁定金豆帖占位）+ 合作署名 + 合并分隔头零误报
+    const bareHtml = readFixture('c18-bareurl-locked.html');
+    const bareFetched = [];
+    const barePages = {
+      '880001': bareHtml,
+      '880002': '<html><h1 class="main-title">【墨海奇闻】（3-4完）作:多人翻:译者甲</h1><span class="sender">送交者: <a>搬运丁</a> 于 2027-01-01 09:30</span><div id="content-section"><pre>第三章 远航<br><br>风帆升起，船队驶出雾港。</pre></div></html>',
+      '880003': '<html><h1 class="main-title">【墨海奇闻】（5 番外）作:多人翻:译者甲</h1><span class="sender">送交者: <a>搬运丁</a> 于 2027-01-01 10:00</span><div id="content-section"><pre><h3>↓↓↓搬运丁设置本帖为：赠送总价1金豆礼物后刷新页面解锁全部精彩内容！↓↓↓<br><br>》》查看如何免费获得酷18金豆《《 或 点击此处联系社区资深用户转让金豆 </h3></pre></div></html>',
+      '880099': '<html><h1 class="main-title">【沧海旧事】（完）</h1><div id="content-section"><pre>不应抓取的旧文</pre></div></html>',
+    };
+    const coreBare = new Cool18Core({
+      outputRoot: subdir('c18-bareurl'),
+      delayMs: 0,
+      fetchPage: async (u) => {
+        const tid = u.match(c18Parse.TID_PARAM_RE)[1];
+        bareFetched.push(tid);
+        return barePages[tid];
+      },
+      log: () => {},
+    });
+    const rBare = await coreBare.scrape([c18Parse.BBS4 + '880001'], { deep: true });
+    eq([rBare.count, bareFetched.includes('880099')], [3, false], 'cool18 正文纯文本裸 URL 自动提取续章并提前拦截旧文跨书裸链');
+    eq([rBare.paywalled.length, !!rBare.paywalled[0].locked], [1, true], 'cool18 全锁定金豆帖精准标记 locked=true');
+    const bareMergedName = fs.readdirSync(rBare.outDir).find((f) => !/^\d{3,}_/.test(f));
+    eq(bareMergedName, '墨海奇闻【完】作者：多人.txt', 'cool18 合作署名「作:多人翻:译者甲」精准提取为「多人」不混入单字翻');
+    const bareMergedTxt = fs.readFileSync(path.join(rBare.outDir, bareMergedName), 'utf8').replace(/^\ufeff/, '');
+    eq(bareMergedTxt.includes('（本帖需站内赠送金豆解锁，当前未获取到公开正文）'), true, 'cool18 全锁定金豆帖写入明确占位说明，不产出 0 字空壳');
+    const headerScan = transforms.scanLines(['==================== 【寻秦记原稿】第5-7卷 作者：黄易/OPUS ［未完结］ (2026-12-31 12:00) ====================']);
+    eq(headerScan.mid.length, 0, 'transforms.scanLines 豁免 cool18 合并分隔头，消除汉字间空格假警报');
+
+    // 借楼回复独立小说（种子带明确书名）反查无关主帖时自动阻断跨书主帖扩散
+    const hijackPages = {
+      '885001': '<html><h1 class="main-title">《云山剑谱》第28卷 孤峰试剑</h1><span class="sender">送交者: <a>剑客</a> 于 2027-01-01 08:00</span><div id="content-section"><pre>　　第二十八卷正文。</pre></div><ul class="thread-list"></ul><input type="hidden" name="rootid" value="885000"/></html>',
+      '885000': '<html><h1 class="main-title">【都市甜宠记】（6）作者：甜心</h1><span class="sender">送交者: <a>甜心</a> 于 2027-01-01 07:00</span><div id="content-section"><pre>　　完全无关的主帖正文。</pre></div><ul class="thread-list"></ul><input type="hidden" name="rootid" value="885000"/></html>',
+    };
+    const coreHijack = new Cool18Core({
+      outputRoot: subdir('c18-hijack'),
+      delayMs: 0,
+      fetchPage: async (u) => {
+        if (u.includes('achildlist')) return '[]';
+        return hijackPages[u.match(c18Parse.TID_PARAM_RE)[1]];
+      },
+      log: () => {},
+    });
+    const rHijack = await coreHijack.scrape([c18Parse.BBS4 + '885001'], { deep: true });
+    eq([rHijack.count, path.basename(rHijack.outDir).includes('云山剑谱')], [1, true], 'cool18 借楼独立小说反查到无关主帖时主动拦截，不污染输出目录与书名');
+
+    // window._PageData 含字符串内嵌 ]; 仍完整解析 + 括号（17 完結最終章）编号提取
+    const trickyPd = c18Parse.parseSearchResults(readFixture('c18-pagedata-tricky.html'));
+    eq(trickyPd.map((x) => [x.tid, x.title]), [
+      [890001, '【夜航船】测试含截断字符];（1-5）'],
+      [890002, '【夜航船】（6-10完）'],
+    ], 'cool18 parseSearchResults 括号状态机完整解析含 ]; 的 window._PageData');
+    eq(c18Parse.chapterKey('【女儿的男友 同人改编】（17 完結最終章） 作者：东方七宿（ian0911）', 14483011), [0, 17, 0, 14483011, 17], 'cool18 chapterKey 识别（17 完結最終章）编号');
+  }
+
   console.log('== 2. Pixiv 多形态测试样本（fixtures 端到端）');
   const pxData = JSON.parse(readFixture('pixiv-samples.json'));
 
@@ -492,6 +557,70 @@ async function main() {
     eq(fs.readdirSync(uRes.dir).some((f) => f.includes('失败系列章节')), false, 'Pixiv 失败系列章节未散落到作者根目录');
   }
 
+  // 样本 12: Pixiv 全角 ＞ 富标记 + 空格插图/跳转标记 + 缩进重复首行贴左消重 + 最终回/终幕/闲话/前書き/後書き/Vol.2 + 多页短页防提前截断 + 新繁简实测语料
+  {
+    const dirFw = subdir('px-fw-marks');
+    const fwLogs = [];
+    const coreFw = new PixivCore({ outputRoot: dirFw, saveUrlNote: false, log: (m) => fwLogs.push(m) });
+    bindFake(coreFw, pxData.series_fullwidth_marks_and_indent);
+    const rFw = await coreFw.downloadSeries('95005');
+    eq([rFw.saved, rFw.failures.length], [6, 0], 'Pixiv 全角标记与多语种特殊章节系列 6 章全通');
+    eq(fwLogs.some((l) => l.includes('未识别标记')), false, 'Pixiv 全角 ＞ 标记与冒号后空格标记零未知残留');
+    const fwMerged = fs.readFileSync(rFw.mergedFile, 'utf8').replace(/^\ufeff/, '');
+    eq(fwMerged.includes('第1话 前書き') || fwMerged.includes('第2话 Vol.2') || fwMerged.includes('第3话 闲话') || fwMerged.includes('第4话 终幕') || fwMerged.includes('第5话 最终回') || fwMerged.includes('第6话 後書き'), false, 'Pixiv 前書き/Vol.2/闲话/终幕/最终回/後書き 均不重复套娃第N话');
+    eq(fwMerged.includes('星穹の下で約束を交わす。資料頁（https://example.com/star）［插图］https://www.pixiv.net/artworks/654321（P2）\r\n次段落。'), true, 'Pixiv 全角 ＞ 与冒号后空格标记准确还原且插图后自动分行');
+    eq(fwMerged.includes('[→第2页]'), true, 'Pixiv [jump: 2] 冒号后带空格准确还原');
+    eq(fwMerged.includes('　　前書き') || fwMerged.includes('　　Vol.2 苍穹之塔'), false, 'Pixiv 正文首行带全角缩进的重复标题消重并自动贴左');
+
+    const fwLines = fwMerged.split(/\r?\n/).slice(2);
+    const fwEnts = chapters.chapterEntries(fwLines);
+    eq(fwEnts.length, 6, 'chapters.js 与 Pixiv 同步识别 前書き/Vol.2/闲话/终幕/最终回/後書き 全部 6 章');
+    const fwConv = zh.convertLines(fwLines);
+    const fwSimp = fwConv.lines.join('\n');
+    for (const hit of ['发表于星港', '缘起于古道', '耿耿于怀', '置我于死地', '仅只于传闻', '综合着', '喉咙好干…', '又干了……', '干干的', '干性体质', '干着嗓子', '抱着沉重的心情', '他沉默的把披风', '听完沉默了很久']) {
+      eq(fwSimp.includes(hit), true, 'zh-convert 实网繁体语料精准转换: ' + hit);
+    }
+    for (const keep of ['两人合著《史论》', '沈默说沈思远', '於先生', '离开大乾', '一片狼藉', '翻云覆雨', '神祇石像']) {
+      eq(fwSimp.includes(keep), true, 'zh-convert 实网繁体语料严格保护专名与合法简体: ' + keep);
+    }
+
+    // Pixiv seriesAll 服务端单页因隐藏章不足 30 条但未满 publishedContentCount 且 minOrder > 1 时继续翻页，不提前截断
+    const pagedCore = new PixivCore({ outputRoot: subdir('px-paged-gap'), saveUrlNote: false, log: () => {} });
+    const pageCalls = [];
+    const fakePaged = {
+      cookie: '',
+      async getJson(url) {
+        pageCalls.push(url);
+        if (url.endsWith('/ajax/novel/series/96006')) {
+          return { id: '96006', title: '翻页防截断系列', userId: '506', userName: '作者戊', publishedContentCount: 32 };
+        }
+        if (url.includes('/ajax/novel/series_content/96006')) {
+          if (!url.includes('last_order=')) {
+            // 第 1 页只返回 28 条（order 5..32），模拟服务端跳过 2 条不可见项导致短页
+            const arr = [];
+            for (let o = 32; o >= 5; o--) {
+              arr.push({ id: String(960000 + o), title: '第' + o + '章', series: { contentOrder: o, viewableType: 3 } });
+            }
+            return { page: { seriesContents: arr } };
+          }
+          if (url.includes('last_order=5')) {
+            const arr = [];
+            for (let o = 4; o >= 1; o--) {
+              arr.push({ id: String(960000 + o), title: '第' + o + '章', series: { contentOrder: o, viewableType: 3 } });
+            }
+            return { page: { seriesContents: arr } };
+          }
+          return { page: { seriesContents: [] } };
+        }
+        throw new Error('unmocked: ' + url);
+      },
+    };
+    pagedCore.fetcher = fakePaged;
+    pagedCore.api.f = fakePaged;
+    const allPaged = await pagedCore.api.seriesAll('96006');
+    eq([allPaged.chapters.length, allPaged.chapters[0].order, allPaged.chapters[allPaged.chapters.length - 1].order], [32, 1, 32], 'Pixiv api.seriesAll 在单页不足 30 条但 minOrder>1 且未满章数时继续翻页拿齐全部 32 章');
+  }
+
   console.log('== 3. 网络层可靠性与通道自愈回归');
   {
     // http.js 在响应流阻塞读取期间收到 AbortSignal 立即销毁流并 reject，且零监听器泄漏
@@ -589,6 +718,45 @@ async function main() {
     );
     pass++;
     eq(sockDestroyed, true, 'http.js 代理隧道失败销毁时安全吞并 socket 错误零未捕获异常');
+
+    // http.js 代理对 CONNECT 返回普通 HTTP 407 响应（触发 response 而非 connect）时立即拒绝并标 isConfigError，不挂死
+    const fake407Http = {
+      request: () => {
+        const tunnel = new EventEmitter();
+        tunnel.destroy = () => {};
+        tunnel.end = () => {
+          setImmediate(() => {
+            tunnel.emit('response', { statusCode: 407, resume() {} });
+          });
+        };
+        return tunnel;
+      },
+    };
+    await assert.rejects(
+      () => requestHttpBuffer('https://example.com/test', { proxy: 'http://127.0.0.1:7897', timeoutMs: 5000, httpModule: fake407Http }),
+      (err) => /代理 CONNECT 失败: HTTP 407/.test(err.message) && err.isConfigError === true
+    );
+    pass++;
+
+    // http.js 代理在 CONNECT 建立前连接直接关闭（触发 close）时立即拒绝不挂死
+    const fakeCloseHttp = {
+      request: () => {
+        const tunnel = new EventEmitter();
+        tunnel.destroy = () => {};
+        tunnel.end = () => { setImmediate(() => tunnel.emit('close')); };
+        return tunnel;
+      },
+    };
+    await assert.rejects(
+      () => requestHttpBuffer('https://example.com/test', { proxy: 'http://127.0.0.1:7897', timeoutMs: 5000, httpModule: fakeCloseHttp }),
+      /代理连接已关闭/
+    );
+    pass++;
+
+    // Pixiv Fetcher 兼容带 UTF-8 BOM 的 JSON 响应
+    const bomPf = new PixivFetcher({ intervalMs: 200 });
+    const bomParsed = bomPf._parseBufferResponse(200, { 'content-type': 'application/json' }, Buffer.from('\uFEFF{"error":false,"body":{"id":"1"}}', 'utf8'));
+    eq(bomParsed.json && bomParsed.json.body && bomParsed.json.body.id, '1', 'Pixiv Fetcher 剥除 UTF-8 BOM 后正确解析 JSON');
   }
 
   completed = true;

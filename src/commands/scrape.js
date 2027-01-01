@@ -292,7 +292,12 @@ function registerScrapeCommands({ reg, panel, scrape }) {
           '你粘贴的是广告追踪 Cookie（uids=...），不是 PHPSESSID。'
           + '请重新操作：F12 → Application → Cookies → pixiv.net → 找到名字为 PHPSESSID 的行 → 复制其 Value 值');
       }
-      if (/PHPSESSID=/i.test(trimmed) || !/^[0-9A-Za-z_%.\-+~]{16,}$/.test(trimmed)) {
+      // 与 pixiv/fetcher.js extractCookie 保持一致：兼容引号包裹或尾随误粘分号的裸 PHPSESSID
+      let bareVal = trimmed.replace(/;+$/, '').trim();
+      if ((bareVal.startsWith('"') && bareVal.endsWith('"')) || (bareVal.startsWith("'") && bareVal.endsWith("'"))) {
+        bareVal = bareVal.slice(1, -1).trim();
+      }
+      if (/PHPSESSID=/i.test(trimmed) || !/^[0-9A-Za-z_%.\-+~]{16,}$/.test(bareVal)) {
         return vscode.window.showErrorMessage(
           '粘贴的内容不像 PHPSESSID（应为字母数字及 _%.-+~ 组合，长度不少于 16 位）。请确认你复制的是 PHPSESSID 的值');
       }

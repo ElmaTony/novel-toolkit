@@ -247,7 +247,7 @@ class Fetcher {
 
   _parseBufferResponse(status, headers, buffer) {
     const text = buffer.toString('utf8');
-    const trimmed = text.trim();
+    const trimmed = text.replace(/^\uFEFF/, '').trim();
     let json = null;
     const ct = String((headers && headers['content-type']) || '');
     if (ct.includes('json') || trimmed.startsWith('{') || trimmed.startsWith('[')) {

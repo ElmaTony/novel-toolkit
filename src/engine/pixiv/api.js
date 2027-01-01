@@ -104,12 +104,13 @@ class Api {
       for (const c of page) seenIds.add(c.id);
       collected.push(...page);
       if (onPage) onPage(seenIds.size, meta.publishedContentCount);
-      if (page.length < 30 || pages >= maxPages) break;
+      if (!page.length || pages >= maxPages) break;
       const positiveOrders = page.filter((c) => c.order > 0).map((c) => c.order);
       if (!positiveOrders.length) break;
       const minOrder = Math.min(...positiveOrders);
       if (lastOrder && minOrder >= lastOrder) break;
       if (minOrder <= 1) break;
+      if (page.length < 30 && (!meta.publishedContentCount || seenIds.size >= meta.publishedContentCount)) break;
       lastOrder = minOrder;
     }
     collected.sort((a, b) => a.order - b.order);

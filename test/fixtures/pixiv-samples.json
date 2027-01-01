@@ -294,5 +294,93 @@
         "xRestrict": 0
       }
     }
+  },
+  "series_fullwidth_marks_and_indent": {
+    "meta": {
+      "id": "95005",
+      "title": "星尘旅记",
+      "userId": "505",
+      "userName": "作者丁",
+      "publishedContentCount": 6,
+      "isConcluded": true,
+      "latestNovelId": "950056",
+      "lastPublishedContentTimestamp": 1767100000
+    },
+    "contents": [
+      { "id": "950056", "title": "後書き", "textLength": 40, "series": { "contentOrder": 6, "viewableType": 3 } },
+      { "id": "950055", "title": "最终回 星海归途", "textLength": 60, "series": { "contentOrder": 5, "viewableType": 3 } },
+      { "id": "950054", "title": "终幕 黎明钟声", "textLength": 60, "series": { "contentOrder": 4, "viewableType": 3 } },
+      { "id": "950053", "title": "闲话 旅途茶会", "textLength": 80, "series": { "contentOrder": 3, "viewableType": 3 } },
+      { "id": "950052", "title": "Vol.2 苍穹之塔", "textLength": 90, "series": { "contentOrder": 2, "viewableType": 3 } },
+      { "id": "950051", "title": "前書き", "textLength": 70, "series": { "contentOrder": 1, "viewableType": 3 } }
+    ],
+    "novels": {
+      "950051": {
+        "id": "950051",
+        "title": "前書き",
+        "userId": "505",
+        "userName": "作者丁",
+        "content": "　　前書き\n物語の始まりを記す。[jump: 2]",
+        "tags": { "tags": [] },
+        "createDate": "2026-12-28T10:00:00+09:00",
+        "wordCount": 30,
+        "xRestrict": 0
+      },
+      "950052": {
+        "id": "950052",
+        "title": "Vol.2 苍穹之塔",
+        "userId": "505",
+        "userName": "作者丁",
+        "content": "　　Vol.2 苍穹之塔\n[[rb:星穹＞せいきゅう]]の下で[[emphasismark:約束＞・]]を交わす。[[jumpuri:資料頁 ＞ https://example.com/star]][pixivimage: 654321-2]次段落。",
+        "tags": { "tags": [] },
+        "createDate": "2026-12-28T11:00:00+09:00",
+        "wordCount": 50,
+        "xRestrict": 0
+      },
+      "950053": {
+        "id": "950053",
+        "title": "闲话 旅途茶会",
+        "userId": "505",
+        "userName": "作者丁",
+        "content": "這篇發表於星港的短文緣起於古道，他一直耿耿於懷，對方卻想置我於死地，不過也就僅只於傳聞。他把情緒綜合著，喉嚨好乾…杯中茶又乾了……嘴唇乾乾的，帶著乾性體質，還乾著嗓子笑道：「別抱著沈重的心情，他沈默的把披風披上，聽完沈默了很久。」兩人合著《史論》，沈默說沈思遠與於先生早已離開大乾，現場一片狼藉，唯有翻雲覆雨的舊聞與神祇石像留存。",
+        "tags": { "tags": [{ "tag": "繁體中文" }] },
+        "createDate": "2026-12-28T12:00:00+09:00",
+        "wordCount": 160,
+        "xRestrict": 0
+      },
+      "950054": {
+        "id": "950054",
+        "title": "终幕 黎明钟声",
+        "userId": "505",
+        "userName": "作者丁",
+        "content": "钟楼敲响了晨钟。",
+        "tags": { "tags": [] },
+        "createDate": "2026-12-28T13:00:00+09:00",
+        "wordCount": 20,
+        "xRestrict": 0
+      },
+      "950055": {
+        "id": "950055",
+        "title": "最终回 星海归途",
+        "userId": "505",
+        "userName": "作者丁",
+        "content": "长夜终尽，星舰返航。",
+        "tags": { "tags": [] },
+        "createDate": "2026-12-28T14:00:00+09:00",
+        "wordCount": 20,
+        "xRestrict": 0
+      },
+      "950056": {
+        "id": "950056",
+        "title": "後書き",
+        "userId": "505",
+        "userName": "作者丁",
+        "content": "最後までお読みいただきありがとうございました。",
+        "tags": { "tags": [] },
+        "createDate": "2026-12-28T15:00:00+09:00",
+        "wordCount": 25,
+        "xRestrict": 0
+      }
+    }
   }
 }

@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.20.24
+
+- **cool18 抓取引擎重大修复与优化（基于 410 标题与多形态线上实测）**：
+  - 修复 `bodyToText` 未将 PHP `nl2br` 生成的 `<br>\n` 及块级闭合标签后的单一换行折叠为单个换行哨兵的严重缺陷：此前大量含全角/半角缩进的 35~40 字硬折行帖因 `<br>\n` 被拆成双换行而误判为空行，导致整本硬折行合并失效、出现数十至上百处引号断行与标点短行，无缩进帖也会在单换行处凭空多出空行。实网验收 5 篇典型帖子后，标点短行与跨折行引号断行全部归零。
+  - 增强跨书防护：`Cool18Core.scrape` 在从带明确括号书名的借楼回复帖（如 `《红楼一梦》第28卷` 借楼回复在无关主帖下）反查主帖（`isRootBacktrack`）时主动拦截异书主帖并阻断扩散，同时完整保留无书名子帖正常反查主帖能力。
+  - 补充正文裸 URL 提取与金豆全锁定兜底：`extractThread` 支持提取正文中未被 `<a>` 包裹的纯文本 cool18/6park 章节裸 URL（同步沿用前文旧文书名跨书拦截）；全锁定金豆帖（剥离提示后无公开正文）标记 `locked: true` 并写出清晰锁定占位说明（不再落盘 0 字空壳），`ScrapeManager` 与朱墨工作台同步区分「全锁定无公开正文」与「试读部分」并以琥珀警示态高亮。
+  - 完善搜索解析、标题编号与合作署名：`parsePageDataArray` 改用带字符串转义感知的括号深度状态机解析 `_PageData = [...]`（兼容 `const`/`let`/`var`/`window.` 且不被字符串内 `];` 截断）；`chapterKey` 圆括号单章兼容 `（17 完結最終章）` 等尾缀；`buildMergedName` 调整 `cleanAuthor` 顺序并拦截单字合作标（`翻:`/`译:`/`校:`），修复 `作:多人翻:译者` 误抽成 `多人翻` 的问题。
+- **Pixiv 抓取引擎、Cookie 校验与网络传输层可靠性加固**：
+  - 修复 `pixiv/api.js` `seriesAll` 翻页提前截断缺陷：当服务端因隐藏/删除章节导致某页返回不足 30 条但 `minOrder > 1` 且尚未拿满 `publishedContentCount` 时继续向更早页翻查，防止漏抓系列早期章节。
+  - 增强 `pixiv/render.js` 与 `pixiv/index.js`：还原带全角 `＞` 分隔的 `[[jumpuri:...]]`/`[[rb:...]]`/`[[emphasismark:...]]` 及冒号后含空格的 `[pixivimage: ...]`/`[uploadedimage: ...]`/`[jump: ...]`；`dedupeChapterPayload` 对正文首行自带全角/半角缩进的重复标题自动去缩进贴左；`CHAPTER_MARK_RE` 同步补齐无「第」字高位汉字章、`最终回`/`终幕`/`闲话`/`前書き`/`後書き` 与 `Vol.`/`Volume`。
+  - 修复 `pixiv/fetcher.js` `_parseBufferResponse` 兼容带 UTF-8 BOM 的 JSON 响应；`commands/scrape.js` `pixivSetCookie` 输入校验与 `extractCookie` 对齐，允许引号包裹或尾随分号的裸 `PHPSESSID`。
+  - 加固公共传输层 `http.js`：为代理 `CONNECT` 隧道补齐 `response` 与 `close` 事件兜底，防止代理返回普通 HTTP 407/5xx 响应或提前断开时请求无响应挂死，其中 `HTTP 407` 标记为 `isConfigError` 避免无意义重试。
+- **核心章节识别、空白校对与繁简转换引擎修复**：
+  - `chapters.js` 与 `transforms.js` 同步补全 `最终回`/`最終回`、`终幕`/`終幕`、`闲话`/`閑話`、`前書き`/`後書き` 及英文 `Vol.`/`Volume N` 识别；`transforms.js` `findLineSpaceIssues` 自动豁免 cool18 合并分隔头（`=== 标题 (日期) ===`），消除合并稿自带的汉字间空格假警报。
+  - `zh-convert.js` 基于近 9 万字真实繁体网文实测进一步收敛漏转：修复繁体 `乾著...` 因一阶段保留 `著` 未命中 `GAN_NEXT` 导致 `乾著嗓子`/`乾著高潮` 漏转，补齐 `乾乾的`/`乾性`/`又乾了……`/`喉咙好乾…`；`YU_PREP_PREV` 与固定短语补全 `发表於`/`缘起於`/`耿耿於怀`/`置我於死地`/`仅只於`；`ZHE_HE_VERB_PREV2` 补入 `综合`/`整合`/`符合` 等动词修复 `综合著`；`SHEN_STATE_BEFORE_RE` 兼容繁体 `[着著]` 与 `沈默的`/`沈默了很久`，修复 `抱著沈重的心情`/`他沈默的`/`听完沈默了很久`，同时全量零误伤保护 `两人合著《史论》`/`沈默说`/`沈思远`/`大乾`/`於先生`/`神祇`/`狼藉`/`翻云覆雨`。
+- **扩充多站端到端测试样本与回归覆盖**：
+  - 新增 3 份 cool18 fixtures（`c18-brnl-hardwrap.html`、`c18-bareurl-locked.html`、`c18-pagedata-tricky.html`）与 1 组 Pixiv 全角标记多语种系列 fixture（`series_fullwidth_marks_and_indent`），并补充短页防截断、借楼跨书拦截、代理 407/断连兜底、UTF-8 BOM JSON、Cookie 校验与面板金豆全锁定警告态回归测试，`test/site-samples.test.js` 扩充至 167 项断言（全量测试 1,825 项断言全部通过）。
+
 ## 0.20.23
 
 - **cool18 抓取引擎修复与优化（基于全量线上实测）**：

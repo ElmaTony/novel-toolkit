@@ -182,6 +182,7 @@ function requestHttpBuffer(urlStr, opts = {}) {
         req.end();
         return;
       }
+      let tunnelConnected = false;
       const tunnel = httpModule.request({
         host: proxyInfo.host,
         port: proxyInfo.port,
@@ -193,6 +194,7 @@ function requestHttpBuffer(urlStr, opts = {}) {
       });
       activeTarget = tunnel;
       tunnel.on('connect', (res, socket, head) => {
+        tunnelConnected = true;
         if (socket && typeof socket.on === 'function') {
           socket.on('error', () => {});
         }
@@ -204,7 +206,9 @@ function requestHttpBuffer(urlStr, opts = {}) {
         if (typeof tunnel.setTimeout === 'function') tunnel.setTimeout(0);
         if (res.statusCode !== 200) {
           socket.destroy();
-          return done(reject, new Error('代理 CONNECT 失败: HTTP ' + res.statusCode));
+          const err = new Error('代理 CONNECT 失败: HTTP ' + res.statusCode);
+          if (res.statusCode === 407) err.isConfigError = true;
+          return done(reject, err);
         }
         if (signal && signal.aborted) {
           socket.destroy();
@@ -214,6 +218,19 @@ function requestHttpBuffer(urlStr, opts = {}) {
         const req = httpsModule.request(Object.assign(base, { socket, agent: false }), onRes);
         bind(req);
         req.end();
+      });
+      tunnel.on('response', (res) => {
+        if (tunnelConnected || settled) return;
+        if (res && typeof res.resume === 'function') res.resume();
+        const status = res && res.statusCode ? res.statusCode : 0;
+        const err = new Error('代理 CONNECT 失败: HTTP ' + (status || '异常响应'));
+        if (status === 407) err.isConfigError = true;
+        done(reject, err);
+      });
+      tunnel.on('close', () => {
+        if (!tunnelConnected && !settled) {
+          done(reject, new Error('代理连接已关闭'));
+        }
       });
       tunnel.on('timeout', () => tunnel.destroy(new Error('代理连接超时')));
       tunnel.on('error', (err) => done(reject, err));

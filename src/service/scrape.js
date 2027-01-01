@@ -234,7 +234,15 @@ class ScrapeManager {
         msg += '；有 ' + result.failed.length + ' 页多次重试仍失败（详见日志）';
       }
       if (result.paywalled && result.paywalled.length) {
-        msg += '；其中 ' + result.paywalled.length + ' 帖需站内金豆解锁，仅抓到试读部分（详见日志）';
+        const lockedCnt = result.paywalled.filter((p) => p && p.locked).length;
+        const previewCnt = result.paywalled.length - lockedCnt;
+        if (lockedCnt > 0 && previewCnt > 0) {
+          msg += '；其中 ' + result.paywalled.length + ' 帖需站内金豆解锁（' + lockedCnt + ' 帖全锁定无公开正文、' + previewCnt + ' 帖仅抓到试读部分，详见日志）';
+        } else if (lockedCnt > 0) {
+          msg += '；其中 ' + lockedCnt + ' 帖需站内金豆解锁，当前未获取到公开正文（详见日志）';
+        } else {
+          msg += '；其中 ' + result.paywalled.length + ' 帖需站内金豆解锁，仅抓到试读部分（详见日志）';
+        }
       }
       if (result.aborted) msg += '（已中断，仅保存已抓部分）';
     }

@@ -202,7 +202,23 @@ function extractThread(page, opts = {}) {
   const linkIndexByKey = new Map();
   const cleanBodyHtml = stripHtmlNoise(bodyHtml);
   const GENERIC_LINK_TEXT_RE = /^(?:https?:\/\/|(?:点击(?:这里|查看|进入|阅读)?|点此|链接|这里|查看|阅读|传送门|地址|入口|原文|前文|旧文|舊文|前作|新作|续|續|看这里)$)/i;
+  const extractRefBookBefore = (htmlSrc, matchIndex) => {
+    const beforeSlice = htmlSrc.slice(Math.max(0, matchIndex - 160), matchIndex);
+    const beforeParts = beforeSlice.split(/(?:\r?\n|<br\s*\/?>|<\/?(?:p|div)\b[^>]*>)/i);
+    const linePart = beforeParts.pop() || '';
+    let ctxLine = cleanText(linePart);
+    if (!ctxLine && beforeParts.length) {
+      for (let bi = beforeParts.length - 1; bi >= 0; bi--) {
+        const cand = cleanText(beforeParts[bi]);
+        if (cand) { ctxLine = cand; break; }
+      }
+    }
+    const ctxMatch = ctxLine.match(REF_CONTEXT_PREFIX_RE);
+    return ctxMatch ? extractExplicitBookTitle(ctxMatch[1]) : '';
+  };
+  const anchorRanges = [];
   for (const am of cleanBodyHtml.matchAll(ANCHOR_RE)) {
+    anchorRanges.push([am.index, am.index + am[0].length]);
     const href = unescapeEntities(am[1] || am[2] || am[3] || '');
     if (!isCool18HostUrl(href) || NON_VIEW_ACT_RE.test(href)) continue;
     const tm = href.match(TID_PARAM_RE);
@@ -212,21 +228,7 @@ function extractThread(page, opts = {}) {
       const boardM = href.match(/(?:^|\/)(bbs\d+)\//i);
       const board = boardM ? boardM[1].toLowerCase() : '';
       const key = (board || 'bbs4') + ':' + tid;
-      let refBook = '';
-      if (!text || GENERIC_LINK_TEXT_RE.test(text)) {
-        const beforeSlice = cleanBodyHtml.slice(Math.max(0, am.index - 160), am.index);
-        const beforeParts = beforeSlice.split(/(?:\r?\n|<br\s*\/?>|<\/?(?:p|div)\b[^>]*>)/i);
-        let linePart = beforeParts.pop() || '';
-        let ctxLine = cleanText(linePart);
-        if (!ctxLine && beforeParts.length) {
-          for (let bi = beforeParts.length - 1; bi >= 0; bi--) {
-            const cand = cleanText(beforeParts[bi]);
-            if (cand) { ctxLine = cand; break; }
-          }
-        }
-        const ctxMatch = ctxLine.match(REF_CONTEXT_PREFIX_RE);
-        if (ctxMatch) refBook = extractExplicitBookTitle(ctxMatch[1]);
-      }
+      const refBook = (!text || GENERIC_LINK_TEXT_RE.test(text)) ? extractRefBookBefore(cleanBodyHtml, am.index) : '';
       if (linkIndexByKey.has(key)) {
         const existing = links[linkIndexByKey.get(key)];
         if (!existing.text && text) existing.text = text;
@@ -240,6 +242,27 @@ function extractThread(page, opts = {}) {
       if (refBook) entry.refBook = refBook;
       links.push(entry);
     }
+  }
+  // 补充提取正文中未被 <a> 标签包裹的纯文本 cool18/6park 章节裸 URL（同样识别前文旧文书名避免跨书串链）
+  const BARE_URL_RE = /https?:\/\/[^\s"'<>，。；、）)】\]]+/gi;
+  for (const bm of cleanBodyHtml.matchAll(BARE_URL_RE)) {
+    const pos = bm.index;
+    if (anchorRanges.some(([st, ed]) => pos >= st && pos < ed)) continue;
+    const href = unescapeEntities(bm[0]);
+    if (!isCool18HostUrl(href) || NON_VIEW_ACT_RE.test(href)) continue;
+    const tm = href.match(TID_PARAM_RE);
+    if (!tm) continue;
+    const tid = Number(tm[1]);
+    const boardM = href.match(/(?:^|\/)(bbs\d+)\//i);
+    const board = boardM ? boardM[1].toLowerCase() : '';
+    const key = (board || 'bbs4') + ':' + tid;
+    if (linkIndexByKey.has(key)) continue;
+    const refBook = extractRefBookBefore(cleanBodyHtml, pos);
+    linkIndexByKey.set(key, links.length);
+    const entry = { tid, text: href };
+    if (board && board !== 'bbs4') entry.board = board;
+    if (refBook) entry.refBook = refBook;
+    links.push(entry);
   }
 
   const rootInputM = page.match(/<input\b[^>]*name\s*=\s*["']?rootid["']?[^>]*value\s*=\s*["']?(\d+)["']?/i)
@@ -390,8 +413,10 @@ function bodyToText(bodyHtml, opts = {}) {
     .replace(/<\/?p(?:\s[^>]*)?>/gi, PARA)
     .replace(/<\/?center(?:\s[^>]*)?>/gi, PARA)
     .replace(/<hr(?:\s[^>]*)?\/?>/gi, PARA)
-    .replace(/<br\s*\/?>/gi, WRAP)
-    .replace(/<\/(?:div|h[1-6]|li|blockquote)\s*>/gi, WRAP);
+    // PHP nl2br 会把单个回车输出为 <br>\n；将紧随 <br> 或块级闭合标签的单一换行合并为单个 WRAP，
+    // 防止在无缩进帖中行行凭空插空行，并防止全角/半角缩进硬折行帖误把 <br>\n 当作段落边界导致硬折行合并失效
+    .replace(/<br\s*\/?>\r?\n?/gi, WRAP)
+    .replace(/<\/(?:div|h[1-6]|li|blockquote)\s*>\r?\n?/gi, WRAP);
   let text = unescapeEntities(html.replace(/<\/?[a-zA-Z!/][^>]*>/g, '')).replace(/\uFFFC/g, '').replace(/\r/g, '').replace(/\n/g, WRAP);
   // 贴主编辑尾注有时紧跟末尾正文或 <br>，前置切为强段落边界避免拼进最后一段正文
   text = text.replace(POSTER_EDIT_INLINE_RE, PARA);
@@ -896,8 +921,8 @@ function chapterKey(text, tid) {
       }
     }
     if (chap === null) {
-      // 圆括号单章数字优先于裸数字兜底，兼容（续写第一卷 41）/（卷二30）/（35重写版）/（15+番外）/（15-）/（30终 上）等尾缀并跳过纯年份括号（2024）
-      const parenRe = new RegExp('[（(]\\s*(?:(?:续写|續寫|续|續|补|補)\\s*)?(第\\s*)?(\\d{1,4})(?:\\s*([章节節回部集话話]))?(?:\\s*[终終])?(?:\\s*[-~～至到]+\\s*)?(?:\\s*[上中下前后後])?(?:\\s*' + PAREN_NUM_SUFFIX_RE + ')?' + PAREN_PLUS_EXTRA_RE + '?(?:\\s*(?:[-~～至到]+\\s*)?(?:全文完|完结|完結|完本|大?[结結]局|完|终|終))?\\s*[）)]', 'g');
+      // 圆括号单章数字优先于裸数字兜底，兼容（续写第一卷 41）/（卷二30）/（35重写版）/（15+番外）/（15-）/（30终 上）/（17 完結最終章）等尾缀并跳过纯年份括号（2024）
+      const parenRe = new RegExp('[（(]\\s*(?:(?:续写|續寫|续|續|补|補)\\s*)?(第\\s*)?(\\d{1,4})(?:\\s*([章节節回部集话話]))?(?:\\s*[终終])?(?:\\s*[-~～至到]+\\s*)?(?:\\s*[上中下前后後])?(?:\\s*' + PAREN_NUM_SUFFIX_RE + ')?' + PAREN_PLUS_EXTRA_RE + '?(?:\\s*(?:[-~～至到]+\\s*)?(?:全文完|完[结結]最[终終]章|最[终終]章|完[结結]篇|完结|完結|完本|大?[结結]局|完|终|終))?\\s*[）)]', 'g');
       for (const parenNum of sFallback.matchAll(parenRe)) {
         const hasUnit = !!(parenNum[1] || parenNum[3]);
         const n = Number(parenNum[2]);
@@ -1081,10 +1106,32 @@ function filterFollowupChapters(rawList, rootInfo = {}) {
 // 搜索结果页解析: 若存在 thread-list 容器则仅扫该容器（排除页头精华热帖）；否则回退整页
 // 仅在实际解析到元数据时附加 author/date/isBold/size，无元数据时保持严格 { tid, title }。
 function parsePageDataArray(rawPage) {
-  const m = String(rawPage || '').match(/\bconst\s+_PageData\s*=\s*(\[[\s\S]*?\])\s*;/);
-  if (!m) return [];
+  const src = String(rawPage || '');
+  const head = src.match(/(?:\b(?:const|let|var)\s+|window\.)_PageData\s*=\s*\[/);
+  if (!head) return [];
+  const start = head.index + head[0].length - 1;
+  let depth = 0;
+  let inStr = false;
+  let escaped = false;
+  let end = -1;
+  for (let i = start; i < src.length; i++) {
+    const ch = src[i];
+    if (inStr) {
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === '"') inStr = false;
+      continue;
+    }
+    if (ch === '"') { inStr = true; continue; }
+    if (ch === '[') depth++;
+    else if (ch === ']') {
+      depth--;
+      if (depth === 0) { end = i + 1; break; }
+    }
+  }
+  if (end < 0) return [];
   let arr;
-  try { arr = JSON.parse(m[1]); } catch (_) { return []; }
+  try { arr = JSON.parse(src.slice(start, end)); } catch (_) { return []; }
   if (!Array.isArray(arr)) return [];
   const out = [];
   const seen = new Set();
