@@ -141,7 +141,7 @@ function registerFileCommands({ reg, panel, checker }) {
       } catch (_) { /* 忽略非关键旧标签清理 */ }
     }
     panel.lastEditor = shown;
-    panel.scheduleUpdate();
+    panel.scheduleUpdate(40);
     if (checker && typeof checker.refreshStatusBar === 'function') {
       checker.refreshStatusBar();
     }

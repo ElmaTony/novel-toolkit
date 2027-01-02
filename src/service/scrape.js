@@ -213,12 +213,12 @@ class ScrapeManager {
       });
       this.recordHistory({
         kind: 'cool18',
-        label: result.count + ' 帖 · ' + path.basename(result.outDir),
+        label: result.count + ' 帖 · ' + path.basename(result.outDir) + (result.aborted ? '（已中断）' : ''),
         outDir: result.outDir,
       });
     } catch (e) {
       this.log('cool18 抓取失败: ' + e.message);
-      result = { error: e.message, aborted: /已取消/.test(e.message) };
+      result = { error: e.message, aborted: controller.signal.aborted || /已取消/.test(e.message) };
     } finally {
       this.active = null;
       this.releaseToken(tokenLink);
@@ -738,7 +738,7 @@ class ScrapeManager {
         () => this.log('打开方式: openExternal ✓'),
         (e0) => this.log('openExternal 失败: ' + (e0 && e0.message))
       );
-      return;
+      return true;
     }
     // 不走 shell 字符串拼接（exec 'start'）：目录路径来自可配置项，含引号会破坏拼接甚至注入命令
     // 统一用 explorer.exe 参数数组方式，天然免疫路径中的特殊字符
@@ -756,6 +756,7 @@ class ScrapeManager {
         }
       );
     });
+    return true;
   }
 
   showLog() {

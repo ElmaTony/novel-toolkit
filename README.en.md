@@ -128,11 +128,11 @@ Press `Alt+F10` / `Alt+F11` or click **$(book) 小说工具箱** in the status b
 
 | Region | Capabilities |
 | --- | --- |
-| **Header &amp; File Bar** | Switch between Organize and Scrape tabs (supporting arrow, `Home`, and `End` keys), cycle three theme modes, or jump straight to extension settings. Shows the active filename and saved/dirty state; click the filename to safely rename in place (preserving extensions, supporting case-only renames, and blocking invalid or reserved names) |
-| **Proofread** | Three cards summarizing Whitespace (leading + mid/trailing spaces), Punctuation Stubs, and Quote Pairs across unchecked, excluded/disabled, scanning, paused, failed, warning, and clean states. Click any card or prev/next arrow to jump to exact ranges; a Resume banner appears while paused |
-| **Organize** | Groups 11 active-file actions plus **Batch Process Folder** into **Paragraphs / Text / Chapters &amp; Batch** inside a collapsible drawer that remembers its state |
-| **Outline** | Automatically groups volumes and chapters with sticky volume headers. Filter live by title or numeric chapter ID (`Enter` jumps to first match, `Esc` clears search), locate the active chapter, step prev/next, and stay synced with editor scrolling |
-| **Scrape &amp; Footer** | Switch between Pixiv and cool18 with live link previews and cross-source paste warnings. Pixiv shows Cookie status and tracked series cards sorted by recent updates (with clear badges for pending resume, restricted chapters, hidden/resumable R-18 chapters, and login-only chapters plus quick update and open-folder buttons). Footer displays a status dot, progress bar, Cancel button, Scrape Log, and 50-entry Scrape History |
+| **Header &amp; File Bar** | Features a vermilion seal mark, Organize / Scrape tab switching (arrow, `Home`, and `End` keys), three-state theme cycling, and direct extension settings access. The card-styled file bar shows the active filename and saved/dirty state; click the filename to safely rename in place (preserving extensions, supporting case-only renames, and blocking invalid or reserved names) |
+| **Proofread** | Three cards summarizing Whitespace, Punctuation Stubs, and Quote Pairs with live detail sub-lines (the Whitespace card breaks down leading vs. mid/trailing counts) across unchecked, excluded/disabled, scanning, paused, failed, warning, and clean states. Click any card, use prev/next arrows, or press `Enter`/`Space` to jump to exact ranges; a Resume banner appears while paused |
+| **Organize** | Groups 11 active-file actions plus **Batch Process Folder** into **Paragraphs / Text / Chapters &amp; Batch** with dedicated icon badges and visual emphasis for core workflow actions inside a collapsible drawer that remembers its state |
+| **Outline** | Automatically groups volumes and chapters with sticky volume headers. Filter live by title or numeric chapter ID (showing `matched/total` badges while filtering, `Enter` jumps to first match, `Esc` clears, and switching documents automatically clears stale queries), locate the active chapter, step prev/next, and stay synced with editor scrolling |
+| **Scrape &amp; Footer** | Switch between Pixiv and cool18 inside a card-styled composer with live link previews, cross-source paste warnings, one-click clear, and `Ctrl+Enter` quick start. Pixiv shows Cookie status and tracked series cards sorted by recent updates (auto-showing a live filter bar at 6+ series, mini progress bars for incomplete runs, status badges for resume/restricted/R-18/login-only chapters, and a summary badge whenever Force Re-Download is enabled). Footer displays a status dot, progress bar, Cancel button, Scrape Log, and 50-entry Scrape History |
 
 ---
 
@@ -159,9 +159,9 @@ Press `Alt+F10` / `Alt+F11` or click **$(book) 小说工具箱** in the status b
 ### Volumes &amp; Chapters
 
 - **Built-In Multi-Format Chapter Detection** (active when `novelToolkit.chapterPattern` is empty; providing a valid regex strictly overrides built-in rules):
-  - **Chinese Chapter Styles**: Recognizes `第X章/节/卷/回/部/集/话/幕/篇` (including Traditional `節/話`, Japanese `巻`, `廿/卅/卌`, `兩/萬/億`, and financial numerals `壹贰叁…`), bracketed book/unit prefixes (`【Title】`, `《Title》`), unbracketed short prefix + space/separator chapters (`學園篇　第一話`), and bare numeric chapters (`207話`, `一百一十一章`).
+  - **Chinese Chapter Styles**: Recognizes `第X章/节/卷/回/部/集/话/幕/篇` (including Traditional `節/話`, Japanese `巻`, `廿/卅/卌`, `兩/萬/億`, and financial numerals `壹贰叁…`), bracketed book/unit prefixes (`【Title】`, `《Title》`), unbracketed short-prefix chapters (spaced, delimited, or tight-joined such as `學園篇　第一話` and `やっくん編01第二章`), and bare numeric chapters (`207話`, `一百一十一章`).
   - **Volumes &amp; Nested Hierarchies**: Supports inline volume+chapter lines (`第一卷・第N章`, `第一卷·Subtitle·第N章`, `第一卷《Subtitle》｜第N章`, `第一卷之一`, `第六卷 1.1`, `第一部第N章`). When fine-grained chapters exist, automatically promotes standalone `第X部`, multi-chapter range headings (`第1~5章`), Chinese-super/Arabic-sub pairs, and chapter-over-episode (`第X章` + `第Y話/节`) pairs to volume headers.
-  - **Multilingual Headings &amp; Fallbacks**: Supports `前言/序章/楔子/前篇/前編/间章/闲话/外传/外伝/尾声/番外/番外編/終章/最終話/最終回/终幕/後記/プロローグ/あとがき/前書き/後書き` and `Chapter/Episode/EP./Ch./Part/Act/Vol./Volume N/Prologue/Epilogue`, plus dash/colon long titles and standalone period-ended (or period+index) headings.
+  - **Multilingual Headings &amp; Fallbacks**: Supports `前言/序章/楔子/前篇/前編/间章/闲话/外传/外伝/尾声/番外/番外編/終章/最終話/最終回/终幕/後記/プロローグ/あとがき/前書き/後書き` and `Chapter/Episode/EP./Ch./Part/Act/Vol./Volume` (with space, dot, or `#` numbering such as `Chapter.1`, `Chapter #4`) plus `Prologue/Epilogue`, dash/colon long titles, and standalone period-ended or single-inner-period short headings.
   - **Ending-Banner Filtering**: Automatically ignores bracketed closing lines (`全章完`, `完`, `了`, `終`, `END`), dash-ended closing lines (`――完`), unbracketed same-chapter closers, and trailing standalone end banners so outlines stay free of false duplicates.
 - **Missing, Duplicate &amp; Out-of-Order Checks**: Scans per volume for skipped, duplicated, or reversed chapter numbers, warns on non-1 starts or cross-volume gaps, and lets you jump straight to any issue.
 - **Unify Chapter Numerals**: Converts leading Arabic/fullwidth numerals in recognized chapter headings (including combined `卷+章` and `部+章` prefixes) to Chinese numerals in one pass without modifying body text.
@@ -186,7 +186,7 @@ Supports novel, series, and author URLs (including `/n/<id>`, `/u/<id>` short li
 | Entry Point | Bare Number Meaning |
 | --- | --- |
 | **Start Scraping** / `novelToolkit.pixivGrab` | Single novel ID (single or multi-line) |
-| **Author All…** / `novelToolkit.pixivGrabUser` | Author (user) ID (single or multi-line) |
+| **Author All…** / `novelToolkit.pixivGrabUser` | Author (user) ID (multi-line, or multiple IDs separated by spaces/commas on one line) |
 
 - **ID-Isolated Layout** (defaults to `~/Novels/pixiv`, UTF-8 + CRLF):
 
@@ -201,7 +201,7 @@ Supports novel, series, and author URLs (including `/n/<id>`, `/u/<id>` short li
         └── Series Title（链接）.txt  # Optional source URL note (plus optional .meta.json)
 ```
 
-- **Rich Marker Rendering &amp; Heading Deduplication**: Cleanly converts ruby, emphasis marks, bold/italic, artwork pages, embedded images, page breaks, and jump tags (handling fullwidth separators and common author typos) and strips zero-width-only lines. Deduplicates matching body headings across nested chapter/episode headers, bare chapter numbers with richer body subtitles, pure series-title heads, and indented first lines.
+- **Rich Marker Rendering &amp; Heading Deduplication**: Cleanly converts ruby, emphasis marks, bold/italic, artwork pages, embedded images, page breaks, and jump tags (handling fullwidth separators and common author typos), strips markup leaked into web titles and zero-width-only lines, and deduplicates matching body headings across Markdown `#` title/chapter prefixes with numeric web titles, nested chapter/episode headers, bare chapter numbers with richer body subtitles, pure series-title heads, and indented first lines.
 - **Self-Healing Resume, Reordering &amp; Incremental Updates**: Skips valid chapters and repairs missing or title-only shell files; keeps paginating past short pages when hidden chapters exist; reorders local chapter files safely in two phases when authors reorder chapters; **Check Updates** detects new chapters, same-count replacements, missing files, and interrupted downloads; downloading a single novel in an ungrabbed series offers to grab the full series afterward.
 - **Access Tiers &amp; Safe Force Re-Download**: Distinguishes mypixiv/private restricted chapters, hidden R-18 chapters, and login-only chapters—downloading all public chapters with accurate placeholders when logged out, and prompting resume in the panel once a Cookie is set. **Force Re-Download** fetches fresh content first and backs up replaced files as `.bak`, keeping originals untouched on failure or cancellation.
 - **Cookie Management**: Stores `PHPSESSID` or a full Cookie header in VS Code `SecretStorage` via **Manage Cookie** (enter `CLEAR` to wipe; warns if a plaintext fallback setting is still active). Login-only and R-18 works require a valid Cookie with R-18 viewing enabled in your Pixiv account.

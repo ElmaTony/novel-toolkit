@@ -133,7 +133,8 @@ const FU_PHRASES = new Set([
 
 // ⑥ 甦 / 昇 / 麴
 const SHENG_NEXT = new Set([...'华降迁级温空天腾平起']);
-const SHENG_PREV = new Set([...'东回上提攀晋飞高直冉']);
+const SHENG_VERB_PREV = new Set([...'上提攀晋飞回']);
+const SHENG_PREV_BOUNDED = new Set([...'东高直冉']);
 const SHENG_AFTER_PREV_OK = new Set([...'的了着著过地得吗呢吧啊呀么，。！？；：、”’」）…⋯!? ']);
 const QU_PREV = new Set([...'酒红神大小麦米']);
 const QU_NEXT = new Set([...'霉蘖酒']);
@@ -152,13 +153,13 @@ const GAN_ZHU_PREFIX = ['乾著急', '乾著眼', '乾著等'];
 const GAN_PREFIX_KIN = ['乾儿子', '乾女儿', '乾妹妹', '乾姐姐', '乾哥哥', '乾弟弟', '乾断食', '乾地上', '乾地面', '乾衣服', '乾毛巾', '乾衣机', '乾衣区', '乾衣房', '乾衣间', '乾衣物', '乾衣休息', '乾披肩', '乾外套'];
 const GAN_PREV_FOOD = new Set([...'饼肉豆鱼果菜笋梅虾茶木']);
 const GAN_PREV2_FOOD = new Set(['豆腐', '葡萄', '萝卜', '红薯', '地瓜', '芒果', '桂圆', '龙眼', '荔枝', '香菇', '蘑菇', '番薯', '山芋', '紫薯']);
-const GAN_FOUR_WORDS = new Set(['外强中乾', '乳臭未乾', '口乾舌燥', '唇乾口燥', '精血枯乾', '天乾物燥', '外乾内湿', '乾乾净净', '乾乾脆脆', '乾乾巴巴', '乾乾瘪瘪', '乾乾涩涩', '乾乾巴巴']);
+const GAN_FOUR_WORDS = new Set(['外强中乾', '乳臭未乾', '口乾舌燥', '唇乾口燥', '精血枯乾', '天乾物燥', '外乾内湿', '一乾二净', '唇焦舌乾', '口焦舌乾', '油尽灯乾', '泪尽血乾', '乾乾净净', '乾乾脆脆', '乾乾巴巴', '乾乾瘪瘪', '乾乾涩涩']);
 const GAN_VERB_PREV = new Set([...'喝吃吸擦拭抹拧晒晾烤烘吹沥抽榨哭流烧煮熬风阴冻弄搞耗甩脱舔蹭揩涮焙炙']);
 const GAN_STRONG_VERB_PREV = new Set([...'榨抽吸擦拭抹拧晒晾烤烘吹沥烧煮熬风阴冻舔蹭揩涮焙炙']);
 const GAN_VERB_NEXT = new Set([...'了掉净透完光干着著过的得地机之后，。！？；：、”’」）…⋯!? 眼泪水汗酒茶血衣服头发身体']);
 const GAN_DEGREE_PREV = new Set([...'很太挺真好极蛮略稍颇微超']);
 const GAN_DRINK_AFTER_LE = new Set([...'这那一几半两满杯碗瓶壶口掉净光吧']);
-const GAN_STATE_PREV2 = new Set(['还没', '已经', '尚未', '不曾', '快要', '快点', '早点', '就能', '都能', '才能', '不能']);
+const GAN_STATE_PREV2 = new Set(['还没', '已经', '尚未', '不曾', '快要', '快点', '早点', '就能', '都能', '才能', '不能', '有些', '有点', '略微', '稍微', '过于', '非常', '十分', '特别', '极其', '相当', '依然', '仍然', '早已', '早就']);
 const GAN_STATE_PREV1 = new Set([...'没未不半全变发快难易口舌唇嗓服衣泪汗血水墨漆泥土地路鞋袜被巾布纸皮脸手喉咙井河池塘泉']);
 const GAN_STATE_NEXT = new Set([...'了透呢吗吧啊的，。！？；：、”’」）…⋯!? ']);
 
@@ -177,6 +178,7 @@ const YU_PREP_PREV2 = new Set([
   '寄托', '扎根', '深埋', '隐藏', '潜伏', '纠缠', '执着', '执迷', '沉溺', '耽溺', '流露',
   '热衷', '陶醉', '醉心', '置身', '投身', '立足', '致力', '献身', '归功', '归咎', '受惠',
   '受制', '取决', '求助', '臣服', '屈服', '隶属', '受聘', '就读', '毕业', '周游', '流连',
+  '阻绝', '隔绝', '断绝', '绝迹',
 ]);
 const YU_PREP_NEXT = new Set([
   ...'此斯今心事理法情公私人己我你他她它世无乱万百千各某何其那这年月日春秋冬夏京江海山天下中内前',
@@ -286,7 +288,8 @@ function decideAmbiguous(ch, i, s1, raw, tone, getTokenAt) {
     case '昇': {
       if (tone.isPureSimplified) return '昇';
       if (SHENG_NEXT.has(next)) return '升';
-      if (SHENG_PREV.has(prev) && (i + 1 === n || SHENG_AFTER_PREV_OK.has(next))) return '升';
+      if (SHENG_VERB_PREV.has(prev)) return '升';
+      if (SHENG_PREV_BOUNDED.has(prev) && (i + 1 === n || SHENG_AFTER_PREV_OK.has(next))) return '升';
       return '昇';
     }
     case '麴': {

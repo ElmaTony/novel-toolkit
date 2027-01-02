@@ -5,9 +5,11 @@ const vscode = require('vscode');
 const { BBS4, boardBase } = require('../engine/cool18/parse');
 const { parseCool18Entries, isCool18ish, parsePixivInput } = require('../service/scrape');
 
-async function collectScrapeInput(isCool18) {
-  const ed = vscode.window.activeTextEditor;
-  let input = ed && ed.selection && !ed.selection.isEmpty ? ed.document.getText(ed.selection).trim() : '';
+async function collectScrapeInput(isCool18, panel) {
+  const ed = (panel && typeof panel.editor === 'function' ? panel.editor() : null) || vscode.window.activeTextEditor;
+  let input = ed && ed.selection && !ed.selection.isEmpty && ed.document && !ed.document.isClosed
+    ? ed.document.getText(ed.selection).trim()
+    : '';
   if (!input) {
     try { input = ((await vscode.env.clipboard.readText()) || '').trim(); } catch (e) { input = ''; }
   }
@@ -104,7 +106,7 @@ function formatHistoryDate(iso) {
 
 function registerScrapeCommands({ reg, panel, scrape }) {
   reg('cool18Grab', async () => {
-    let input = await collectScrapeInput(true);
+    let input = await collectScrapeInput(true, panel);
     input = await vscode.window.showInputBox({
       prompt: '输入 cool18 帖子链接或帖子 ID。单个链接=自动跟随章节链接爬全本；多个（每行一个）=按顺序抓取',
       value: input,
@@ -183,7 +185,7 @@ function registerScrapeCommands({ reg, panel, scrape }) {
   reg('cool18OpenOutput', () => scrape.openOutput('cool18'));
 
   reg('pixivGrab', async () => {
-    let input = await collectScrapeInput(false);
+    let input = await collectScrapeInput(false, panel);
     input = await vscode.window.showInputBox({
       prompt: '输入 Pixiv 小说/系列/作者页链接或作品 ID（可多行多个，兼容 novel/show.php 旧链接）',
       value: input,
@@ -203,7 +205,7 @@ function registerScrapeCommands({ reg, panel, scrape }) {
   });
 
   reg('pixivGrabUser', async (opts) => {
-    const candidate = await collectScrapeInput(false);
+    const candidate = await collectScrapeInput(false, panel);
     const hasUserUrl = /(?:users\/|(?:users|member)\.php\?(?:[^#\s]*&)?id=|pixiv\.net\/(?:[a-z]{2}\/)?u\/|(?:^|\s)\/u\/)\d+/i.test(candidate);
     const input = await vscode.window.showInputBox({
       prompt: '输入作者主页链接（pixiv.net/users/数字）或作者 ID（可多行）',
@@ -216,10 +218,12 @@ function registerScrapeCommands({ reg, panel, scrape }) {
     for (const rawLine of input.split(/\r?\n/)) {
       const line = rawLine.trim().replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0));
       if (!line || line.startsWith('#')) continue;
-      if (/^\d+$/.test(line)) {
-        if (!seenIds.has(line)) {
-          seenIds.add(line);
-          targets.push({ type: 'user', id: line });
+      if (/^\d+(?:[\s,，、;；]+\d+)*$/.test(line)) {
+        for (const id of line.split(/[\s,，、;；]+/)) {
+          if (id && !seenIds.has(id)) {
+            seenIds.add(id);
+            targets.push({ type: 'user', id });
+          }
         }
       } else {
         for (const target of parsePixivInput(line)) {

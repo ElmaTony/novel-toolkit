@@ -52,6 +52,9 @@ function requestHttpBuffer(urlStr, opts = {}) {
       if (fn === reject) {
         destroyActiveRes();
         destroyTunnelSocket();
+        if ((signal && signal.aborted) || (val && (val.name === 'AbortError' || val.code === 'ABORT_ERR'))) {
+          val = new Error('已取消');
+        }
       } else {
         activeRes = null;
       }

@@ -327,6 +327,75 @@ async function main() {
     snapMgr.buildPixivCore = () => ({ writer: { manifest: { novels: {}, series: {} } }, async downloadNovel() { return { type: 'novel', title: '单篇', skipped: true }; } });
     await snapMgr.executePixiv([{ type: 'novel', id: '1' }], { report() {}, finish() {} });
     eq(snapMgr.snapshotCache, null, 'executePixiv 结束后立即失效 snapshotCache');
+
+    // v0.20.28 panel.update 同文档 TextEditor 引用切换不丢弃更新 + panel.jump 越界返回 false + cool18 中断历史标注与 AbortError 识别
+    const sameDoc = {
+      uri: { scheme: 'file', toString: () => 'file:///same-doc.txt' },
+      version: 1, lineCount: 9000, isClosed: false, isDirty: false, fileName: 'same-doc.txt',
+      lineAt: () => ({ text: '第一章 始', firstNonWhitespaceCharacterIndex: 0 }),
+    };
+    const edOldRef = { document: sameDoc, viewColumn: 1, selection: { active: { line: 0 } }, revealRange() {} };
+    const edNewRef = { document: sameDoc, viewColumn: 1, selection: { active: { line: 5 } }, revealRange() {} };
+    let resolveAsyncCh;
+    const sameDocVs = {
+      window: {
+        activeTextEditor: edOldRef,
+        visibleTextEditors: [edOldRef],
+        tabGroups: { all: [{ viewColumn: 1, tabs: [{ input: { uri: sameDoc.uri } }] }] },
+        createStatusBarItem: () => ({ show() {}, hide() {} }),
+      },
+      workspace: { getConfiguration: () => ({ get: (_k, d) => d }) },
+      Position: function (l, c) { this.line = l; this.character = c; },
+      Range: function (a, b) { this.start = a; this.end = b; },
+      Selection: function (a, b) { this.anchor = a; this.active = b; },
+      TextEditorRevealType: { InCenterIfOutsideViewport: 2 },
+      StatusBarAlignment: { Right: 1 },
+    };
+    const { PanelManager: Pm28 } = load('src/ui/panel.js', {
+      vscode: sameDocVs,
+      '../service/scrape': { parseCool18Entries, parsePixivInput },
+    });
+    const msgs28 = [];
+    const pm28 = new Pm28({ subscriptions: [] }, {
+      canCheck: () => true,
+      appliesTo: () => true,
+      counts: () => ({ ws: 0, mid: 0, short: 0, quote: 0, silenced: false, pending: false, failed: false }),
+    }, { log() {}, snapshot: () => ({}), pixivCookie: async () => '' });
+    pm28.panel = { webview: { postMessage: (m) => msgs28.push(m) } };
+    pm28.analysis = { run: () => new Promise((res) => { resolveAsyncCh = res; }), dispose() {} };
+    const updP = pm28.update();
+    // 异步分析期间编辑器换了同文档的新 TextEditor 引用
+    sameDocVs.window.activeTextEditor = edNewRef;
+    sameDocVs.window.visibleTextEditors = [edNewRef];
+    resolveAsyncCh([{ line: 0, title: '第一章 始', kind: 'chapter' }]);
+    await updP;
+    eq([msgs28.some((m) => m.type === 'update' && m.chapters.length === 1), pm28.cursorLine], [true, 5], 'panel.update 在同文档 TextEditor 引用变更时不丢弃大文件更新并取最新光标');
+    eq(pm28.jump(99999), false, 'panel.jump 行号越界时明确返回 false');
+
+    const c18Hist = [];
+    const c18Ctx = {
+      globalState: { get: () => c18Hist, update: async (_k, v) => { c18Hist.length = 0; c18Hist.push(...v); } },
+      secrets: { get: async () => '', store: async () => {}, delete: async () => {} },
+      subscriptions: [],
+    };
+    const c18Mgr = new ScrapeManager(c18Ctx);
+    c18Mgr.buildCool18 = () => ({
+      proxy: '',
+      scrape: async () => ({ count: 2, outDir: path.join(snapRoot, 'c18-book'), aborted: true }),
+    });
+    await c18Mgr.cool18(['123456'], { deep: true });
+    eq(c18Hist[0] && c18Hist[0].label.includes('（已中断）'), true, 'cool18 中断抓取时历史记录标明（已中断）');
+    c18Mgr.buildCool18 = () => ({
+      proxy: '',
+      scrape: async (_e, { signal }) => {
+        const err = new Error('The operation was aborted');
+        err.name = 'AbortError';
+        if (signal) c18Mgr.cancel();
+        throw err;
+      },
+    });
+    const abortRes = await c18Mgr.cool18(['123456'], { deep: true });
+    eq([abortRes.result.aborted, abortRes.msg], [true, 'cool18 抓取已取消'], 'cool18 捕获 AbortError 时凭 signal.aborted 识别为用户取消');
   }
 
   const pkg = require('../package.json');

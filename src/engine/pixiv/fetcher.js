@@ -29,6 +29,7 @@ const { sleep } = require('../async');
 // 接受裸 PHPSESSID 值（含引号包裹或尾随误粘分号）、键值对、或整段 Cookie 头，统一归一成可直接注入的 Cookie 头
 function extractCookie(input) {
   let s = String(input || '').replace(/[\r\n\x00-\x1f]+/g, ' ').trim();
+  s = s.replace(/^Cookie\s*:\s*/i, '').trim();
   if (!s) return '';
   const bareClean = s.replace(/;+$/, '').trim();
   if ((bareClean.startsWith('"') && bareClean.endsWith('"')) || (bareClean.startsWith("'") && bareClean.endsWith("'"))) {

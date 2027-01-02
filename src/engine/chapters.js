@@ -18,7 +18,7 @@ const NUM_CHARS = '〇零一二三四五六七八九十百千万萬两兩廿卅�
 const TITLE_TAIL = '(?:(?:[ \\t\\u3000]+|[：:·・—–]+\\s*)[^。；\\n]{0,40}|[^。；\\n\\s]{0,6}(?![^。；\\s\\]】）)]))?';
 const BOOK_PREFIX_INNER_GUARD = '(?!\\s*(?:第\\s*[' + NUM_CHARS + ']{1,9}\\s*[章节節卷巻回部集话話幕篇]|[卷巻][' + NUM_CHARS + ']{1,9}))';
 const BOOK_PREFIX_OPT = '(?:[【《]' + BOOK_PREFIX_INNER_GUARD + '[^】》\\n]{1,36}[】》]\\s*)?';
-const BARE_BOOK_PREFIX_OPT = '(?:[^。！？!?；，,“”‘’「」『』【】《》\\n]{1,20}(?:[ \\t\\u3000]+|[·・|｜/／]\\s*))?';
+const BARE_BOOK_PREFIX_OPT = '(?:[^。！？!?；，,“”‘’「」『』【】《》\\n]{1,20}(?:[ \\t\\u3000]+|[·・|｜/／]\\s*)|[^。！？!?；，,“”‘’「」『』【】《》\\n]{0,18}(?:[0-9０-９]|[編编篇卷巻部]))?';
 const UNIT_PREFIX_OPT = '(?:(?:单元|單元)\\s*[' + NUM_CHARS + ']{1,6}\\s+)?';
 const VOL_PART_OPT = '(?:\\s*[\\[【（(][^\\]】）)\\n]{1,6}[\\]】）)])?';
 const PART_BOOK_OPT = '(?:\\s*[:：]?\\s*[《【][^》】\\n]{1,30}[》】])?';
@@ -29,7 +29,7 @@ const VOL_SUBTITLE_GUARD = '(?!第\\s*[' + NUM_CHARS + ']{1,9}\\s*[章节節回�
 const VOL_SUBTITLE_OPT = '(?:\\s*[《【（(][^》】）)\\n]{1,24}[》】）)]|(?:\\s*' + VOL_SEP_CLASS + '\\s*|\\s+)' + VOL_SUBTITLE_GUARD + '[^。！？；\\n\\s·・：:—–\\-|｜/／]{1,16})?';
 const VOL_AFTER_SEP_OPT = '(?:\\s*' + VOL_SEP_CLASS + '\\s*|\\s*)';
 const VOL_PREFIX_OPT = '(?:(?:[\\[【（(]\\s*)?(?:第\\s*[' + NUM_CHARS + ']{1,9}\\s*[卷巻](?![章节節话話回集部幕篇])' + VOL_SUBTITLE_OPT + '|[卷巻][' + NUM_CHARS + ']{1,9}' + VOL_SUBTITLE_OPT + '|第\\s*[' + NUM_CHARS + ']{1,9}\\s*部' + PART_BOOK_OPT + ')(?:\\s*[\\]】）)])?' + VOL_PART_OPT + VOL_AFTER_SEP_OPT + ')?';
-const EN_CHAP_HEAD = '(?:Chapter|CHAPTER|chapter|Episode|EPISODE|episode|EP\\.?|ep\\.?|Ch\\.?|CH\\.?|ch\\.?|Part|PART|part|Act\\.?|ACT\\.?|act\\.?|Vol\\.?|VOL\\.?|vol\\.?|Volume|VOLUME|volume)\\s*\\d+(?:\\.\\d+)?|(?:Prologue|PROLOGUE|prologue|Epilogue|EPILOGUE|epilogue|Interlude|INTERLUDE|interlude)(?=$|[\\s:：\\-—–])';
+const EN_CHAP_HEAD = '(?:Chapter\\.?|CHAPTER\\.?|chapter\\.?|Episode\\.?|EPISODE\\.?|episode\\.?|EP\\.?|ep\\.?|Ch\\.?|CH\\.?|ch\\.?|Part\\.?|PART\\.?|part\\.?|Act\\.?|ACT\\.?|act\\.?|Vol\\.?|VOL\\.?|vol\\.?|Volume\\.?|VOLUME\\.?|volume\\.?)\\s*#?\\d+(?:\\.\\d+)?|(?:Prologue|PROLOGUE|prologue|Epilogue|EPILOGUE|epilogue|Interlude|INTERLUDE|interlude)(?=$|[\\s:：\\-—–])';
 const BARE_NUM_CHAP_HEAD = '(?:[0-9０-９]{1,4}|[〇零一二三四五六七八九两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖]*[十百千拾佰仟廿卅卌][〇零一二三四五六七八九十百千拾佰仟两兩壹贰貳叁參肆伍陆陸柒捌玖]{0,7})\\s*[章节節回话話幕](?=$|[\\s:：·・—–\\-（(【\\[『「《])';
 const CHAP_NUM_RANGE_OPT = '(?:\\s*[-~～至到]+\\s*第?\\s*[' + NUM_CHARS + ']{1,9})?';
 const SPECIAL_TITLE_TAIL = '(?:\\s*[\\]】）)]\\s*[^。；\\n]{0,48}|(?:[ \\t\\u3000]+|[：:·・—–\\-]+\\s*)[^。；\\n]{0,48}|[^。；\\n]{0,20})';
@@ -55,6 +55,7 @@ const LOOSE_HEAD_RE = new RegExp(
 );
 const TITLE_PUNCT_RE = /[：:·—–\-（）()【】「」『』“”‘’《》]/;
 const BODY_START_RE = /^(?:课|天|次|个|些|位|名|种|样|时|刻|年|月|日|周|秒|分|小时|会儿|文章|论文|报道|帖子|日记|故事|小说|开始|结束|之后|以前|的|是|有|在|我|你|他|她|它|我们|你们|他们|大家|老师|同学)/;
+const STRICT_CHAP_BODY_START_RE = /^(?:课|天|次|个|些|位|名|种|样|时|刻|年|月|日|周|秒|分|小时|会儿|的|之后|以前)/;
 
 const isBlank = (s) => String(s || '').trim() === '';
 
@@ -67,20 +68,27 @@ function looseChapterTail(line) {
   const head = m[1] || '';
   const rawTail = m[2] || '';
   const hasExplicitSep = /^\s*(?:[\]】）)]\s*)?(?:[ \t\u3000]|[：:·—–\-])/.test(rawTail);
+  const isStrictChapterHead = /^第\s*[\s\S]*[章回话話集幕]$/.test(head);
   let tail = rawTail.trim().replace(/^\s*[\]】）)]\s*/, '').replace(/\s*(?:[\]】）)]\s*)?$/, '').trim();
-  if (!tail) { return { tail: '', endsWithPeriod: false }; }
+  if (!tail) { return { tail: '', endsWithPeriod: false, hasExplicitSep, isStrictChapterHead }; }
   if (tail.length > 48) { return null; }
-  // 行尾单句号（及书名以句号收尾后紧跟短序号如 "…である。2" / "…である。10・完"）仅对带明确分隔符的“第N章/回/话…”放行，句中多句与分号仍严格拦截
+  // 行尾单句号（及书名以句号收尾后紧跟短序号如 "…である。2" / "…である。10・完"）或明确编号章名（第N章/回/话/集/幕）含单个句内句号的短标题（如 "第251章 是吗？是吗。是…"，≤24字）仅对带明确分隔符的编号章放行；分号与超长多句严格拦截
   const endsWithPeriod = PERIOD_SHORT_SUFFIX_RE.test(tail);
   const coreTail = endsWithPeriod ? tail.replace(PERIOD_SHORT_SUFFIX_RE, '').trim() : tail;
-  if (/[。；]/.test(coreTail)) { return null; }
+  if (/；/.test(coreTail)) { return null; }
+  const innerPeriods = (coreTail.match(/。/g) || []).length;
+  let hasInnerPeriod = false;
+  if (innerPeriods > 0) {
+    if (innerPeriods > 1 || !isStrictChapterHead || !hasExplicitSep || tail.length > 24) { return null; }
+    hasInnerPeriod = true;
+  }
   if (endsWithPeriod) {
     const isNumberedHead = /^第\s*[\s\S]*[章节節回部集话話幕篇]$/.test(head);
     if (!isNumberedHead || !hasExplicitSep || !coreTail) { return null; }
   }
   // ！？… 在无分隔符时只允许出现在标题末尾；已有明确标题分隔符（如 第七回——闖入！猛鬼廢校！上！）时允许标题内含 ！？
   if (!hasExplicitSep && /[！？…](?![！？…\s"'”’」』】）)\]]*$)/.test(coreTail)) { return null; }
-  return { tail, endsWithPeriod, coreAfterSep: coreTail.replace(/^[：:·—–\-\s]+/, '').trim() };
+  return { tail, endsWithPeriod: endsWithPeriod || hasInnerPeriod, hasInnerPeriod, hasExplicitSep, isStrictChapterHead, coreAfterSep: coreTail.replace(/^[：:·—–\-\s]+/, '').trim() };
 }
 
 function isLooseChapterLine(lines, i, cand) {
@@ -89,10 +97,15 @@ function isLooseChapterLine(lines, i, cand) {
   const next = i < lines.length - 1 ? lines[i + 1] : '';
   const blankAround = isBlank(prev) || isBlank(next);
   const neighborLong = (prev.trim().length >= 50) || (next.trim().length >= 50);
-  const standalone = blankAround || neighborLong;
+  const neighborIndented = !/^\s/.test(String(lines[i] || '')) && (/^[\u3000\u2003]/.test(prev) || /^[\u3000\u2003]/.test(next));
+  const standalone = blankAround || neighborLong || neighborIndented;
   const hasTitlePunct = TITLE_PUNCT_RE.test(cand.tail);
-  // 明显的正文口吻（“第二节课开始了……”）直接拒绝
-  if (BODY_START_RE.test(cand.tail) || (cand.coreAfterSep && BODY_START_RE.test(cand.coreAfterSep))) { return false; }
+  // 明显的正文口吻（“第二节课开始了……”“第一节 老师讲完了课。”）直接拒绝；明确大章单位（第N章/回/话/集/幕）+ 明确分隔符允许以代词/动词开头的短标题（如 “第251章 是吗？是吗。是…”）
+  const bodyRe = (cand.hasExplicitSep && cand.isStrictChapterHead) ? STRICT_CHAP_BODY_START_RE : BODY_START_RE;
+  if (bodyRe.test(cand.tail) || (cand.coreAfterSep && bodyRe.test(cand.coreAfterSep))) { return false; }
+  if (cand.hasInnerPeriod) {
+    return standalone;
+  }
   if (cand.endsWithPeriod) {
     return standalone || (hasTitlePunct && cand.tail.length <= 24);
   }
@@ -445,8 +458,8 @@ const VOL_ZHI_NUM_RE = new RegExp('^\\s*(?:[\\]】）)]\\s*)?之([' + NUM_CHARS 
 const CHAP_HEAD_NUM_RE = new RegExp('^\\s*(?:[\\]】）)]\\s*)?' + VOL_PART_OPT + VOL_SUBTITLE_OPT + '(?:\\s*' + VOL_SEP_CLASS + '\\s*|\\s*)(?:[\\[【（(]\\s*)?(?:第\\s*([0-9０-９〇零一二三四五六七八九十百千万萬两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖拾佰仟]+)\\s*[章节節回部集话話幕篇]|([0-9０-９]{1,4}|[〇零一二三四五六七八九两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖]*[十百千拾佰仟廿卅卌][〇零一二三四五六七八九十百千拾佰仟两兩壹贰貳叁參肆伍陆陸柒捌玖]{0,7})\\s*[章节節回话話幕](?=$|[\\s:：·・—–\\-（(【\\[『「《]))');
 const CHAP_FINE_ANY_NUM_RE = /第\s*([0-9０-９〇零一二三四五六七八九十百千万萬两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖拾佰仟]+)\s*[章节節回话話幕篇]/;
 const CHAP_ANY_NUM_RE = /第\s*([0-9０-９〇零一二三四五六七八九十百千万萬两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖拾佰仟]+)\s*[章节節回部集话話幕篇]/;
-const EN_HEAD_NUM_RE = new RegExp('^\\s*(?:[\\]】）)]\\s*)?' + VOL_PART_OPT + VOL_SUBTITLE_OPT + '(?:\\s*' + VOL_SEP_CLASS + '\\s*|\\s*)(?:[\\[【（(]\\s*)?(?:chapter|episode|ep\\.?|ch\\.?|part|act\\.?|vol\\.?|volume)\\s*([0-9０-９]+(?:\\.[0-9０-９]+)?)', 'i');
-const EN_ANY_NUM_RE = /\b(?:chapter|episode|ep\.?|ch\.?|part|act\.?|vol\.?|volume)\s*([0-9０-９]+(?:\.[0-9０-９]+)?)/i;
+const EN_HEAD_NUM_RE = new RegExp('^\\s*(?:[\\]】）)]\\s*)?' + VOL_PART_OPT + VOL_SUBTITLE_OPT + '(?:\\s*' + VOL_SEP_CLASS + '\\s*|\\s*)(?:[\\[【（(]\\s*)?(?:chapter\\.?|episode\\.?|ep\\.?|ch\\.?|part\\.?|act\\.?|vol\\.?|volume\\.?)\\s*#?([0-9０-９]+(?:\\.[0-9０-９]+)?)', 'i');
+const EN_ANY_NUM_RE = /\b(?:chapter\.?|episode\.?|ep\.?|ch\.?|part\.?|act\.?|vol\.?|volume\.?)\s*#?([0-9０-９]+(?:\.[0-9０-９]+)?)/i;
 
 function parseChapterNumToken(token) {
   const raw = String(token || '').replace(/[０-９]/g, (c) => FW_DIG_MAP[c]);

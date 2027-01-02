@@ -20,7 +20,7 @@ function activate(context) {
   const checker = new Checker(context);
   const scrape = new ScrapeManager(context);
   const panel = new PanelManager(context, checker, scrape);
-  checker.onStateChange = () => panel.scheduleUpdate();
+  checker.onStateChange = () => panel.scheduleUpdate(40);
   checker.getFallbackEditor = () => panel.editor();
 
   const reg = (name, fn) =>
@@ -70,7 +70,7 @@ function activate(context) {
     vscode.workspace.onDidCloseTextDocument((d) => {
       if (panel.lastEditor && panel.lastEditor.document === d) {
         panel.lastEditor = isDocEditor(vscode.window.activeTextEditor) ? vscode.window.activeTextEditor : null;
-        panel.scheduleUpdate();
+        panel.scheduleUpdate(40);
       }
       checker.forget(d);
     }),
@@ -81,7 +81,7 @@ function activate(context) {
       if (Array.isArray(e.contentChanges) && e.contentChanges.length === 0) {
         const curEd = panel.editor();
         if (curEd && curEd.document === e.document && panel.lastRenderedDirty !== e.document.isDirty) {
-          panel.scheduleUpdate();
+          panel.scheduleUpdate(40);
         }
         return;
       }
@@ -106,7 +106,7 @@ function activate(context) {
       }
       const curEd = panel.editor();
       if (curEd && curEd.document === doc) {
-        panel.scheduleUpdate();
+        panel.scheduleUpdate(40);
       }
     }),
     vscode.window.onDidChangeActiveTextEditor((e) => {
@@ -115,7 +115,7 @@ function activate(context) {
         checker.checkDocument(e.document);
       }
       checker.refreshStatusBar();
-      panel.scheduleUpdate();
+      panel.scheduleUpdate(40);
     }),
     ...(vscode.window && vscode.window.tabGroups && typeof vscode.window.tabGroups.onDidChangeTabs === 'function'
       ? [vscode.window.tabGroups.onDidChangeTabs(() => {
@@ -123,7 +123,7 @@ function activate(context) {
           const cur = panel.editor();
           if (cur !== prev) {
             checker.refreshStatusBar();
-            panel.scheduleUpdate();
+            panel.scheduleUpdate(40);
           }
         })]
       : []),

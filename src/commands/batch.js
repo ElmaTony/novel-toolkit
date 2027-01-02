@@ -2,6 +2,7 @@
 
 // 批量命令：文件夹批量整理
 const vscode = require('vscode');
+const fs = require('fs');
 const path = require('path');
 const { BatchProcessor } = require('../service/batch');
 
@@ -13,6 +14,19 @@ function pickFolder(defaultPath) {
     openLabel: '选择文件夹',
     defaultUri: defaultPath ? vscode.Uri.file(defaultPath) : undefined,
   });
+}
+
+function resolveDefaultBatchFolder(scrape) {
+  const candidates = [];
+  if (scrape && typeof scrape.cool18OutputRoot === 'function') candidates.push(scrape.cool18OutputRoot());
+  if (scrape && typeof scrape.pixivOutputRoot === 'function') candidates.push(scrape.pixivOutputRoot());
+  for (const dir of candidates) {
+    if (!dir) continue;
+    try {
+      if (fs.existsSync(dir)) return dir;
+    } catch (_) { /* ignore */ }
+  }
+  return undefined;
 }
 
 function summarizeBatch(r) {
@@ -48,7 +62,7 @@ function registerBatchCommands({ reg, scrape, cfg }) {
 
   reg('batchProcess', async () => {
     const result = await runBatch(async () => {
-      const picks = await pickFolder(scrape.cool18OutputRoot());
+      const picks = await pickFolder(resolveDefaultBatchFolder(scrape));
       if (!picks || !picks.length) return;
       const folder = picks[0].fsPath;
       const folderResolved = normFolderPath(folder);

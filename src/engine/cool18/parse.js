@@ -337,6 +337,7 @@ const POSTER_EDIT_INLINE_RE = /(?:\x01+|[ \t]*)(?=(?:[\[【(（]\s*)?[贴帖]主
 const POSTER_SETTING_LINE_RE = /^(?:[\[【(（]\s*)?(?:楼主|樓主|贴主|帖主)设置[:：]\s*(?:谢绝|謝絕|禁止|仅限|僅限)[^\n\r\x00\x01]{0,40}(?:回复|回覆|评论|評論|交流|查看)[^\n\r\x00\x01]{0,20}(?:\s*[\]】)）])?$/;
 const PAYWALL_DETECT_RE = /(?:设置本帖为[:：]\s*赠送[^\n]{0,40}金豆[^\n]{0,30}解锁|查看如何免费获得酷18金豆)/;
 const PAYWALL_AD_LINE_RE = /^(?:↓+\s*[^\n]{1,40}设置本帖为[:：]\s*赠送[^\n]{0,50}解锁[^\n]{0,20}↓+|》+\s*查看如何免费获得酷18金豆\s*《+(?:\s*或\s*点击此处[^\n]{0,40})?)$/;
+const PAYWALL_AD_INLINE_RE = /(?:(?<![\x00↓])(?:\x01+|[ \t\u00a0]*)(?=↓+\s*[^\n\r\x00\x01]{1,40}设置本帖为[:：]\s*赠送[^\n\r\x00\x01]{0,50}解锁)|(?<![\x00》])(?:\x01+|[ \t\u00a0]*)(?=》+\s*查看如何免费获得酷18金豆\s*《+))/g;
 
 function isAdLine(line) {
   const t = String(line || '').trim();
@@ -417,16 +418,21 @@ function bodyToText(bodyHtml, opts = {}) {
   html = html
     .replace(/<\/?p(?:\s[^>]*)?>/gi, PARA)
     .replace(/<\/?center(?:\s[^>]*)?>/gi, PARA)
+    .replace(/<h[1-6](?:\s[^>]*)?>/gi, PARA)
+    .replace(/<\/h[1-6]\s*>\r?\n?/gi, PARA)
     .replace(/<hr(?:\s[^>]*)?\/?>/gi, PARA)
     // PHP nl2br 会把单个回车输出为 <br>\n；将紧随 <br> 或块级闭合标签的单一换行合并为单个 WRAP，
     // 防止在无缩进帖中行行凭空插空行，并防止全角/半角缩进硬折行帖误把 <br>\n 当作段落边界导致硬折行合并失效
     .replace(/<br\s*\/?>\r?\n?/gi, WRAP)
-    .replace(/<\/(?:div|h[1-6]|li|blockquote)\s*>\r?\n?/gi, WRAP);
+    .replace(/<\/(?:div|li|blockquote)\s*>\r?\n?/gi, WRAP);
   let text = unescapeEntities(html.replace(/<\/?[a-zA-Z!/][^>]*>/g, '')).replace(/\uFFFC/g, '').replace(/\r/g, '').replace(/\n/g, WRAP);
   // 独立成行的纯零宽不可见字符归一化为空行，避免落盘后残留幽灵字符触发标点短行误报
   text = text.replace(/(?:^|(?<=[\x00\x01]))[ \t\u00a0\u3000\u2003\u200B-\u200D\u2060\uFEFF]*[\u200B-\u200D\u2060\uFEFF][ \t\u00a0\u3000\u2003\u200B-\u200D\u2060\uFEFF]*(?=$|[\x00\x01])/g, '');
-  // 贴主编辑尾注有时紧跟末尾正文或 <br>，前置切为强段落边界避免拼进最后一段正文
+  // 贴主编辑尾注与金豆解锁横幅有时紧跟作者行或末尾正文，前置切为强段落边界避免粘连漏清
   text = text.replace(POSTER_EDIT_INLINE_RE, PARA);
+  text = text.replace(PAYWALL_AD_INLINE_RE, PARA);
+  // 将行中非缩进位置残留的 UTF-8 不间断空格（\u00a0 及紧邻半角空格）折叠为单个半角空格，防止章节标题（如「第193章\u00a0 标题」）误劈行或误报脏空格
+  text = text.replace(/(?<=[^\x00\x01 \t\u00a0\u3000\u2003])[ \u00a0]*\u00a0[ \u00a0]*/g, ' ');
   // 剥除因版主编辑 <font size=...> 拼写出错残留的孤立属性碎片行（如 siz>）
   text = text.replace(/(?:^|[\x00\x01])[ \t\u00a0]*(?:siz|size|font|col|color)>[ \t\u00a0]*(?=$|[\x00\x01])/gi, (m) => (m[0] === PARA || m[0] === WRAP ? m[0] : ''));
   // 先剥除行尾/段尾装饰性空白（含全角填充空格），防止半角缩进帖或元信息行尾全角空格误触发全角缩进模式

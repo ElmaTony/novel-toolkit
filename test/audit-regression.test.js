@@ -2261,7 +2261,7 @@ async function main() {
     const org12Msgs = [];
     const org12Cmds = {};
     const focusedEd = {
-      document: { uri: { scheme: 'file' }, isClosed: false, lineCount: 2, lineAt: () => ({ text: 'x' }) },
+      document: { uri: { scheme: 'file' }, isClosed: false, lineCount: 2, lineAt: () => ({ text: '前缀・' }) },
       revealRangeCalls: 0,
       revealRange() { this.revealRangeCalls++; },
       selection: null,

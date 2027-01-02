@@ -352,7 +352,7 @@ class PanelManager {
     const ed = this.editor();
     const doc = requestedDoc || (ed && ed.document);
     if (!doc || doc.isClosed || line < 0 || line >= doc.lineCount) {
-      return;
+      return false;
     }
     let viewColumn = opts && opts.viewColumn !== undefined ? opts.viewColumn : undefined;
     if (viewColumn === undefined) {
@@ -389,6 +389,7 @@ class PanelManager {
       this.cursorLine = line;
       this.postCursor();
     }, () => {});
+    return true;
   }
 
   chapterEntries(doc) {
@@ -464,8 +465,9 @@ class PanelManager {
       }
       entries = [];
     }
-    if (seq !== this.updateSeq || doc.isClosed || doc.version !== version || this.editor() !== ed) return;
-    this.cursorLine = ed.selection.active.line;
+    const curEd = this.editor();
+    if (seq !== this.updateSeq || doc.isClosed || doc.version !== version || !curEd || curEd.document !== doc) return;
+    this.cursorLine = curEd.selection.active.line;
     const pattern = vscode.workspace.getConfiguration('novelToolkit').get('chapterPattern');
     const cached = version !== undefined ? this.chapterCache.get(doc) : null;
     let chs;
@@ -560,17 +562,18 @@ class PanelManager {
     }
   }
 
-  scheduleUpdate() {
+  scheduleUpdate(delayMs = 280) {
     if (!this.panel) {
       return;
     }
+    const wait = Number.isFinite(Number(delayMs)) ? Math.max(0, Number(delayMs)) : 280;
     if (this.updateTimer) {
       clearTimeout(this.updateTimer);
     }
     this.updateTimer = setTimeout(() => {
       this.updateTimer = null;
       this.update().catch(error => this.scrape.log && this.scrape.log('面板更新失败: ' + error.message));
-    }, 300);
+    }, wait);
   }
 }
 

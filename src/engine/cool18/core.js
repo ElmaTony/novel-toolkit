@@ -27,6 +27,16 @@ function threadHead(t, url) {
 }
 
 const toCRLF = (text) => String(text).replace(/\r?\n/g, '\r\n');
+const PAYWALL_META_ONLY_LINE_RE = /^(?:(?:作[\s\u3000]*者|作[\s\u3000]*家|译[\s\u3000]*者|譯[\s\u3000]*者|翻[\s\u3000]*译|翻[\s\u3000]*譯|原[\s\u3000]*著|字[\s\u3000]*数|字[\s\u3000]*數|发[\s\u3000]*布|首[\s\u3000]*发|首[\s\u3000]*發|时[\s\u3000]*间|時[\s\u3000]*間|日[\s\u3000]*期|简[\s\u3000]*介|标[\s\u3000]*题|標[\s\u3000]*題|书[\s\u3000]*名|書[\s\u3000]*名|来[\s\u3000]*源|來[\s\u3000]*源|类[\s\u3000]*型|類[\s\u3000]*型|是[\s\u3000]*否[^\n:：]{1,12})[:：]\s*[^\n]{0,60}|[【《][^】》\n]{1,60}[】》](?:[（(][^）)\n]{1,24}[）)])?|\d{4}[/\-.年]\d{1,2}[/\-.月]\d{1,2}日?[^\n]{0,20})$/;
+
+function isPaywallLockedOnly(body) {
+  const nonEmpty = String(body || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  if (!nonEmpty.length) return true;
+  if (nonEmpty.length > 4) return false;
+  const totalLen = nonEmpty.reduce((s, l) => s + l.length, 0);
+  if (totalLen > 80) return false;
+  return nonEmpty.every((l) => !/[。！？!?]/.test(l) && PAYWALL_META_ONLY_LINE_RE.test(l));
+}
 
 // 合并成品命名:
 //   完结书   → 书名【完】作者：XXX.txt
@@ -156,21 +166,35 @@ function buildMergedName(items) {
     const tFold = foldFW((it.t && it.t.title) || '').replace(/(\d)．(\d)/g, '$1.$2');
     const dm3 = tFold.match(/(?:^|[^\d.])(\d{1,2})\.(\d{1,3})\.(\d{1,4})\s*[-~～]+\s*(\d{1,2})\.(\d{1,3})\.(\d{1,4})(?![\d.])/);
     if (dm3) {
+      const p1 = Number(dm3[1]);
+      const v1 = Number(dm3[2]);
+      const c1 = Number(dm3[3]);
+      const p2 = Number(dm3[4]);
+      const v2 = Number(dm3[5]);
+      const c2 = Number(dm3[6]);
       dotPoints.push(
-        { p: Number(dm3[1]), v: Number(dm3[2]), c: Number(dm3[3]), raw: dm3[1] + '.' + dm3[2] + '.' + dm3[3] },
-        { p: Number(dm3[4]), v: Number(dm3[5]), c: Number(dm3[6]), raw: dm3[4] + '.' + dm3[5] + '.' + dm3[6] }
+        { p: p1, v: v1, c: c1, raw: p1 + '.' + v1 + '.' + c1 },
+        { p: p2, v: v2, c: c2, raw: p2 + '.' + v2 + '.' + c2 }
       );
       continue;
     }
     const dm = tFold.match(/(?:^|[^\d.])(\d{1,3})\.(\d{1,4})\s*[-~～]+\s*(\d{1,3})\.(\d{1,4})(?![\d.])/);
     if (dm) {
+      const v1 = Number(dm[1]);
+      const c1 = Number(dm[2]);
+      const v2 = Number(dm[3]);
+      const c2 = Number(dm[4]);
       dotPoints.push(
-        { p: 0, v: Number(dm[1]), c: Number(dm[2]), raw: dm[1] + '.' + dm[2] },
-        { p: 0, v: Number(dm[3]), c: Number(dm[4]), raw: dm[3] + '.' + dm[4] }
+        { p: 0, v: v1, c: c1, raw: v1 + '.' + c1 },
+        { p: 0, v: v2, c: c2, raw: v2 + '.' + c2 }
       );
     } else {
       const ds = tFold.match(/\(\s*(\d{1,3})\.(\d{1,4})(?:\s*[上中下前后後])?(?:\s*[-~～至到]?\s*(?:完结|完結|完本|完))?\s*\)/);
-      if (ds) dotPoints.push({ p: 0, v: Number(ds[1]), c: Number(ds[2]), raw: ds[1] + '.' + ds[2] });
+      if (ds) {
+        const v1 = Number(ds[1]);
+        const c1 = Number(ds[2]);
+        dotPoints.push({ p: 0, v: v1, c: c1, raw: v1 + '.' + c1 });
+      }
     }
   }
   const allDotItems = rangeItems.length > 0 && dotPoints.length > 0 && rangeItems.every((it) => {
@@ -649,9 +673,12 @@ class Cool18Core {
           continue;
         }
         if (t.paywalled) {
-          const lockedEmpty = !String(t.body || '').trim();
+          const lockedEmpty = isPaywallLockedOnly(t.body);
           if (lockedEmpty) {
-            t.body = '（本帖需站内赠送金豆解锁，当前未获取到公开正文）';
+            const trimmedBody = String(t.body || '').trim();
+            t.body = trimmedBody
+              ? (trimmedBody + '\n\n（本帖需站内赠送金豆解锁，当前未获取到公开正文）')
+              : '（本帖需站内赠送金豆解锁，当前未获取到公开正文）';
           }
           paywalled.push({ tid: tm ? Number(tm[1]) : 0, title: t.title, url, locked: lockedEmpty });
           this.log(lockedEmpty
@@ -827,9 +854,12 @@ class Cool18Core {
         }
         if (t.paywalled) {
           const tmPw = String(url || '').match(TID_PARAM_RE);
-          const lockedEmpty = !String(t.body || '').trim();
+          const lockedEmpty = isPaywallLockedOnly(t.body);
           if (lockedEmpty) {
-            t.body = '（本帖需站内赠送金豆解锁，当前未获取到公开正文）';
+            const trimmedBody = String(t.body || '').trim();
+            t.body = trimmedBody
+              ? (trimmedBody + '\n\n（本帖需站内赠送金豆解锁，当前未获取到公开正文）')
+              : '（本帖需站内赠送金豆解锁，当前未获取到公开正文）';
           }
           paywalled.push({ tid: tmPw ? Number(tmPw[1]) : 0, title: t.title, url, locked: lockedEmpty });
           this.log(lockedEmpty

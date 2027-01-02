@@ -165,13 +165,26 @@ function registerNavigationCommands({ reg, panel, checker }) {
       return;
     }
     if (rangeList && rangeList.length > 0) {
-      const sel = editor.selection;
+      const activeEd = typeof ensureVisibleEditor === 'function' ? await ensureVisibleEditor(editor, panel, true) : editor;
+      if (!activeEd || !activeEd.document || activeEd.document.isClosed) {
+        return;
+      }
+      if (startVersion !== undefined && activeEd.document.version !== startVersion) {
+        vscode.window.setStatusBarMessage('扫描期间文档已变化，请重试跳转', 3000);
+        return;
+      }
+      const sel = activeEd.selection || editor.selection;
       const selStart = sel.start || sel.active;
       const selEnd = sel.end || sel.active;
+      const isSameZeroWidth = (item) =>
+        item.startCol === item.endCol &&
+        selStart.line === item.line && selEnd.line === item.line &&
+        selStart.character === item.startCol && selEnd.character === item.endCol;
       let targetIdx;
       if (backwards) {
         for (let i = 0; i < rangeList.length; i++) {
           const item = rangeList[i];
+          if (isSameZeroWidth(item)) continue;
           if (item.line < selStart.line || (item.line === selStart.line && item.endCol <= selStart.character)) {
             targetIdx = i;
           }
@@ -179,15 +192,11 @@ function registerNavigationCommands({ reg, panel, checker }) {
         if (targetIdx === undefined) targetIdx = rangeList.length - 1;
       } else {
         targetIdx = rangeList.findIndex((item) =>
-          item.line > selEnd.line || (item.line === selEnd.line && item.startCol >= selEnd.character));
+          !isSameZeroWidth(item) && (item.line > selEnd.line || (item.line === selEnd.line && item.startCol >= selEnd.character)));
         if (targetIdx < 0) targetIdx = 0;
       }
       const range = rangeList[targetIdx];
-      if (editor.document.isClosed || !range || range.line < 0 || range.line >= editor.document.lineCount) {
-        return;
-      }
-      const activeEd = typeof ensureVisibleEditor === 'function' ? await ensureVisibleEditor(editor, panel, true) : editor;
-      if (!activeEd || !activeEd.document || activeEd.document.isClosed || range.line >= activeEd.document.lineCount) {
+      if (!range || range.line < 0 || range.line >= activeEd.document.lineCount) {
         return;
       }
       jumpToRange(activeEd, range, targetIdx, rangeList.length, label);
@@ -201,7 +210,15 @@ function registerNavigationCommands({ reg, panel, checker }) {
       vscode.window.setStatusBarMessage(emptyMsg, 4000);
       return;
     }
-    const cursor = editor.selection.active.line;
+    const activeEd = typeof ensureVisibleEditor === 'function' ? await ensureVisibleEditor(editor, panel, true) : editor;
+    if (!activeEd || !activeEd.document || activeEd.document.isClosed) {
+      return;
+    }
+    if (startVersion !== undefined && activeEd.document.version !== startVersion) {
+      vscode.window.setStatusBarMessage('扫描期间文档已变化，请重试跳转', 3000);
+      return;
+    }
+    const cursor = (activeEd.selection || editor.selection).active.line;
     let target;
     if (backwards) {
       target = undefined;
@@ -219,11 +236,7 @@ function registerNavigationCommands({ reg, panel, checker }) {
         target = lines[0];
       }
     }
-    if (editor.document.isClosed || target === undefined || target < 0 || target >= editor.document.lineCount) {
-      return;
-    }
-    const activeEd = typeof ensureVisibleEditor === 'function' ? await ensureVisibleEditor(editor, panel, true) : editor;
-    if (!activeEd || !activeEd.document || activeEd.document.isClosed || target >= activeEd.document.lineCount) {
+    if (target === undefined || target < 0 || target >= activeEd.document.lineCount) {
       return;
     }
     jumpToLine(activeEd, lines, target, label);
@@ -266,7 +279,15 @@ function registerNavigationCommands({ reg, panel, checker }) {
       vscode.window.setStatusBarMessage('未识别到章节名（可调整 novelToolkit.chapterPattern）', 4000);
       return;
     }
-    const cursor = editor.selection.active.line;
+    const activeEd = typeof ensureVisibleEditor === 'function' ? await ensureVisibleEditor(editor, panel, true) : editor;
+    if (!activeEd || !activeEd.document || activeEd.document.isClosed) {
+      return;
+    }
+    if (startVersion !== undefined && activeEd.document.version !== startVersion) {
+      vscode.window.setStatusBarMessage('扫描期间文档已变化，请重试跳转', 3000);
+      return;
+    }
+    const cursor = (activeEd.selection || editor.selection).active.line;
     let target;
     if (backwards) {
       target = undefined;
@@ -284,11 +305,7 @@ function registerNavigationCommands({ reg, panel, checker }) {
         target = lines[0];
       }
     }
-    if (editor.document.isClosed || target === undefined || target < 0 || target >= editor.document.lineCount) {
-      return;
-    }
-    const activeEd = typeof ensureVisibleEditor === 'function' ? await ensureVisibleEditor(editor, panel, true) : editor;
-    if (!activeEd || !activeEd.document || activeEd.document.isClosed || target >= activeEd.document.lineCount) {
+    if (target === undefined || target < 0 || target >= activeEd.document.lineCount) {
       return;
     }
     const col = leadingWhitespaceLength(activeEd.document.lineAt(target));
@@ -339,7 +356,10 @@ function registerNavigationCommands({ reg, panel, checker }) {
       matchOnDescription: true,
     });
     if (pick) {
-      panel.jump(pick.line, { preserveFocus: false }, doc);
+      const ok = panel.jump(pick.line, { preserveFocus: false }, doc);
+      if (ok === false) {
+        vscode.window.setStatusBarMessage('原文档已关闭或行数已变化，请重新打开章节列表', 4000);
+      }
     }
   });
 }

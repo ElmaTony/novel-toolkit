@@ -19,7 +19,10 @@ let _activePreview = null;
 let _t2sChannel = null;
 let _organizeWorker = null;
 let _t2sRunning = false;
+let _t2sPicking = false;
 let _t2sGeneration = 0;
+let _mergeRunning = false;
+let _checkChaptersRunning = false;
 function t2sChannel() {
   if (!_t2sChannel) {
     _t2sChannel = vscode.window.createOutputChannel('小说工具箱 · 繁简转换清单');
@@ -119,12 +122,12 @@ async function jumpToEllipsisSingle(editor, singles, panel) {
     target = chosen.single;
   }
   if (target.line < 0 || target.line >= editor.document.lineCount) {
+    if (vscode.window && typeof vscode.window.setStatusBarMessage === 'function') {
+      vscode.window.setStatusBarMessage('文档行数已变化，请重新运行省略号整改检查', 4000);
+    }
     return;
   }
   if (typeof vscode.Position === 'function' && typeof vscode.Range === 'function' && typeof vscode.Selection === 'function') {
-    const col = Math.max(0, target.col || 0);
-    const start = new vscode.Position(target.line, col);
-    const end = new vscode.Position(target.line, col + 1);
     let activeEd = editor;
     if (vscode.window && typeof vscode.window.showTextDocument === 'function' && editor.document.uri) {
       const tabColumn = findTabViewColumn(editor.document.uri, vscode.window.tabGroups);
@@ -134,8 +137,24 @@ async function jumpToEllipsisSingle(editor, singles, panel) {
       } catch (_) { /* ignore */ }
     }
     if (!activeEd || !activeEd.document || activeEd.document.isClosed || target.line >= activeEd.document.lineCount) {
+      if (vscode.window && typeof vscode.window.setStatusBarMessage === 'function') {
+        vscode.window.setStatusBarMessage('原文档已关闭或行数已变化，无法定位该孤立点号', 4000);
+      }
       return;
     }
+    const hasLineAt = typeof activeEd.document.lineAt === 'function';
+    const lineText = hasLineAt ? String(activeEd.document.lineAt(target.line).text || '') : null;
+    let col = Math.max(0, lineText !== null ? Math.min(lineText.length, target.col || 0) : (target.col || 0));
+    if (lineText !== null && target.char && lineText[col] !== target.char) {
+      const fallbackIdx = lineText.indexOf(target.char);
+      if (fallbackIdx >= 0) col = fallbackIdx;
+      else if (vscode.window && typeof vscode.window.setStatusBarMessage === 'function') {
+        vscode.window.setStatusBarMessage('该行内容已变更，已定位至第 ' + (target.line + 1) + ' 行', 4000);
+      }
+    }
+    const endCol = lineText !== null ? Math.min(lineText.length, col + (lineText[col] ? 1 : 0)) : (col + 1);
+    const start = new vscode.Position(target.line, col);
+    const end = new vscode.Position(target.line, endCol);
     if (typeof activeEd.revealRange === 'function') {
       activeEd.revealRange(new vscode.Range(start, end), vscode.TextEditorRevealType && vscode.TextEditorRevealType.InCenterIfOutsideViewport);
     }
@@ -155,6 +174,11 @@ function registerOrganizeCommands({ reg, panel, checker, cfg }) {
     if (!editor) {
       return noDoc();
     }
+    if (_mergeRunning) {
+      return vscode.window.showInformationMessage('合并段内换行正在运行中，请稍候');
+    }
+    _mergeRunning = true;
+    try {
     const doc = editor.document;
     const options = {
       indentStartsParagraph: cfg().get('indentStartsParagraph', true),
@@ -196,6 +220,9 @@ function registerOrganizeCommands({ reg, panel, checker, cfg }) {
       ? '已合并 ' + r.merged + ' 处段内换行（共 ' + r.paragraphs + ' 段' + info + '）；不满意可 Ctrl+Z 撤销'
       : '已整理段落排版（共 ' + r.paragraphs + ' 段' + info + '，无段内换行需合并）；不满意可 Ctrl+Z 撤销';
     await applyLines(editor, nextLines, msg);
+    } finally {
+      _mergeRunning = false;
+    }
   });
 
   reg('dedent', async () => {
@@ -387,26 +414,34 @@ function registerOrganizeCommands({ reg, panel, checker, cfg }) {
     if (!editor) {
       return noDoc();
     }
+    if (_checkChaptersRunning) {
+      return vscode.window.showInformationMessage('章节缺失检查正在运行中，请稍候');
+    }
     const doc = editor.document;
     const pattern = cfg().get('chapterPattern');
     let r;
-    if (isLargeDocument(doc)) {
-      const startVersion = doc.version;
-      const text = typeof docText === 'function' ? docText(doc) : docLines(doc).join('\n');
-      const runCheck = () => organizeWorker().run('chapterGaps', { text, pattern });
-      try {
-        r = typeof vscode.window.withProgress === 'function'
-          ? await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: '章节缺失检查（大文件后台处理中…）' }, runCheck)
-          : await runCheck();
-      } catch (err) {
-        return vscode.window.showErrorMessage('章节缺失检查失败：' + ((err && err.message) || err));
+    _checkChaptersRunning = true;
+    try {
+      if (isLargeDocument(doc)) {
+        const startVersion = doc.version;
+        const text = typeof docText === 'function' ? docText(doc) : docLines(doc).join('\n');
+        const runCheck = () => organizeWorker().run('chapterGaps', { text, pattern });
+        try {
+          r = typeof vscode.window.withProgress === 'function'
+            ? await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: '章节缺失检查（大文件后台处理中…）' }, runCheck)
+            : await runCheck();
+        } catch (err) {
+          return vscode.window.showErrorMessage('章节缺失检查失败：' + ((err && err.message) || err));
+        }
+        if (doc.isClosed) return noDoc();
+        if (startVersion !== undefined && doc.version !== startVersion) {
+          return vscode.window.showWarningMessage('检查期间文档内容已变化，请重新运行章节缺失检查');
+        }
+      } else {
+        r = chapters.chapterGaps(docLines(doc), pattern);
       }
-      if (doc.isClosed) return noDoc();
-      if (startVersion !== undefined && doc.version !== startVersion) {
-        return vscode.window.showWarningMessage('检查期间文档内容已变化，请重新运行章节缺失检查');
-      }
-    } else {
-      r = chapters.chapterGaps(docLines(doc), pattern);
+    } finally {
+      _checkChaptersRunning = false;
     }
     if (!r.totalChapters) {
       return vscode.window.showInformationMessage('未识别到章节名（可调整设置里的 novelToolkit.chapterPattern）');
@@ -439,15 +474,22 @@ function registerOrganizeCommands({ reg, panel, checker, cfg }) {
     if (allIssues.length > 0) {
       const pick = await vscode.window.showInformationMessage(msg, '定位问题章节…');
       if (pick === '定位问题章节…') {
+        const jumpOrWarn = (line) => {
+          if (typeof panel.jump !== 'function') return;
+          const ok = panel.jump(line, { preserveFocus: false, doc });
+          if (ok === false && vscode.window && typeof vscode.window.setStatusBarMessage === 'function') {
+            vscode.window.setStatusBarMessage('原文档已关闭或行数已变化，请重新运行章节缺失检查', 4000);
+          }
+        };
         if (allIssues.length === 1) {
-          if (typeof panel.jump === 'function') panel.jump(allIssues[0].line, { preserveFocus: false, doc });
+          jumpOrWarn(allIssues[0].line);
         } else if (typeof vscode.window.showQuickPick === 'function') {
           const chosen = await vscode.window.showQuickPick(
             allIssues.map((it) => ({ label: it.label, description: it.detail, line: it.line })),
             { placeHolder: '共发现 ' + allIssues.length + ' 处章节问题/提示，选择后跳转' }
           );
-          if (chosen && typeof panel.jump === 'function') {
-            panel.jump(chosen.line, { preserveFocus: false, doc });
+          if (chosen) {
+            jumpOrWarn(chosen.line);
           }
         }
       }
@@ -461,7 +503,7 @@ function registerOrganizeCommands({ reg, panel, checker, cfg }) {
     if (!editor) {
       return noDoc();
     }
-    if (_t2sRunning) {
+    if (_t2sRunning || _t2sPicking) {
       return vscode.window.showInformationMessage('繁体转简体正在运行中，请稍候');
     }
 
@@ -475,14 +517,15 @@ function registerOrganizeCommands({ reg, panel, checker, cfg }) {
     let out;
     let r;
 
-    // 阶段 1: 档位选择与转换计算期间加锁（防止重入）；仅在用户确认模式后才清理旧预览，避免误点重开按 Esc 破坏当前预览
-    _t2sRunning = true;
-    try {
-      if (arg && typeof arg === 'object' && (arg.mode || arg.preview !== undefined)) {
-        mode = arg.mode === MODES.STRICT ? MODES.STRICT : MODES.SMART;
-        preview = !!arg.preview;
-      } else if (typeof vscode.window.showQuickPick === 'function') {
-        const pick = await vscode.window.showQuickPick([
+    // 阶段 1a: 模式选择期间仅持 _t2sPicking 防重复弹窗，不占 _t2sRunning，避免阻塞用户确认已有 Diff 预览
+    if (arg && typeof arg === 'object' && (arg.mode || arg.preview !== undefined)) {
+      mode = arg.mode === MODES.STRICT ? MODES.STRICT : MODES.SMART;
+      preview = !!arg.preview;
+    } else if (typeof vscode.window.showQuickPick === 'function') {
+      _t2sPicking = true;
+      let pick;
+      try {
+        pick = await vscode.window.showQuickPick([
           {
             label: '语境智能转换 · 先预览对比再应用（推荐）',
             description: '纯繁字形 + 分词与语法上下文（保护人名/专名），打开左右对比确认后再写入',
@@ -508,15 +551,26 @@ function registerOrganizeCommands({ reg, panel, checker, cfg }) {
             preview: false,
           },
         ], { placeHolder: '选择繁简转换模式（语境智能保护人名专名；严格纯繁零触碰共用字）' });
-        if (!pick) {
-          return;
-        }
-        if (editor.document.isClosed) {
-          return noDoc();
-        }
-        mode = pick.mode;
-        preview = !!pick.preview;
+      } finally {
+        _t2sPicking = false;
       }
+      if (!pick) {
+        return;
+      }
+      if (editor.document.isClosed) {
+        return noDoc();
+      }
+      mode = pick.mode;
+      preview = !!pick.preview;
+    }
+
+    if (_t2sRunning) {
+      return vscode.window.showInformationMessage('繁体转简体正在运行中，请稍候');
+    }
+
+    // 阶段 1b: 转换计算期间加锁（防止重入）；仅在用户确认模式后才清理旧预览，避免误点重开按 Esc 破坏当前预览
+    _t2sRunning = true;
+    try {
 
       if (_activePreview) {
         _activePreview.cleanup(true);
@@ -644,17 +698,22 @@ function registerOrganizeCommands({ reg, panel, checker, cfg }) {
       if (session.superseded || myGen !== _t2sGeneration) {
         return;
       }
+      if (choice === '确认应用转换' && _t2sRunning) {
+        vscode.window.showInformationMessage('已有另一项繁简转换正在运行中，请稍候重试');
+        return;
+      }
       session.cleanup(false);
       if (choice !== '确认应用转换') {
+        const closedByUser = !!session.closedByTab;
         await closePreviewTab(previewKey);
-        if (!doc.isClosed && Array.isArray(vscode.window.visibleTextEditors) &&
+        if (!closedByUser && !doc.isClosed && Array.isArray(vscode.window.visibleTextEditors) &&
             typeof vscode.window.showTextDocument === 'function' &&
             !vscode.window.visibleTextEditors.some((ve) => ve && ve.document === doc)) {
           try {
             const shown = await vscode.window.showTextDocument(doc, { viewColumn: targetColumn, preview: false, preserveFocus: false });
             if (shown && panel && (!isDocEditor || isDocEditor(shown))) {
               panel.lastEditor = shown;
-              if (typeof panel.scheduleUpdate === 'function') panel.scheduleUpdate();
+              if (typeof panel.scheduleUpdate === 'function') panel.scheduleUpdate(40);
             }
           } catch (_) { /* ignore */ }
         }

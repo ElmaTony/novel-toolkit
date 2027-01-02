@@ -449,9 +449,136 @@ ok('HTML 注入脚本与 panel-script 模块一致', !!m && m[1].trim() === webv
       { line: 0, title: '第一章 丙', kind: 'chapter', num: 1 },
     ] } });
     ok('目录: 切换不同文稿自动清空上一文稿目录搜索词并完整展示新目录', elements.search.value === '' && elements.chapters.children.length === 1 && elements.chapters.children[0].dataset.line === 0);
+
+    // v0.20.28 UI 视觉层级与交互增强回归
+    ok('UI: 包含页眉朱墨印章、核心工具徽章、校对副说明、系列进度条与强制重抓折叠徽标',
+      html.includes('class="brand-seal"') && html.includes('class="tool-ico"') && html.includes('tool-core') &&
+      html.includes('class="check-sub"') && html.includes('srow-bar') && html.includes('id="forceGrabBadge"'));
+    ok('UI: 高对比度守护覆盖新组件 .brand-seal / .tool-ico / .docbar / .composer / .srow-bar / .opt-badge',
+      /body\.vscode-high-contrast:not\(\[data-theme\]\) \.brand-seal/.test(html) &&
+      /body\.vscode-high-contrast-light:not\(\[data-theme\]\) \.tool-ico/.test(html) &&
+      /body\.vscode-high-contrast:not\(\[data-theme\]\) \.srow-bar/.test(html) &&
+      /body\.vscode-high-contrast-light:not\(\[data-theme\]\) \.opt-badge/.test(html));
+
+    listeners.message({ data: { type: 'update', fileName: 'bookB.txt', docKey: 'file:///bookB.txt', hasDocument: true, canCheck: true, silenced: false, pending: false, failed: false, shortEnabled: true, quoteEnabled: true, wsCount: 2, midCount: 3, shortCount: 0, quoteCount: 1, chapters: [
+      { line: 0, title: '第一章 起', kind: 'chapter', num: 1 },
+      { line: 10, title: '第二章 承', kind: 'chapter', num: 2 },
+    ] } });
+    ok('校对卡: 空白卡副说明细化展示行首与正文空格数量', elements.subWs.textContent === '行首 2 · 空格 3' && elements.subShort.textContent === '无异常' && elements.subQuote.textContent === '点击定位');
+    ok('校对卡: 可点击问题卡片声明无障碍 button 角色与 tabindex=0', elements.rowWs.attributes.role === 'button' && elements.rowWs.attributes.tabindex === '0' && !elements.rowShort.attributes.role);
+    const postsBeforeKeyJump = api.posts.length;
+    elements.rowWs.dataset.jumpNext = 'nextProblem';
+    let enterPrevented = false;
+    document.body.listeners.keydown({ key: 'Enter', target: elements.rowWs, preventDefault() { enterPrevented = true; } });
+    ok('校对卡: 键盘回车触发问题卡片对应下一处跳转', enterPrevented && api.posts.slice(postsBeforeKeyJump).some((p) => p.command === 'run' && p.name === 'nextProblem'));
+
+    listeners.message({ data: { type: 'update', pending: true, wsCount: -1 } });
+    ok('校对卡: 扫描进行中卡片不可点击，避免触发误导跳转', elements.rowWs.dataset.jumpEnabled === '' && !elements.rowWs.className.includes('clickable'));
+    listeners.message({ data: { type: 'update', pending: false, wsCount: 0, midCount: 0, shortCount: 0, quoteCount: 0 } });
+
+    elements.search.value = '第二章';
+    elements.search.listeners.input();
+    ok('目录: 搜索过滤态在计数徽章展示 命中/总章数 并附加 filtered 样式', elements.chCount.textContent === '1/2 章' && elements.chCount.className.includes('filtered'));
+    elements.search.value = '';
+    elements.search.listeners.input();
+    ok('目录: 清空过滤恢复默认章数徽章', elements.chCount.textContent === '2 章' && elements.chCount.className === 'count');
+
+    // 抓取输入清空按钮与 Ctrl+Enter 快捷抓取
+    elements.pixivInput.value = '123456';
+    elements.pixivInput.listeners.input.call(elements.pixivInput);
+    ok('抓取: 输入框非空时显示清空按钮', elements.pixivClearBtn.hidden === false);
+    click({ action: 'clearPixivInput' });
+    ok('抓取: 点击清空按钮清空输入并隐藏清空按钮', elements.pixivInput.value === '' && elements.pixivClearBtn.hidden === true);
+    elements.cool18Input.value = '14660905';
+    const postsBeforeCtrlEnter = api.posts.length;
+    elements.cool18Input.listeners.keydown.call(elements.cool18Input, { ctrlKey: true, key: 'Enter', preventDefault() {} });
+    ok('抓取: cool18 输入框支持 Ctrl+Enter 快捷触发爬全本', api.posts.slice(postsBeforeCtrlEnter).some((p) => p.command === 'cool18Grab' && p.deep === true && p.text === '14660905'));
+    listeners.message({ data: { type: 'task', running: true, text: '正在连接…' } });
+    listeners.message({ data: { type: 'task', running: false, text: '就绪' } });
+
+    // 强制重抓勾选同步显示折叠提示徽标，任务完成后自动隐藏
+    elements.forceGrab.checked = true;
+    elements.forceGrab.listeners.change();
+    ok('抓取选项: 勾选强制重抓后在折叠摘要显示提醒徽标', elements.forceGrabBadge.hidden === false);
+    listeners.message({ data: { type: 'task', running: true, text: '抓取中' } });
+    listeners.message({ data: { type: 'task', running: false, text: '完成' } });
+    ok('抓取选项: 任务结束后自动取消强制重抓并隐藏徽标', elements.forceGrab.checked === false && elements.forceGrabBadge.hidden === true);
+
+    // 已抓系列 ≥ 6 条显示筛选框、支持过滤与未完系列进度条
+    const manySeries = Array.from({ length: 6 }, (_, i) => ({
+      id: String(1000 + i),
+      title: i === 0 ? '星海纪元' : '系列作品' + i,
+      author: i === 0 ? '林深' : '作者' + i,
+      count: i === 0 ? '4/10' : '5',
+    }));
+    elements.series.children.length = 0;
+    listeners.message({ data: { type: 'scrapeState', state: {
+      busy: false, taskText: '', cool18Out: 'x', cool18Proxy: '', pixivOut: 'y',
+      pixivProxy: '', series: manySeries, novelCount: 0, cookieSet: true,
+    } } });
+    const firstSeriesMain = elements.series.children[0] && elements.series.children[0].children[1];
+    ok('系列列表: 达 6 条自动显示筛选框且未完系列附带微型进度条',
+      elements.seriesSearchBox.hidden === false &&
+      firstSeriesMain && firstSeriesMain.children.some((c) => c.className === 'srow-bar'));
+    elements.seriesSearch.value = '星海';
+    elements.seriesSearch.listeners.input();
+    ok('系列列表: 即时筛选过滤命中并更新 命中/总数 徽章',
+      elements.series.children.length === 1 && elements.seriesCount.textContent === '1/6' && elements.seriesCount.className.includes('filtered'));
+    click({ action: 'clearSeriesSearch' });
+    ok('系列列表: 清空筛选恢复全部 6 条系列', elements.series.children.length === 6 && elements.seriesCount.textContent === '6');
+
+    // pixivUpdate 短时间内双击防连发
+    const postsBeforeUpd = api.posts.length;
+    click({ run: 'pixivUpdate' });
+    click({ run: 'pixivUpdate' });
+    const updPosts = api.posts.slice(postsBeforeUpd).filter((p) => p.command === 'run' && p.name === 'pixivUpdate');
+    ok('抓取: pixivUpdate 600ms 内双击仅派发一次命令', updPosts.length === 1);
   } catch (e) {
     ok('冒烟: 脚本执行异常 ' + (e && e.message), false);
   }
+})();
+
+// 3b) 跨会话恢复 searchDocKey：上次打开 bookA 留下的搜索词在重开面板切到 bookB 时自动清空
+(function () {
+  const elements = {};
+  const listeners = {};
+  function makeEl(id) {
+    let _innerHTML = '';
+    return {
+      id, textContent: '', value: '', hidden: false, className: '',
+      get innerHTML() { return _innerHTML; },
+      set innerHTML(v) { _innerHTML = String(v || ''); if (_innerHTML === '') this.children.length = 0; },
+      dataset: {}, style: {}, attributes: {}, children: [],
+      clientHeight: 100, scrollTop: 0, offsetTop: 0, offsetHeight: 30,
+      classList: { toggle() {}, add() {}, remove() {} },
+      addEventListener(type, fn) { this.listeners = this.listeners || {}; this.listeners[type] = fn; },
+      setAttribute(name, value) { this.attributes[name] = value; },
+      removeAttribute(name) { delete this.attributes[name]; },
+      hasAttribute(name) { return name in this.attributes; },
+      appendChild(child) {
+        if (child && child.id === 'frag' && Array.isArray(child.children)) {
+          for (const item of child.children) this.appendChild(item);
+        } else if (child) this.children.push(child);
+      },
+      querySelectorAll() { return []; },
+      querySelector() { return null; },
+    };
+  }
+  const document = {
+    body: makeEl('body'),
+    getElementById(id) { return elements[id] || (elements[id] = makeEl(id)); },
+    createElement(t) { return makeEl(t); },
+    createDocumentFragment() { return makeEl('frag'); },
+    querySelectorAll() { return []; },
+    querySelector() { return null; },
+  };
+  const window = { addEventListener(t, fn) { listeners[t] = fn; } };
+  let savedState = { search: '旧文稿关键词', searchDocKey: 'file:///bookA.txt' };
+  const api = { posts: [], getState() { return savedState; }, setState(s) { savedState = s; }, postMessage(d) { this.posts.push(d); } };
+  const fn = new Function('document', 'window', 'acquireVsCodeApi', 'navigator', webviewScript);
+  fn(document, window, () => api, { language: 'zh-CN' });
+  listeners.message({ data: { type: 'update', fileName: 'bookB.txt', docKey: 'file:///bookB.txt', hasDocument: true, canCheck: true, chapters: [{ line: 0, title: '第一章 新书', kind: 'chapter', num: 1 }] } });
+  ok('目录: 跨面板会话切到不同文稿自动清理上次残留搜索词', elements.search.value === '' && savedState.search === '' && savedState.searchDocKey === 'file:///bookB.txt');
 })();
 
 // 4) 一致性: 脚本里引用的每个命令都必须在协议白名单里

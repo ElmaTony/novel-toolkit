@@ -494,6 +494,54 @@ async function main() {
     eq(rSameUnb.count, 2, 'cool18 同书无括号主帖反查正常放行并完整合并');
   }
 
+  // 样本 6.7: cool18 <h3>元信息紧贴金豆全锁定帖防劈碎 + 不间断空格\u00a0折叠 + --分隔线 + 句内单句号章头 + 前导零小数点区间归一化
+  {
+    const h3Html = readFixture('c18-paywall-h3-meta.html');
+    const coreH3 = new Cool18Core({
+      outputRoot: subdir('c18-paywall-h3'),
+      delayMs: 0,
+      fetchPage: async () => h3Html,
+      log: () => {},
+    });
+    const rH3 = await coreH3.scrape([c18Parse.BBS4 + '940001'], { deep: true });
+    eq([rH3.paywalled.length, !!rH3.paywalled[0].locked], [1, true], 'cool18 <h3>紧贴作者元信息的全锁定金豆帖精准标记 locked=true');
+    const h3Saved = fs.readFileSync(path.join(rH3.outDir, rH3.files[0]), 'utf8').replace(/^\ufeff/, '');
+    eq(h3Saved.includes('↓') || h3Saved.includes('》') || h3Saved.includes('查看如何免费获得'), false, 'cool18 PAYWALL_AD_INLINE_RE 彻底剥除横幅且不劈碎残留孤立 ↓ / 》');
+    eq(h3Saved.includes('（本帖需站内赠送金豆解锁，当前未获取到公开正文）'), true, 'cool18 仅余作者元信息的全锁定金豆帖追加明确占位说明');
+
+    // 紧连无 <br> 的双横幅同样一次剥净
+    const tightBanner = c18Parse.extractThread(
+      '<html><h1 class="main-title">【测试】</h1><pre>作者：甲 ↓↓↓甲设置本帖为：赠送总价1金豆礼物后刷新页面解锁全部精彩内容！↓↓↓》》查看如何免费获得酷18金豆《《</pre></html>',
+      { cleanAds: true }
+    );
+    eq(tightBanner.body, '作者：甲', 'cool18 紧连无换行双金豆横幅精准分离并清空无字符碎片残留');
+
+    // 不间断空格 \u00a0 章节头 + -- 短分隔线 + 句内单句号章头 + 前导零小数点区间
+    const nbspHtml = readFixture('c18-nbsp-period-chap.html');
+    const coreNbsp = new Cool18Core({
+      outputRoot: subdir('c18-nbsp-period'),
+      delayMs: 0,
+      fetchPage: async () => nbspHtml,
+      log: () => {},
+    });
+    const rNbsp = await coreNbsp.scrape([c18Parse.BBS4 + '940002'], { deep: true });
+    eq(rNbsp.count, 1, 'cool18 不间断空格与句内句号章头样本抓取 1 帖');
+    const nbspSaved = fs.readFileSync(path.join(rNbsp.outDir, rNbsp.files[0]), 'utf8').replace(/^\ufeff/, '');
+    eq(nbspSaved.includes('\u00a0'), false, 'cool18 bodyToText 折叠行中残留 UTF-8 不间断空格为普通单空格');
+    const nbspBodyLines = nbspSaved.split(/\r?\n/).slice(4);
+    const nbspScan = transforms.scanLines(nbspBodyLines);
+    eq([nbspScan.mid.length, nbspScan.short.length, nbspScan.quote.length], [0, 0, 0], 'cool18 折叠 \\u00a0 与豁免 -- 分隔线后 0 脏空格、0 短行、0 引号误报');
+    const nbspEnts = chapters.chapterEntries(nbspBodyLines);
+    const nbspGaps = chapters.chapterGaps(nbspBodyLines);
+    eq(nbspEnts.map((e) => e.title), [
+      '第193章 雨夜归舟',
+      '第194章 调整房间。林峰：又来了一个吗',
+      '第195章 是吗？是吗。是…',
+    ], 'chapters 准确识别含句内单个句号的独立标准章节标题');
+    eq([nbspGaps.totalChapters, nbspGaps.totalMissing, nbspGaps.totalDuplicates, nbspGaps.totalOutOfOrder], [3, 0, 0, 0], 'cool18 句内句号章头连续 3 章 0 缺章 0 重复 0 乱序');
+    eq(buildMergedName([{ key: c18Parse.chapterKey('【青冥录】０１.０－０２.２２ 作者：林轩', 940002), t: { title: '【青冥录】０１.０－０２.２２ 作者：林轩', author: '搬运甲' } }]), '青冥录【1.0-2.22】作者：林轩.txt', 'cool18 buildMergedName 归一化小数点区间前导零 01.0-02.22 -> 1.0-2.22');
+  }
+
   console.log('== 2. Pixiv 多形态测试样本（fixtures 端到端）');
   const pxData = JSON.parse(readFixture('pixiv-samples.json'));
 
@@ -921,6 +969,57 @@ async function main() {
     eq([gaps.totalChapters, gaps.totalMissing, gaps.totalDuplicates, gaps.totalOutOfOrder], [4, 0, 0, 0], 'Pixiv 無題与裸前缀双层头系列 0 缺章、0 重复、0 乱序');
   }
 
+  // 样本 14: Pixiv 数字前缀网页标题 + Markdown # 标题正文双层消重 + 新繁简语境收敛（阻绝於/有些乾/一乾二净/上昇/提昇与人名张东昇保护）
+  {
+    const core = new PixivCore({ outputRoot: subdir('px-tw-md-v2'), intervalMs: 200, log: () => {} });
+    bindFake(core, pxData.series_tw_md_and_zh_v2);
+    const r = await core.downloadSeries('99012');
+    eq([r.saved, r.failures.length], [3, 0], 'Pixiv 数字前缀+Markdown标题繁中系列 3 章全部下载成功');
+    const merged = fs.readFileSync(r.mergedFile, 'utf8').replace(/^\ufeff/, '');
+    eq(merged.includes('### ') || merged.includes('# 《稍後繼續》') || merged.includes('01 常客'), false, 'Pixiv 剥除正文顶部 Markdown # 书名与章头前缀并消重数字前缀网页标题');
+    const lines = merged.split(/\r?\n/);
+    const ents = chapters.chapterEntries(lines);
+    const gaps = chapters.chapterGaps(lines);
+    eq(ents.map((e) => e.title), ['第一章　常客', '第二章　順風', '第三章　聽話'], 'chapters 精准识别剥除 Markdown 后的全部 3 章');
+    eq([gaps.totalChapters, gaps.totalMissing, gaps.totalDuplicates, gaps.totalOutOfOrder], [3, 0, 0, 0], 'Pixiv Markdown 双层消重系列 0 缺章、0 重复、0 乱序');
+    const conv = zh.convertLines(lines, { mode: zh.MODES.SMART }).lines.join('\n');
+    eq(
+      conv.includes('阻绝于盾外') && conv.includes('嗓子有些干') && conv.includes('一干二净') &&
+      conv.includes('气流上升趋势明显') && conv.includes('能力提升许多') && conv.includes('张东昇说他很好'),
+      true,
+      'zh-convert 精准转换阻绝於/有些乾/一乾二净/上昇/提昇并保护人名张东昇'
+    );
+  }
+
+  // 样本 15: Pixiv 网页标题富标记清理（[chapter:...]）+ 无空格直连裸前缀（やっくん編01第二章）+ 英文点号/#章头（Chapter.1 / Episode.3 / Chapter #4）
+  {
+    const core = new PixivCore({ outputRoot: subdir('px-jp-en-bare'), intervalMs: 200, log: () => {} });
+    bindFake(core, pxData.series_jp_en_markup_and_bare);
+    const r = await core.downloadSeries('99013');
+    eq([r.saved, r.failures.length], [7, 0], 'Pixiv 富标记网页标题/无空格直连前缀/英文点号章头系列 7 章全部下载成功');
+    const merged = fs.readFileSync(r.mergedFile, 'utf8').replace(/^\ufeff/, '');
+    eq(merged.includes('[chapter:'), false, 'Pixiv 自动清理网页标题自带的 [chapter:...] 标记');
+    eq(
+      merged.includes('第2话 やっくん編') || merged.includes('第4话 Chapter.1') ||
+      merged.includes('第6话 Episode.3') || merged.includes('第7话 Chapter #4'),
+      false,
+      'Pixiv 无空格直连裸前缀与 Chapter.N / Episode.N / Chapter #N 均不再重复套娃第N话'
+    );
+    const lines = merged.split(/\r?\n/);
+    const ents = chapters.chapterEntries(lines);
+    const sc = transforms.scanLines(lines);
+    eq(ents.map((e) => e.title), [
+      'プロローグ　～雲の上へ～1～5',
+      'やっくん編01第二章　「大学生活」',
+      'やっくん編01第三章　「新しい朝」',
+      'Chapter.1 Stray',
+      'Chapter.2 Glimmer',
+      'Episode.3 Dawn',
+      'Chapter #4 Horizon',
+    ], 'chapters 完整识别清理后序章、无空格直连裸前缀及英文点号/#章头全部 7 章');
+    eq([sc.mid.length, sc.short.length, sc.quote.length], [0, 0, 0], 'Pixiv 多语种新形态系列扫描全零误报');
+  }
+
   console.log('== 3. 网络层可靠性与通道自愈回归');
   {
     // http.js 在响应流阻塞读取期间收到 AbortSignal 立即销毁流并 reject，且零监听器泄漏
@@ -1116,6 +1215,33 @@ async function main() {
       global.setTimeout = origST408;
     }
     eq([pf408Calls, res408 && res408.ok], [2, true], 'Pixiv Fetcher 遇 HTTP 408 自动退避重试并成功获取正文');
+
+    // http.js 在底层 socket/request 抢先抛出英文 AbortError 时统一归一化为「已取消」
+    const acNative = new AbortController();
+    const fakeAbortErrHttp = {
+      request: () => {
+        const req = new EventEmitter();
+        req.destroy = () => {};
+        req.end = () => {
+          setImmediate(() => {
+            const abortErr = new Error('The operation was aborted');
+            abortErr.name = 'AbortError';
+            abortErr.code = 'ABORT_ERR';
+            req.emit('error', abortErr);
+          });
+        };
+        return req;
+      },
+    };
+    await assert.rejects(
+      () => requestHttpBuffer('http://example.com/abort', { signal: acNative.signal, timeoutMs: 5000, httpModule: fakeAbortErrHttp }),
+      /^Error: 已取消$/
+    );
+    pass++;
+
+    // Pixiv extractCookie 剥离从 DevTools 复制的前导 Cookie: 头，避免拼出重复 Cookie: Cookie:
+    eq(extractCookie('Cookie: foo=bar; baz=1'), 'foo=bar; baz=1', 'Pixiv extractCookie 剥离无 PHPSESSID 整段 Cookie 的前导 Cookie: 头');
+    eq(extractCookie('Cookie: PHPSESSID=998877_TokenAbcd123456; other=1'), 'PHPSESSID=998877_TokenAbcd123456', 'Pixiv extractCookie 剥离前导 Cookie: 头并精准提取 PHPSESSID');
   }
 
   completed = true;

@@ -590,5 +590,157 @@
         "xRestrict": 0
       }
     }
+  },
+  "series_tw_md_and_zh_v2": {
+    "meta": {
+      "id": "99012",
+      "title": "稍後繼續",
+      "userId": "511",
+      "userName": "繁中作者庚",
+      "publishedContentCount": 3,
+      "isConcluded": false,
+      "latestNovelId": "990123",
+      "lastPublishedContentTimestamp": 1767240000
+    },
+    "contents": [
+      { "id": "990123", "title": "03 聽話", "textLength": 110, "series": { "contentOrder": 3, "viewableType": 3 } },
+      { "id": "990122", "title": "02 順風", "textLength": 120, "series": { "contentOrder": 2, "viewableType": 3 } },
+      { "id": "990121", "title": "01 常客", "textLength": 130, "series": { "contentOrder": 1, "viewableType": 3 } }
+    ],
+    "novels": {
+      "990121": {
+        "id": "990121",
+        "title": "01 常客",
+        "userId": "511",
+        "userName": "繁中作者庚",
+        "content": "# 《稍後繼續》\n\n### 第一章　常客\n\n熱浪被阻絕於盾外，他發現嗓子有些乾，慢慢舉起手裡的水杯。",
+        "tags": { "tags": [{ "tag": "繁體中文" }] },
+        "createDate": "2027-01-02T15:00:00+09:00",
+        "wordCount": 80,
+        "xRestrict": 0
+      },
+      "990122": {
+        "id": "990122",
+        "title": "02 順風",
+        "userId": "511",
+        "userName": "繁中作者庚",
+        "content": "# 《稍後繼續》\n\n### 第二章　順風\n\n她把舊記憶撕得一乾二淨，窗外氣流上昇趨勢明顯。",
+        "tags": { "tags": [{ "tag": "繁體中文" }] },
+        "createDate": "2027-01-02T16:00:00+09:00",
+        "wordCount": 75,
+        "xRestrict": 0
+      },
+      "990123": {
+        "id": "990123",
+        "title": "03 聽話",
+        "userId": "511",
+        "userName": "繁中作者庚",
+        "content": "## 第三章　聽話\n\n經過反覆演練，能力提昇許多，張東昇說他很好。",
+        "tags": { "tags": [{ "tag": "繁體中文" }] },
+        "createDate": "2027-01-02T17:00:00+09:00",
+        "wordCount": 70,
+        "xRestrict": 0
+      }
+    }
+  },
+  "series_jp_en_markup_and_bare": {
+    "meta": {
+      "id": "99013",
+      "title": "雲の上の記録",
+      "userId": "512",
+      "userName": "多语作者丁",
+      "publishedContentCount": 7,
+      "isConcluded": false,
+      "latestNovelId": "990137",
+      "lastPublishedContentTimestamp": 1767250000
+    },
+    "contents": [
+      { "id": "990137", "title": "Chapter #4 Horizon", "textLength": 80, "series": { "contentOrder": 7, "viewableType": 3 } },
+      { "id": "990136", "title": "Episode.3 Dawn", "textLength": 80, "series": { "contentOrder": 6, "viewableType": 3 } },
+      { "id": "990135", "title": "Chapter.2 Glimmer", "textLength": 80, "series": { "contentOrder": 5, "viewableType": 3 } },
+      { "id": "990134", "title": "Chapter.1 Stray", "textLength": 80, "series": { "contentOrder": 4, "viewableType": 3 } },
+      { "id": "990133", "title": "やっくん編01第三章　「新しい朝」", "textLength": 80, "series": { "contentOrder": 3, "viewableType": 3 } },
+      { "id": "990132", "title": "やっくん編01第二章　「大学生活」", "textLength": 80, "series": { "contentOrder": 2, "viewableType": 3 } },
+      { "id": "990131", "title": "[chapter:プロローグ　～雲の上へ～]1～5", "textLength": 80, "series": { "contentOrder": 1, "viewableType": 3 } }
+    ],
+    "novels": {
+      "990131": {
+        "id": "990131",
+        "title": "[chapter:プロローグ　～雲の上へ～]1～5",
+        "userId": "512",
+        "userName": "多语作者丁",
+        "content": "雲海の上に朝日が昇った。",
+        "tags": { "tags": [{ "tag": "小説" }] },
+        "createDate": "2027-01-02T18:00:00+09:00",
+        "wordCount": 40,
+        "xRestrict": 0
+      },
+      "990132": {
+        "id": "990132",
+        "title": "やっくん編01第二章　「大学生活」",
+        "userId": "512",
+        "userName": "多语作者丁",
+        "content": "キャンパスには春の風が吹いていた。",
+        "tags": { "tags": [{ "tag": "小説" }] },
+        "createDate": "2027-01-02T18:10:00+09:00",
+        "wordCount": 45,
+        "xRestrict": 0
+      },
+      "990133": {
+        "id": "990133",
+        "title": "やっくん編01第三章　「新しい朝」",
+        "userId": "512",
+        "userName": "多语作者丁",
+        "content": "目覚まし時計の音が部屋に響く。",
+        "tags": { "tags": [{ "tag": "小説" }] },
+        "createDate": "2027-01-02T18:20:00+09:00",
+        "wordCount": 45,
+        "xRestrict": 0
+      },
+      "990134": {
+        "id": "990134",
+        "title": "Chapter.1 Stray",
+        "userId": "512",
+        "userName": "多语作者丁",
+        "content": "The rain tapped softly against the glass.",
+        "tags": { "tags": [{ "tag": "English" }] },
+        "createDate": "2027-01-02T18:30:00+09:00",
+        "wordCount": 50,
+        "xRestrict": 0
+      },
+      "990135": {
+        "id": "990135",
+        "title": "Chapter.2 Glimmer",
+        "userId": "512",
+        "userName": "多语作者丁",
+        "content": "A distant lantern glowed along the pier.",
+        "tags": { "tags": [{ "tag": "English" }] },
+        "createDate": "2027-01-02T18:40:00+09:00",
+        "wordCount": 50,
+        "xRestrict": 0
+      },
+      "990136": {
+        "id": "990136",
+        "title": "Episode.3 Dawn",
+        "userId": "512",
+        "userName": "多语作者丁",
+        "content": "First light broke over the misty hills.",
+        "tags": { "tags": [{ "tag": "English" }] },
+        "createDate": "2027-01-02T18:50:00+09:00",
+        "wordCount": 50,
+        "xRestrict": 0
+      },
+      "990137": {
+        "id": "990137",
+        "title": "Chapter #4 Horizon",
+        "userId": "512",
+        "userName": "多语作者丁",
+        "content": "Beyond the ridge lay an open sea.",
+        "tags": { "tags": [{ "tag": "English" }] },
+        "createDate": "2027-01-02T19:00:00+09:00",
+        "wordCount": 50,
+        "xRestrict": 0
+      }
+    }
   }
 }

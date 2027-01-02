@@ -404,6 +404,114 @@ async function main() {
     });
     await navCmds.nextProblem();
     eq([navJumped, navStatus.some((m) => m.includes('文档已变化'))], [false, true], 'navigation 异步扫描期间文档版本变化时拦截过期跳转');
+
+    // v0.20.28 pixivGrabUser 支持同行空格/逗号/顿号分隔多裸作者 ID
+    const userGrabTargets = [];
+    const userCmds = {};
+    const userVs = {
+      ProgressLocation: { Notification: 1 },
+      env: { clipboard: { readText: async () => '' } },
+      window: {
+        activeTextEditor: undefined,
+        showInputBox: async () => '1001, 1002、1003 1001\nhttps://www.pixiv.net/users/1004',
+        showInformationMessage: async () => {},
+        withProgress: async (_o, fn) => fn({ report() {} }, {}),
+      },
+    };
+    loadCommands('scrape.js', userVs, {
+      '../service/scrape': { parsePixivInput: parseInput },
+    }).registerScrapeCommands({
+      reg: (n, fn) => { userCmds[n] = fn; },
+      panel: { editor: () => null, postScrapeState() {} },
+      scrape: {
+        log() {},
+        executePixiv: async (targets) => { userGrabTargets.push(...targets); return { msg: 'ok' }; },
+      },
+    });
+    await userCmds.pixivGrabUser();
+    eq(userGrabTargets, [
+      { type: 'user', id: '1001' },
+      { type: 'user', id: '1002' },
+      { type: 'user', id: '1003' },
+      { type: 'user', id: '1004' },
+    ], 'pixivGrabUser 支持同行空格/逗号/顿号分隔多裸作者 ID 并去重');
+
+    // v0.20.28 t2sFile 已有 Diff 预览期间再次打开 QuickPick 未选择时，确认原预览不被 QuickPick 锁误杀
+    const org28Cmds = {};
+    let resolveConfirm28;
+    let resolveSecondPick;
+    let qpCount28 = 0;
+    let applied28 = null;
+    const t2sDoc28 = {
+      uri: { scheme: 'file', fsPath: path.join(renameDir, 't2s28.txt'), toString: () => 'file:///t2s28.txt' },
+      fileName: 't2s28.txt',
+      version: 1,
+      isClosed: false,
+      eol: 1,
+      lineCount: 1,
+      lineAt: () => ({ text: '這是一個測試' }),
+      getText: () => '這是一個測試',
+    };
+    const org28Vs = {
+      EndOfLine: { LF: 1, CRLF: 2 },
+      Uri: { parse: (s) => ({ toString: () => s }) },
+      Range: function (a, b, c, d) { this.a = a; this.b = b; this.c = c; this.d = d; },
+      WorkspaceEdit: function () { this.replace = (_u, _r, text) => { applied28 = text; }; },
+      commands: { executeCommand: async () => {} },
+      window: {
+        createOutputChannel: () => ({ clear() {}, appendLine() {}, show() {}, dispose() {} }),
+        showQuickPick: (items) => (++qpCount28 === 1 ? Promise.resolve(items[0]) : new Promise((res) => { resolveSecondPick = res; })),
+        showInformationMessage: (m) => {
+          if (m.includes('繁→简预览')) return new Promise((res) => { resolveConfirm28 = res; });
+          return Promise.resolve();
+        },
+        showWarningMessage: async () => {},
+        showErrorMessage: async () => {},
+      },
+      workspace: {
+        registerTextDocumentContentProvider: () => ({ dispose() {} }),
+        applyEdit: async () => true,
+      },
+    };
+    const org28Mod = loadCommands('organize.js', org28Vs);
+    org28Mod.registerOrganizeCommands({
+      reg: (n, fn) => { org28Cmds[n] = fn; },
+      panel: { editor: () => ({ document: t2sDoc28, viewColumn: 1 }), scheduleUpdate() {} },
+      checker: {},
+      cfg: () => ({ get: (_k, d) => d }),
+    });
+    const runFirst28 = org28Cmds.t2sFile();
+    for (let k = 0; k < 10 && !resolveConfirm28; k++) await Promise.resolve();
+    const runSecondPick = org28Cmds.t2sFile(); // 打开第二个 QuickPick 且尚未关闭
+    for (let k = 0; k < 5 && !resolveSecondPick; k++) await Promise.resolve();
+    resolveConfirm28('确认应用转换'); // 在 QuickPick 打开期间直接点原预览确认
+    await runFirst28;
+    resolveSecondPick(undefined); // 随后关闭 QuickPick
+    await runSecondPick;
+    org28Mod.disposeOrganize();
+    eq(applied28, '这是一个测试', 't2sFile 重开 QuickPick 期间确认原预览不被锁误杀，顺利写回');
+
+    // v0.20.28 batchProcess 当默认目录均不存在时不向 showOpenDialog 传无效 defaultUri
+    let capturedDialogOpts = null;
+    const batch28Cmds = {};
+    const batch28Vs = {
+      Uri: { file: (p) => ({ fsPath: p }) },
+      window: {
+        showOpenDialog: async (opts) => { capturedDialogOpts = opts; return undefined; },
+        showInformationMessage: async () => {},
+      },
+    };
+    loadCommands('batch.js', batch28Vs).registerBatchCommands({
+      reg: (n, fn) => { batch28Cmds[n] = fn; },
+      scrape: {
+        cool18OutputRoot: () => path.join(renameDir, 'missing-c18-dir'),
+        pixivOutputRoot: () => path.join(renameDir, 'missing-px-dir'),
+        log() {},
+      },
+      cfg: () => ({ get: (_k, d) => d }),
+    });
+    await batch28Cmds.batchProcess();
+    eq(capturedDialogOpts && capturedDialogOpts.defaultUri, undefined, 'batchProcess 默认输出目录均不存在时不传入无效 defaultUri');
   }
 
   console.log('===== 命令测试：通过 ' + pass + '，失败 0 =====');
