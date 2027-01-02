@@ -18,6 +18,7 @@ const NUM_CHARS = '〇零一二三四五六七八九十百千万萬两兩廿卅�
 const TITLE_TAIL = '(?:(?:[ \\t\\u3000]+|[：:·・—–]+\\s*)[^。；\\n]{0,40}|[^。；\\n\\s]{0,6}(?![^。；\\s\\]】）)]))?';
 const BOOK_PREFIX_INNER_GUARD = '(?!\\s*(?:第\\s*[' + NUM_CHARS + ']{1,9}\\s*[章节節卷巻回部集话話幕篇]|[卷巻][' + NUM_CHARS + ']{1,9}))';
 const BOOK_PREFIX_OPT = '(?:[【《]' + BOOK_PREFIX_INNER_GUARD + '[^】》\\n]{1,36}[】》]\\s*)?';
+const BARE_BOOK_PREFIX_OPT = '(?:[^。！？!?；，,“”‘’「」『』【】《》\\n]{1,20}(?:[ \\t\\u3000]+|[·・|｜/／]\\s*))?';
 const UNIT_PREFIX_OPT = '(?:(?:单元|單元)\\s*[' + NUM_CHARS + ']{1,6}\\s+)?';
 const VOL_PART_OPT = '(?:\\s*[\\[【（(][^\\]】）)\\n]{1,6}[\\]】）)])?';
 const PART_BOOK_OPT = '(?:\\s*[:：]?\\s*[《【][^》】\\n]{1,30}[》】])?';
@@ -33,7 +34,7 @@ const BARE_NUM_CHAP_HEAD = '(?:[0-9０-９]{1,4}|[〇零一二三四五六七八
 const CHAP_NUM_RANGE_OPT = '(?:\\s*[-~～至到]+\\s*第?\\s*[' + NUM_CHARS + ']{1,9})?';
 const SPECIAL_TITLE_TAIL = '(?:\\s*[\\]】）)]\\s*[^。；\\n]{0,48}|(?:[ \\t\\u3000]+|[：:·・—–\\-]+\\s*)[^。；\\n]{0,48}|[^。；\\n]{0,20})';
 const DEFAULT_CHAPTER_PATTERN = '^\\s*' + BOOK_PREFIX_OPT + VOL_PREFIX_OPT + '(?:[\\[【（(]\\s*)?' + UNIT_PREFIX_OPT + '(?:'
-  + '第\\s*[' + NUM_CHARS + ']{1,9}' + CHAP_NUM_RANGE_OPT + '\\s*[章节節卷巻回部集话話幕篇](?:\\s*[\\]】）)])?' + TITLE_TAIL
+  + BARE_BOOK_PREFIX_OPT + '第\\s*[' + NUM_CHARS + ']{1,9}' + CHAP_NUM_RANGE_OPT + '\\s*[章节節卷巻回部集话話幕篇](?:\\s*[\\]】）)])?' + TITLE_TAIL
   + '|' + BARE_NUM_CHAP_HEAD + '(?:\\s*[\\]】）)])?' + TITLE_TAIL
   + '|[卷巻][' + NUM_CHARS + ']{1,9}(?:\\s*[\\]】）)])?' + TITLE_TAIL
   + '|(?:' + SPECIAL_CHAP_OPEN + '|' + SPECIAL_CHAP_BOUNDED + ')' + SPECIAL_TITLE_TAIL
@@ -44,7 +45,7 @@ const DEFAULT_CHAPTER_PATTERN = '^\\s*' + BOOK_PREFIX_OPT + VOL_PREFIX_OPT + '(?
 // 只接受标题特征明显、或明显独立成行的候选，避免把“第二节课开始了……”当章节。
 const LOOSE_HEAD_RE = new RegExp(
   '^\\s*' + BOOK_PREFIX_OPT + VOL_PREFIX_OPT + '(?:[\\[【（(]\\s*)?' + UNIT_PREFIX_OPT + '('
-  + '第\\s*[' + NUM_CHARS + ']{1,9}' + CHAP_NUM_RANGE_OPT + '\\s*[章节節卷巻回部集话話幕篇]'
+  + BARE_BOOK_PREFIX_OPT + '第\\s*[' + NUM_CHARS + ']{1,9}' + CHAP_NUM_RANGE_OPT + '\\s*[章节節卷巻回部集话話幕篇]'
   + '|' + BARE_NUM_CHAP_HEAD
   + '|[卷巻][' + NUM_CHARS + ']{1,9}'
   + '|' + SPECIAL_CHAP_OPEN

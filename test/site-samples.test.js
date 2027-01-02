@@ -432,6 +432,68 @@ async function main() {
     eq(zwScan.short.length, 0, 'cool18 零宽字符清理后 0 标点短行误报');
   }
 
+  // 样本 6.6: 跨卷小数点合集主帖（1.1-3.38）防误报第2卷缺失 + 无 <pre> 表单评论截断 + 借楼反查无括号异书主帖拦截
+  {
+    const spanPages = {
+      '920001': readFixture('c18-crossvol-span.html'),
+      '920002': readFixture('c18-crossvol-v3-p1.html'),
+      '920003': readFixture('c18-crossvol-v3-p2.html'),
+    };
+    const coreSpan = new Cool18Core({
+      outputRoot: subdir('c18-crossvol-span'),
+      delayMs: 0,
+      fetchPage: async (u) => spanPages[u.match(c18Parse.TID_PARAM_RE)[1]],
+      log: () => {},
+    });
+    const rSpan = await coreSpan.scrape([c18Parse.BBS4 + '920001'], { deep: true });
+    eq([rSpan.count, rSpan.missing], [3, []], 'cool18 跨卷小数点合集主帖（1.1-3.38）覆盖中间卷，不误报第 2 卷整卷缺失');
+    const spanMerged = fs.readdirSync(rSpan.outDir).find((f) => !/^\d{3,}_/.test(f));
+    eq(spanMerged, '青云仙途【1.1-3.38】作者：林墨.txt', 'cool18 跨卷合集与第三卷子帖合并命名准确');
+    eq(findGaps([
+      { key: [1, 1, 0, 1, 30], cover: { vol: 1, a: 1, b: 30 }, t: { title: '【某书】1.1-1.30' } },
+      { key: [3, 1, 0, 2, 10], cover: { vol: 3, a: 1, b: 10 }, t: { title: '【某书】3.1-3.10' } },
+    ]), ['第 2 卷整卷缺失'], 'cool18 真缺中间卷（1.1-1.30 跳 3.1-3.10）仍准确报告第 2 卷整卷缺失');
+
+    // 无 <pre> 帖子回退 content-section 时，精准截断评论区、回复表单和底部 thread-list
+    const noPreThread = c18Parse.extractThread(readFixture('c18-nopre-form.html'), { cleanAds: true });
+    eq(noPreThread.body.includes('槐花香') && noPreThread.body.includes('老茶馆'), true, 'cool18 无 <pre> 帖子准确提取正文段落');
+    eq(noPreThread.body.includes('快速回复') || noPreThread.body.includes('表单文字') || noPreThread.body.includes('底部无关推荐帖'), false, 'cool18 无 <pre> 回退截断评论区、回复表单与底部跟帖列表');
+    eq(noPreThread.links.length, 0, 'cool18 无 <pre> 回退不把底部无关推荐列表误收为正文链接');
+
+    // 借楼回复帖带明确括号书名【红楼一梦】，反查主帖为无括号异书「老王的都市日常」时拦截且不覆写 rootBook
+    const borrowUnbReq = [];
+    const borrowUnbPages = {
+      '930002': readFixture('c18-borrow-unbracketed-seed.html'),
+      '930001': readFixture('c18-borrow-unbracketed-root.html'),
+    };
+    const coreUnb = new Cool18Core({
+      outputRoot: subdir('c18-borrow-unbracketed'),
+      delayMs: 0,
+      fetchPage: async (u) => {
+        borrowUnbReq.push(u);
+        if (u.includes('achildlist')) return '[]';
+        return borrowUnbPages[u.match(c18Parse.TID_PARAM_RE)[1]];
+      },
+      log: () => {},
+    });
+    const rUnb = await coreUnb.scrape([c18Parse.BBS4 + '930002'], { deep: true });
+    eq([rUnb.count, borrowUnbReq.some((u) => u.includes('achildlist'))], [1, false], 'cool18 借楼带括号新书反查到无括号异书主帖时准确拦截并阻断跟帖树扩散');
+
+    // 对比：同书无括号主帖（种子【风起云涌】（5）→ 主帖 风起云涌（1-4））正常通过合并
+    const sameUnbPages = {
+      '931002': '<html><h1 class="main-title">【风起云涌】（5）作者：清风</h1><div id="content-section"><pre>　　第五章。</pre></div><input type="hidden" name="rootid" value="931001"/></html>',
+      '931001': '<html><h1 class="main-title">风起云涌（1-4）作者：清风</h1><div id="content-section"><pre>　　第一章。</pre></div><input type="hidden" name="rootid" value="931001"/></html>',
+    };
+    const coreSameUnb = new Cool18Core({
+      outputRoot: subdir('c18-same-unbracketed'),
+      delayMs: 0,
+      fetchPage: async (u) => sameUnbPages[u.match(c18Parse.TID_PARAM_RE)[1]],
+      log: () => {},
+    });
+    const rSameUnb = await coreSameUnb.scrape([c18Parse.BBS4 + '931002'], { deep: true });
+    eq(rSameUnb.count, 2, 'cool18 同书无括号主帖反查正常放行并完整合并');
+  }
+
   console.log('== 2. Pixiv 多形态测试样本（fixtures 端到端）');
   const pxData = JSON.parse(readFixture('pixiv-samples.json'));
 
@@ -801,6 +863,64 @@ async function main() {
     ], 'Pixiv parseInput 括号包裹链接准确过滤外站且提取合法作品 ID');
   }
 
+  // 样本 10: Pixiv 无括号裸前缀+空格+章号（如「鏽蝕勇者與最後的鐵匠　第 1 話」「學園篇　第二話」）不叠拼第N话 + 繁简语境进一步收敛
+  {
+    const core = new PixivCore({ outputRoot: subdir('px-tw-bare-prefix'), intervalMs: 200, log: () => {} });
+    bindFake(core, pxData.series_tw_bare_prefix_and_zh);
+    const r = await core.downloadSeries('99010');
+    eq([r.saved, r.failures.length], [3, 0], 'Pixiv 裸前缀繁体系列 3 章全部下载成功');
+    const merged = fs.readFileSync(r.mergedFile, 'utf8').replace(/^\ufeff/, '');
+    eq(merged.includes('第1话 鏽蝕勇者'), false, 'Pixiv 裸书名前缀+全角空格+第1話不再重复拼接第1话');
+    eq(merged.includes('第2话 學園篇'), false, 'Pixiv 裸篇名前缀+全角空格+第二話不再重复拼接第2话');
+    const lines = merged.split(/\r?\n/);
+    const ents = chapters.chapterEntries(lines);
+    const gaps = chapters.chapterGaps(lines);
+    const sc = transforms.scanLines(lines);
+    eq(ents.map((e) => e.title), [
+      '鏽蝕勇者與最後的鐵匠　第 1 話　別把我熔了',
+      '學園篇　第二話　入學考試',
+      '鏽蝕勇者與最後的鐵匠　第 3 話　煤渣街',
+    ], 'chapters 准确识别裸书名/篇名前缀+空格+第N話全部 3 章');
+    eq([gaps.totalChapters, gaps.totalMissing, gaps.totalDuplicates, gaps.totalOutOfOrder], [3, 0, 0, 0], 'Pixiv 裸前缀系列 0 缺章、0 重复、0 乱序');
+    eq([sc.mid.length, sc.short.length, sc.quote.length], [0, 0, 0], 'Pixiv 裸前缀系列正文空格/短行/引号扫描全零误报');
+    const conv = zh.convertLines(lines, { mode: zh.MODES.SMART }).lines.join('\n');
+    eq(
+      conv.includes('干泥块') && conv.includes('蹭干') && conv.includes('又干又苦') &&
+      conv.includes('定于本月底') && conv.includes('，于凯旋广场') && conv.includes('，于剑锷内侧') &&
+      conv.includes('借力翻身') && conv.includes('借这次机会'),
+      true,
+      'zh-convert 精准转换实测繁体漏转语境（乾泥/蹭乾/又乾又苦/定於/，於凯旋广场/，於剑锷/藉力/藉这次）'
+    );
+    eq(
+      conv.includes('於先生说') && conv.includes('著名的跳级生') &&
+      conv.includes('包覆了整座工坊') && conv.includes('覆盆子果酱') && conv.includes('覆满深红厚锈'),
+      true,
+      'zh-convert 严格保护姓氏「於先生」、著名与包覆/覆盆子/覆满零误伤'
+    );
+  }
+
+  // 样本 11: Pixiv 占位无题（無題/Untitled）正文首行章号消重 + 裸前缀网页标题搭配正文双层「大章+细话」消重
+  {
+    const core = new PixivCore({ outputRoot: subdir('px-jp-untitled'), intervalMs: 200, log: () => {} });
+    bindFake(core, pxData.series_jp_untitled_and_bare_duel);
+    const r = await core.downloadSeries('99011');
+    eq([r.saved, r.failures.length], [4, 0], 'Pixiv 日文無題与裸前缀双层头系列 4 章全部下载成功');
+    const merged = fs.readFileSync(r.mergedFile, 'utf8').replace(/^\ufeff/, '');
+    eq(merged.includes('リプレイ小説'), false, 'Pixiv 裸前缀网页标题遇正文双层「第一章+第一話」时保留正文双层结构，不叠写三层头');
+    eq(merged.includes('第3话 無題') || merged.includes('第4话 Untitled'), false, 'Pixiv 网页标题为無題/Untitled且正文首行自带标准章号时直接采用正文首行');
+    const lines = merged.split(/\r?\n/);
+    const ents = chapters.chapterEntries(lines);
+    const gaps = chapters.chapterGaps(lines);
+    eq(ents.map((e) => [e.kind, e.title]), [
+      ['volume', '第一章『廻る運命』'],
+      ['chapter', '第一話「夏の始まり」'],
+      ['chapter', '第二話「夏祭り」'],
+      ['chapter', '第三話「四人の休日」'],
+      ['chapter', '第四話「夕暮れ」'],
+    ], 'chapters 将外层大章升格为 volume 且 4 话目录完整无重复');
+    eq([gaps.totalChapters, gaps.totalMissing, gaps.totalDuplicates, gaps.totalOutOfOrder], [4, 0, 0, 0], 'Pixiv 無題与裸前缀双层头系列 0 缺章、0 重复、0 乱序');
+  }
+
   console.log('== 3. 网络层可靠性与通道自愈回归');
   {
     // http.js 在响应流阻塞读取期间收到 AbortSignal 立即销毁流并 reject，且零监听器泄漏
@@ -977,6 +1097,25 @@ async function main() {
     );
     pass++;
     eq(cfgReqCount, 1, 'Pixiv downloadSeries 遇代理配置错误在第 1 章即中止，不循环刷屏请求剩余章节');
+
+    // Pixiv Fetcher 遇 HTTP 408 请求超时自动重试并恢复成功
+    const pf408 = new PixivFetcher({ maxRetries: 2, intervalMs: 200 });
+    pf408._pace = async () => {};
+    let pf408Calls = 0;
+    pf408._request = async () => {
+      pf408Calls++;
+      if (pf408Calls === 1) return { status: 408, headers: {}, text: 'timeout', json: null };
+      return { status: 200, headers: {}, text: '{"error":false,"body":{"ok":true}}', json: { error: false, body: { ok: true } } };
+    };
+    const origST408 = global.setTimeout;
+    global.setTimeout = (fn) => origST408(fn, 1);
+    let res408;
+    try {
+      res408 = await pf408.getJson('https://www.pixiv.net/ajax/novel/408');
+    } finally {
+      global.setTimeout = origST408;
+    }
+    eq([pf408Calls, res408 && res408.ok], [2, true], 'Pixiv Fetcher 遇 HTTP 408 自动退避重试并成功获取正文');
   }
 
   completed = true;

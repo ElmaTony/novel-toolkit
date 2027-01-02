@@ -179,7 +179,7 @@ function extractThread(page, opts = {}) {
     || page.match(/于\s*(\d{4}-\d{2}-\d{2}(?:\s+\d{1,2}:\d{2}(?::\d{2})?)?)/);
   const date = m ? cleanText(m[1]) : '';
 
-  const secM = page.match(/id\s*=\s*["']?content-section["']?[^>]*>([\s\S]*?)(?=<div\b[^>]*class\s*=\s*["']?(?:view_ad_incontent|ai-detection-feedback)|$)/i);
+  const secM = page.match(/id\s*=\s*["']?content-section["']?[^>]*>([\s\S]*?)(?=<div\b[^>]*class\s*=\s*["']?(?:view_ad_incontent|ai-detection-feedback|reply|comment)|<ul\b[^>]*class\s*=\s*["'][^"']*\bthread-list\b|<form\b|$)/i);
   const preM = (secM && secM[1].match(/<pre\b[^>]*>([\s\S]*?)<\/pre>/i)) || page.match(/<pre\b[^>]*>([\s\S]*?)<\/pre>/i);
   m = preM || secM;
   if (!m) {

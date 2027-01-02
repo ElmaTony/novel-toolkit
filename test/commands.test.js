@@ -14,15 +14,23 @@ function eq(actual, expected, name) {
   pass++;
 }
 
-function loadCommands(file, vscode, overrides = {}) {
-  const filename = path.join(__dirname, '..', 'src', 'commands', file);
+function loadWithVscode(relPath, vscode, overrides = {}) {
+  const filename = path.join(__dirname, '..', 'src', relPath);
   const localRequire = createRequire(filename);
   const module = { exports: {} };
   const wrapper = vm.runInThisContext('(function (require, module, exports) {\n' +
     fs.readFileSync(filename, 'utf8') + '\n})', { filename });
-  wrapper((id) => id === 'vscode' ? vscode :
-    Object.prototype.hasOwnProperty.call(overrides, id) ? overrides[id] : localRequire(id), module, module.exports);
+  wrapper((id) => {
+    if (id === 'vscode') return vscode;
+    if (Object.prototype.hasOwnProperty.call(overrides, id)) return overrides[id];
+    if (id === '../core/editor') return loadWithVscode(path.join('core', 'editor.js'), vscode);
+    return localRequire(id);
+  }, module, module.exports);
   return module.exports;
+}
+
+function loadCommands(file, vscode, overrides = {}) {
+  return loadWithVscode(path.join('commands', file), vscode, overrides);
 }
 
 async function main() {
@@ -223,6 +231,180 @@ async function main() {
   clearReturnsLegacy = true;
   await ckCmds.pixivSetCookie();
   eq(cookieWarnings.some((m) => m.includes('仍有明文 Cookie 兜底生效')), true, 'pixivSetCookie 清除私密 Cookie 但仍有明文兜底时发出明确警告');
+
+  // v0.20.27 交互回归：showHistory 打开历史目录传 createIfMissing=false、renameFile 恢复光标、t2sFile 重开按 Esc 不毁旧预览、navigation 异步版本变更防漂移
+  {
+    const openCalls = [];
+    const histCmds2 = {};
+    const histVs2 = {
+      window: {
+        showInformationMessage: async () => {},
+        showQuickPick: async (items) => items[0],
+      },
+    };
+    loadCommands('scrape.js', histVs2, {
+      '../service/scrape': { parseCool18Entries: () => [], isCool18ish: () => false, parsePixivInput: parseInput },
+    }).registerScrapeCommands({
+      reg: (n, fn) => { histCmds2[n] = fn; },
+      panel: {},
+      scrape: {
+        getHistory: () => [{ date: '2027-01-01T10:00:00Z', label: '已删除书', kind: 'cool18', outDir: 'D:/nonexistent-book-dir' }],
+        openOutputDir: (dir, opts) => openCalls.push({ dir, opts }),
+      },
+    });
+    await histCmds2.showHistory();
+    eq(openCalls, [{ dir: 'D:/nonexistent-book-dir', opts: { createIfMissing: false } }], 'showHistory 打开历史记录传 createIfMissing=false 避免重建已删除目录');
+
+    // renameFile 重命名后恢复原光标选区位置
+    const renameCmds = {};
+    const { makeTemp } = require('./temp');
+    const renameDir = makeTemp('cmd-rename-');
+    const oldFile = path.join(renameDir, 'old.txt');
+    const newFile = path.join(renameDir, 'renamed.txt');
+    fs.writeFileSync(oldFile, '第一行\n第二行测试光标\n第三行\n', 'utf8');
+    let restoredSel = null;
+    let revealed = false;
+    const oldDoc = {
+      uri: { scheme: 'file', fsPath: oldFile, toString: () => 'file:///' + oldFile },
+      isClosed: false,
+      isDirty: false,
+      lineCount: 3,
+      lineAt: (i) => ({ text: ['第一行', '第二行测试光标', '第三行'][i] }),
+    };
+    const newDoc = {
+      uri: { scheme: 'file', fsPath: newFile, toString: () => 'file:///' + newFile },
+      isClosed: false,
+      isDirty: false,
+      lineCount: 3,
+      lineAt: (i) => ({ text: ['第一行', '第二行测试光标', '第三行'][i] }),
+    };
+    const newShownEditor = {
+      document: newDoc,
+      get selection() { return restoredSel; },
+      set selection(v) { restoredSel = v; },
+      revealRange() { revealed = true; },
+    };
+    const renameVs = {
+      Uri: { file: (p) => ({ scheme: 'file', fsPath: p, toString: () => 'file:///' + p }) },
+      Position: function (l, c) { this.line = l; this.character = c; },
+      Range: function (a, b) { this.start = a; this.end = b; },
+      Selection: function (a, b) { this.anchor = a; this.active = b; },
+      TextEditorRevealType: { InCenterIfOutsideViewport: 2 },
+      window: {
+        showInputBox: async () => 'renamed',
+        showInformationMessage: async () => {},
+        showWarningMessage: async () => {},
+        showErrorMessage: async () => {},
+        showTextDocument: async () => newShownEditor,
+      },
+      workspace: {
+        fs: { rename: async (u1, u2) => fs.renameSync(u1.fsPath, u2.fsPath) },
+        openTextDocument: async () => newDoc,
+      },
+    };
+    loadCommands('files.js', renameVs).registerFileCommands({
+      reg: (n, fn) => { renameCmds[n] = fn; },
+      panel: {
+        editor: () => ({
+          document: oldDoc,
+          viewColumn: 1,
+          selection: { anchor: { line: 1, character: 2 }, active: { line: 1, character: 5 } },
+        }),
+        scheduleUpdate() {},
+      },
+      checker: { snapshotState: () => null, moveState() {}, refreshStatusBar() {} },
+    });
+    await renameCmds.renameFile();
+    eq([restoredSel && restoredSel.active.line, restoredSel && restoredSel.active.character, revealed], [1, 5, true], 'renameFile 重命名后恢复原光标行列并滚入视口');
+
+    // t2sFile 已有 Diff 预览时误点重开按 Esc 取消不破坏原预览；确认原预览仍可应用
+    const orgCmds = {};
+    let resolveConfirm;
+    let quickPickCalls = 0;
+    let appliedLines = null;
+    const t2sDoc = {
+      uri: { scheme: 'file', fsPath: path.join(renameDir, 't2s.txt'), toString: () => 'file:///t2s.txt' },
+      fileName: 't2s.txt',
+      version: 1,
+      isClosed: false,
+      eol: 1,
+      lineCount: 1,
+      lineAt: () => ({ text: '這是一個測試' }),
+      getText: () => '這是一個測試',
+    };
+    const orgVs = {
+      EndOfLine: { LF: 1, CRLF: 2 },
+      Uri: { parse: (s) => ({ toString: () => s }) },
+      Range: function (a, b, c, d) { this.a = a; this.b = b; this.c = c; this.d = d; },
+      WorkspaceEdit: function () { this.replace = (_u, _r, text) => { appliedLines = text; }; },
+      commands: { executeCommand: async () => {} },
+      window: {
+        createOutputChannel: () => ({ clear() {}, appendLine() {}, show() {}, dispose() {} }),
+        showQuickPick: async (items) => (++quickPickCalls === 1 ? items[0] : undefined),
+        showInformationMessage: (m) => {
+          if (m.includes('繁→简预览')) return new Promise((res) => { resolveConfirm = res; });
+          return Promise.resolve();
+        },
+        showWarningMessage: async () => {},
+        showErrorMessage: async () => {},
+      },
+      workspace: {
+        registerTextDocumentContentProvider: () => ({ dispose() {} }),
+        applyEdit: async () => true,
+      },
+    };
+    const orgMod = loadCommands('organize.js', orgVs);
+    orgMod.registerOrganizeCommands({
+      reg: (n, fn) => { orgCmds[n] = fn; },
+      panel: { editor: () => ({ document: t2sDoc, viewColumn: 1 }), scheduleUpdate() {} },
+      checker: {},
+      cfg: () => ({ get: (_k, d) => d }),
+    });
+    const firstRun = orgCmds.t2sFile();
+    for (let k = 0; k < 10 && !resolveConfirm; k++) await Promise.resolve();
+    await orgCmds.t2sFile(); // 第二次误点按 Esc（返回 undefined）
+    resolveConfirm('确认应用转换');
+    await firstRun;
+    orgMod.disposeOrganize();
+    eq(appliedLines, '这是一个测试', 't2sFile 已有 Diff 预览期间误点重开按 Esc 取消，不破坏原预览并仍可确认应用');
+
+    // navigation 异步扫描期间文档版本变化时中止跳转防错位
+    const navCmds = {};
+    let navJumped = false;
+    const navStatus = [];
+    const navDoc = {
+      uri: { scheme: 'file', toString: () => 'file:///nav.txt' },
+      version: 1,
+      isClosed: false,
+      lineCount: 2,
+      lineAt: () => ({ text: '  正文' }),
+    };
+    const navEd = {
+      document: navDoc,
+      selection: { start: { line: 0, character: 0 }, end: { line: 0, character: 0 }, active: { line: 0, character: 0 } },
+      revealRange() { navJumped = true; },
+    };
+    const navVs = {
+      window: {
+        visibleTextEditors: [navEd],
+        setStatusBarMessage: (m) => navStatus.push(m),
+      },
+      workspace: { getConfiguration: () => ({ get: (_k, d) => d }) },
+    };
+    loadCommands('navigation.js', navVs).registerNavigationCommands({
+      reg: (n, fn) => { navCmds[n] = fn; },
+      panel: { editor: () => navEd, onCursor() {} },
+      checker: {
+        canCheck: () => true,
+        manualScan: async () => {
+          navDoc.version = 2; // 模拟异步扫描期间文档被修改
+          return { ws: [0], mid: [], short: [], quote: [], ranges: { blank: [{ line: 0, startCol: 0, endCol: 2 }], short: [], quote: [] } };
+        },
+      },
+    });
+    await navCmds.nextProblem();
+    eq([navJumped, navStatus.some((m) => m.includes('文档已变化'))], [false, true], 'navigation 异步扫描期间文档版本变化时拦截过期跳转');
+  }
 
   console.log('===== 命令测试：通过 ' + pass + '，失败 0 =====');
 }

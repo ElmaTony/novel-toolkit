@@ -16,6 +16,7 @@ let cursorLine = -1;
 let lastScrollChapterLine = -1;
 let renderedChaptersSig = '';
 let renderedHasDoc = null;
+let lastDocIdentity = '';
 let activeRowEl = null;
 let taskConfirmed = false;
 let canceling = false;
@@ -595,7 +596,20 @@ window.addEventListener('message', (event) => {
   const message = event.data;
   if (!message) return;
   if (message.type === 'update') {
+    const prevDocIdentity = lastDocIdentity;
     data = Object.assign({}, data, message);
+    const nextDocIdentity = data.hasDocument
+      ? String(data.docKey || (data.fileName && data.fileName !== '正在读取文件…' && data.fileName !== '（没有打开的文件）' ? data.fileName : ''))
+      : '';
+    if (nextDocIdentity) {
+      if (prevDocIdentity && nextDocIdentity !== prevDocIdentity && $('search').value) {
+        $('search').value = '';
+        preferences.search = '';
+        syncSearchClear();
+        savePreferences();
+      }
+      lastDocIdentity = nextDocIdentity;
+    }
     if (!data.hasDocument) cursorLine = -1;
     render();
   } else if (message.type === 'cursor') {

@@ -37,8 +37,11 @@ ok('HTML 注入脚本与 panel-script 模块一致', !!m && m[1].trim() === webv
   const elements = {};
   const listeners = {};
   function makeEl(id) {
+    let _innerHTML = '';
     return {
-      id, textContent: '', value: '', innerHTML: '', hidden: false, className: '',
+      id, textContent: '', value: '', hidden: false, className: '',
+      get innerHTML() { return _innerHTML; },
+      set innerHTML(v) { _innerHTML = String(v || ''); if (_innerHTML === '') this.children.length = 0; },
       dataset: {},
       style: {}, attributes: {}, children: [],
       clientHeight: 100, scrollTop: 0, offsetTop: 0, offsetHeight: 30,
@@ -49,8 +52,11 @@ ok('HTML 注入脚本与 panel-script 模块一致', !!m && m[1].trim() === webv
       hasAttribute(name) { return name in this.attributes; },
       appendChild(child) {
         if (child && child.id === 'frag' && Array.isArray(child.children)) {
-          this.children.push(...child.children);
+          for (const item of child.children) this.appendChild(item);
         } else if (child) {
+          if (this.id === 'chapters' && child.offsetTop === 0) {
+            child.offsetTop = this.children.length * 80;
+          }
           this.children.push(child);
         }
       },
@@ -426,6 +432,23 @@ ok('HTML 注入脚本与 panel-script 模块一致', !!m && m[1].trim() === webv
     listeners.message({ data: { type: 'task', running: false, text: 'cool18 抓取完成：1 帖；其中 1 帖需站内金豆解锁，当前未获取到公开正文（详见日志）' } });
     ok('抓取: cool18 金豆全锁定提示渲染为琥珀警示态',
       elements.taskDot.className === 'dot warn' && elements.taskText.className === 'is-warn');
+
+    // v0.20.27 切换文稿时自动清空上一文稿的目录搜索词，同文稿刷新保留搜索词
+    listeners.message({ data: { type: 'update', fileName: 'bookA.txt', docKey: 'file:///bookA.txt', hasDocument: true, canCheck: true, chapters: [
+      { line: 0, title: '第一章 甲', kind: 'chapter', num: 1 },
+      { line: 10, title: '第二章 乙', kind: 'chapter', num: 2 },
+    ] } });
+    elements.search.value = '第二章';
+    elements.search.listeners.input();
+    listeners.message({ data: { type: 'update', fileName: 'bookA.txt', docKey: 'file:///bookA.txt', hasDocument: true, canCheck: true, dirty: true, chapters: [
+      { line: 0, title: '第一章 甲', kind: 'chapter', num: 1 },
+      { line: 10, title: '第二章 乙', kind: 'chapter', num: 2 },
+    ] } });
+    ok('目录: 同文稿编辑刷新保留当前目录搜索词', elements.search.value === '第二章');
+    listeners.message({ data: { type: 'update', fileName: 'bookB.txt', docKey: 'file:///bookB.txt', hasDocument: true, canCheck: true, chapters: [
+      { line: 0, title: '第一章 丙', kind: 'chapter', num: 1 },
+    ] } });
+    ok('目录: 切换不同文稿自动清空上一文稿目录搜索词并完整展示新目录', elements.search.value === '' && elements.chapters.children.length === 1 && elements.chapters.children[0].dataset.line === 0);
   } catch (e) {
     ok('冒烟: 脚本执行异常 ' + (e && e.message), false);
   }

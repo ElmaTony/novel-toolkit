@@ -441,7 +441,7 @@ class PanelManager {
       this.cursorLine = -1;
       const { shortEnabled, quoteEnabled, autoEnabled } = this._readCheckPrefs();
       this.post({
-        type: 'update', fileName: '（没有打开的文件）', chapters: [],
+        type: 'update', fileName: '（没有打开的文件）', docKey: '', chapters: [],
         wsCount: -1, midCount: -1, shortCount: -1, quoteCount: -1,
         silenced: false, pending: false, failed: false, chaptersFailed: false,
         shortEnabled, quoteEnabled, autoEnabled,
@@ -516,9 +516,11 @@ class PanelManager {
       }
     }
     this.lastRenderedDirty = !!doc.isDirty;
+    const docKey = doc.uri && typeof doc.uri.toString === 'function' ? doc.uri.toString() : (doc.fileName || fileName);
     this.post({
       type: 'update',
       fileName: fileName,
+      docKey,
       chapters: chs,
       wsCount: wsCount,
       midCount: midCount,

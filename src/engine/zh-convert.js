@@ -123,7 +123,7 @@ const QI_ADV_NEXT = new Set([...'是有能可好得要须求愿怕怪恨见闻�
 
 // ④ 藉
 const JIE_KEEP_PREV = new Set([...'慰狼枕蕴酝凌茵顾蹂藉']);
-const JIE_TO_JIE_NEXT = new Set([...'口助由以此机故词端手重']);
+const JIE_TO_JIE_NEXT = new Set([...'口助由以此机故词端手重力势风光明名题这那其']);
 
 // ⑤ 覆
 const FU_PHRASES = new Set([
@@ -147,14 +147,14 @@ const ZHENG_NEXT = new Set([...'兆象候兵募召收用集聘求询讨伐战税
 // ⑧ 乾
 const QIAN_NEXT = new Set([...'坤隆嘉道元阳天罡卦象爻宅造旦州县陵帝皇王后妃朝国宗门派教宫殿清盛世闼连']);
 const QIAN_PREV_CHECK = new Set([...'大康北南后']);
-const GAN_NEXT = new Set([...'净燥涸旱裂渴涩瘪巴枯脆杯粮果货菜肉鱼贝丝片粉面冰尸柴草花叶洗呕咳笑哭嚎瞪急着等坐看站靠吃拿领股红白酪爹娘妈爸亲瘦爽躁饭湿拌煸煎烧炒锅电癣物硬掉布性']);
+const GAN_NEXT = new Set([...'净燥涸旱裂渴涩瘪巴枯脆杯粮果货菜肉鱼贝丝片粉面冰尸柴草花叶洗呕咳笑哭嚎瞪急着等坐看站靠吃拿领股红白酪爹娘妈爸亲瘦爽躁饭湿拌煸煎烧炒锅电癣物硬掉布性泥土沙砂枝皮痕斑']);
 const GAN_ZHU_PREFIX = ['乾著急', '乾著眼', '乾著等'];
 const GAN_PREFIX_KIN = ['乾儿子', '乾女儿', '乾妹妹', '乾姐姐', '乾哥哥', '乾弟弟', '乾断食', '乾地上', '乾地面', '乾衣服', '乾毛巾', '乾衣机', '乾衣区', '乾衣房', '乾衣间', '乾衣物', '乾衣休息', '乾披肩', '乾外套'];
 const GAN_PREV_FOOD = new Set([...'饼肉豆鱼果菜笋梅虾茶木']);
 const GAN_PREV2_FOOD = new Set(['豆腐', '葡萄', '萝卜', '红薯', '地瓜', '芒果', '桂圆', '龙眼', '荔枝', '香菇', '蘑菇', '番薯', '山芋', '紫薯']);
 const GAN_FOUR_WORDS = new Set(['外强中乾', '乳臭未乾', '口乾舌燥', '唇乾口燥', '精血枯乾', '天乾物燥', '外乾内湿', '乾乾净净', '乾乾脆脆', '乾乾巴巴', '乾乾瘪瘪', '乾乾涩涩', '乾乾巴巴']);
-const GAN_VERB_PREV = new Set([...'喝吃吸擦拭抹拧晒晾烤烘吹沥抽榨哭流烧煮熬风阴冻弄搞耗甩脱舔']);
-const GAN_STRONG_VERB_PREV = new Set([...'榨抽吸擦拭抹拧晒晾烤烘吹沥烧煮熬风阴冻舔']);
+const GAN_VERB_PREV = new Set([...'喝吃吸擦拭抹拧晒晾烤烘吹沥抽榨哭流烧煮熬风阴冻弄搞耗甩脱舔蹭揩涮焙炙']);
+const GAN_STRONG_VERB_PREV = new Set([...'榨抽吸擦拭抹拧晒晾烤烘吹沥烧煮熬风阴冻舔蹭揩涮焙炙']);
 const GAN_VERB_NEXT = new Set([...'了掉净透完光干着著过的得地机之后，。！？；：、”’」）…⋯!? 眼泪水汗酒茶血衣服头发身体']);
 const GAN_DEGREE_PREV = new Set([...'很太挺真好极蛮略稍颇微超']);
 const GAN_DRINK_AFTER_LE = new Set([...'这那一几半两满杯碗瓶壶口掉净光吧']);
@@ -169,7 +169,7 @@ const YU_STRONG_TITLE_RE = /^(?:氏|先生|小姐|夫人|大人|公子|姑娘|�
 const YU_SINGLE_HONORIFIC_RE = /^[公家府老总师兄姐叔伯姨爷奶]/;
 const YU_NOT_HONORIFIC_WORD_RE = /^(?:公会|公司|公主|公园|公开|公共|公平|公正|公告|公布|公众|公民|公室|公务|公爵|公认|公里|公斤|公分|公式|公理|公然|公认|公私|家庭|家族|家人|家乡|家具|家园|家主|家务|家伙|家长|家中|家门|府上|府中|府内|府邸|老师|老人|老板|老实|老家|老头|老婆|老爷|老鼠|老虎|老大|老早|老是|老旧|老去|老年|总部|总结|总裁|总理|总是|总计|总体|总算|总之|总管|师父|师傅|师兄|师姐|师弟|师妹|师徒|师门|师尊|师长|兄弟|姐妹|叔叔|伯父|阿姨|爷爷|奶奶)/;
 const YU_PREP_PREV = new Set([
-  ...'在对关属由至处出源始终等大小高低多少优劣异便利善擅勇敢乐急忙困死生立位基鉴忠耻苦止流归趋合适见闻载溶亡败重轻强弱先后早晚长短难易安甘免溺偏勤疏习限严志专惯羞懒怯公诸著称了然留存居坐座行止发源受制取决求助无济莫过不亚无异有别投身置身致力献身立足着眼归功归咎受惠臣服屈服服务隶属受聘就读毕业受命出生来自周游流连沉迷沉浸正嵌失睡卧贴漫用较胜落藏隐浮挂印刻记露映照洒注渗涌踏登抵达临逊惧畏愧悔迷醉痴耽熟通晓遭逢值仅独尤只将请须应可宜勿特曾已亦并乃遂复又再均皆俱悉似囚陷堕埋葬封锁缚绑蒙当惊近同表布刊起建创卒耿溢迫碍惑喜怒哀悲沦坠绘写录现显传',
+  ...'在对关属由至处出源始终等大小高低多少优劣异便利善擅勇敢乐急忙困死生立位基鉴忠耻苦止流归趋合适见闻载溶亡败重轻强弱先后早晚长短难易安甘免溺偏勤疏习限严志专惯羞懒怯公诸著称了然留存居坐座行止发源受制取决求助无济莫过不亚无异有别投身置身致力献身立足着眼归功归咎受惠臣服屈服服务隶属受聘就读毕业受命出生来自周游流连沉迷沉浸正嵌失睡卧贴漫用较胜落藏隐浮挂印刻记露映照洒注渗涌踏登抵达临逊惧畏愧悔迷醉痴耽熟通晓遭逢值仅独尤只将请须应可宜勿特曾已亦并乃遂复又再均皆俱悉似囚陷堕埋葬封锁缚绑蒙当惊近同表布刊起建创卒耿溢迫碍惑喜怒哀悲沦坠绘写录现显传定设订约施泊停驻栖寓委',
 ]);
 const YU_PREP_PREV2 = new Set([
   '集中', '专注', '覆盖', '笼罩', '弥漫', '遍布', '散布', '散落', '凝聚', '汇聚', '聚集',
@@ -182,6 +182,8 @@ const YU_PREP_NEXT = new Set([
   ...'此斯今心事理法情公私人己我你他她它世无乱万百千各某何其那这年月日春秋冬夏京江海山天下中内前',
 ]);
 const YU_FIXED_AFTER_RE = /^(?:死地|绝境|险境|不顾|度外|脑后|无形|未然|怀|衷|一体|一身|一堂|一隅|一炉)/;
+const YU_CLAUSE_START_PREV = new Set([...'，、；：（）()「」『』“”《》—–… ']);
+const YU_CLAUSE_PLACE_TIME_RE = /^(?:本|该|昨|明|次|翌|当|同|内|外|上|下|左|右|东|西|南|北|剑|刀|墙|地|天|空|城|镇|村|殿|堂|室|房|厅|门|窗|街|路|桥|广|院|阁|楼|台|亭|塔|林|谷|峰|崖|洞|池|湖|河|溪|岸|岛|港|驿|馆|店|市|营|军|阵|朝|宫|凯旋|月底|年底|日暮|黎明|黄昏|深夜|清晨|午后|傍晚)/;
 const YU_SHI_COMMON = new Set([...'无界上人间代道俗']);
 
 // ⑩ 著
@@ -331,6 +333,7 @@ function decideAmbiguous(ch, i, s1, raw, tone, getTokenAt) {
         if (s1.startsWith(kw, i)) return '干';
       }
       if (next === '著' && !QIAN_PREV_CHECK.has(prev) && !ZHU_AFTER_NEXT.has(s1[i + 2] || '')) return '干';
+      if (prev === '又' && next === '又') return '干';
       if (GAN_NEXT.has(next)) return '干';
       if ((next === '冷' || next === '热' || next === '闷') && !QIAN_PREV_CHECK.has(prev)) return '干';
       if (next === '呕' || next === '瞪' || (next === '瘪' && prev === '乾')) return '干';
@@ -377,6 +380,7 @@ function decideAmbiguous(ch, i, s1, raw, tone, getTokenAt) {
         if (next === '是') return '于';
         if (YU_FIXED_AFTER_RE.test(afterYu)) return '于';
         if (YU_PREP_PREV.has(prev) || (i >= 2 && YU_PREP_PREV2.has(s1.slice(i - 2, i)))) return '于';
+        if ((!prev || YU_CLAUSE_START_PREV.has(prev)) && YU_CLAUSE_PLACE_TIME_RE.test(afterYu)) return '于';
         if (YU_PREP_NEXT.has(next)) {
           if (next === '世') {
             const after = s1[i + 2];

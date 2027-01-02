@@ -709,16 +709,27 @@ class ScrapeManager {
     }
   }
 
-  openOutputDir(dir) {
+  openOutputDir(dir, { createIfMissing = true } = {}) {
     if (!dir) {
       vscode.window.showWarningMessage('未配置输出目录');
-      return;
+      return false;
+    }
+    if (!createIfMissing && !fs.existsSync(dir)) {
+      const parent = path.dirname(dir);
+      const hasParent = parent && parent !== dir && fs.existsSync(parent);
+      const btns = hasParent ? ['打开上级目录'] : [];
+      Promise.resolve(
+        vscode.window.showWarningMessage('目录已不存在或已被移动：' + dir, ...btns)
+      ).then((ans) => {
+        if (ans === '打开上级目录') this.openOutputDir(parent, { createIfMissing: false });
+      }, () => {});
+      return false;
     }
     try {
       fs.mkdirSync(dir, { recursive: true });
     } catch (e) {
       vscode.window.showErrorMessage('无法创建输出目录 ' + dir + '：' + e.message);
-      return;
+      return false;
     }
     vscode.window.setStatusBarMessage('打开输出目录: ' + dir, 4000);
     this.log('打开输出目录: ' + dir);

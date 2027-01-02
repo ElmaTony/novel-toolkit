@@ -67,6 +67,7 @@ class AnalysisWorker {
       const fail = error => {
         if (this.worker !== worker) return;
         this.worker = null;
+        try { worker.terminate(); } catch (_) { /* ignore */ }
         for (const request of this.requests.values()) request.reject(error);
         this.requests.clear();
       };

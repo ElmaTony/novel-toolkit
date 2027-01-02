@@ -172,7 +172,7 @@ class Fetcher {
           this._release();
         }
 
-        if (netErr || res.status >= 500) {
+        if (netErr || res.status >= 500 || res.status === 408) {
           if (this.signal && this.signal.aborted) {
             throw new PixivError('network', '已取消', { url });
           }

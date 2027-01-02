@@ -64,6 +64,14 @@ function registerFileCommands({ reg, panel, checker }) {
     const tabColumn = findTabViewColumn(doc.uri, vscode.window && vscode.window.tabGroups);
     const viewColumn = tabColumn !== undefined ? tabColumn : editor.viewColumn;
     const oldUriStr = doc.uri && typeof doc.uri.toString === 'function' ? doc.uri.toString() : '';
+    const savedSel = editor.selection && editor.selection.active
+      ? {
+          anchorLine: editor.selection.anchor ? editor.selection.anchor.line : editor.selection.active.line,
+          anchorChar: editor.selection.anchor ? editor.selection.anchor.character : editor.selection.active.character,
+          activeLine: editor.selection.active.line,
+          activeChar: editor.selection.active.character,
+        }
+      : null;
     const stateSnap = checker && typeof checker.snapshotState === 'function' ? checker.snapshotState(doc.uri) : null;
     try {
       await vscode.workspace.fs.rename(doc.uri, newUri, { overwrite: false });
@@ -99,6 +107,24 @@ function registerFileCommands({ reg, panel, checker }) {
     }
     const newDoc = await vscode.workspace.openTextDocument(newUri);
     const shown = await vscode.window.showTextDocument(newDoc, { viewColumn, preserveFocus: true });
+    if (
+      savedSel && shown && shown.document && !shown.document.isClosed && shown.document.lineCount > 0 &&
+      typeof vscode.Position === 'function' && typeof vscode.Selection === 'function'
+    ) {
+      try {
+        const clampPos = (line, ch) => {
+          const l = Math.max(0, Math.min(shown.document.lineCount - 1, Number(line) || 0));
+          const maxCol = typeof shown.document.lineAt === 'function' ? shown.document.lineAt(l).text.length : Math.max(0, Number(ch) || 0);
+          return new vscode.Position(l, Math.max(0, Math.min(maxCol, Number(ch) || 0)));
+        };
+        const anchor = clampPos(savedSel.anchorLine, savedSel.anchorChar);
+        const active = clampPos(savedSel.activeLine, savedSel.activeChar);
+        shown.selection = new vscode.Selection(anchor, active);
+        if (typeof shown.revealRange === 'function' && typeof vscode.Range === 'function') {
+          shown.revealRange(new vscode.Range(active, active), vscode.TextEditorRevealType && vscode.TextEditorRevealType.InCenterIfOutsideViewport);
+        }
+      } catch (_) { /* 忽略恢复光标的非关键异常 */ }
+    }
     const newUriStr = (newDoc && newDoc.uri && typeof newDoc.uri.toString === 'function')
       ? newDoc.uri.toString()
       : (typeof newUri.toString === 'function' ? newUri.toString() : '');

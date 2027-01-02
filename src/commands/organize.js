@@ -464,21 +464,18 @@ function registerOrganizeCommands({ reg, panel, checker, cfg }) {
     if (_t2sRunning) {
       return vscode.window.showInformationMessage('繁体转简体正在运行中，请稍候');
     }
-    if (_activePreview) {
-      _activePreview.cleanup(true);
-    }
-    const myGen = ++_t2sGeneration;
 
     const tabColumn = findTabViewColumn(editor.document && editor.document.uri, vscode.window && vscode.window.tabGroups);
     const targetColumn = tabColumn !== undefined ? tabColumn : editor.viewColumn;
     let doc;
     let startVersion;
+    let myGen;
     let mode = MODES.SMART;
     let preview = false;
     let out;
     let r;
 
-    // 阶段 1: 档位选择与转换计算期间加锁（防止重入）
+    // 阶段 1: 档位选择与转换计算期间加锁（防止重入）；仅在用户确认模式后才清理旧预览，避免误点重开按 Esc 破坏当前预览
     _t2sRunning = true;
     try {
       if (arg && typeof arg === 'object' && (arg.mode || arg.preview !== undefined)) {
@@ -520,6 +517,11 @@ function registerOrganizeCommands({ reg, panel, checker, cfg }) {
         mode = pick.mode;
         preview = !!pick.preview;
       }
+
+      if (_activePreview) {
+        _activePreview.cleanup(true);
+      }
+      myGen = ++_t2sGeneration;
 
       doc = editor.document;
       startVersion = doc.version;
@@ -611,7 +613,8 @@ function registerOrganizeCommands({ reg, panel, checker, cfg }) {
         );
       } catch (err) {
         session.cleanup(true);
-        throw err;
+        vscode.window.showErrorMessage('打开繁→简对比预览失败：' + ((err && err.message) || err));
+        return;
       }
 
       if (vscode.window && vscode.window.tabGroups && typeof vscode.window.tabGroups.onDidChangeTabs === 'function') {

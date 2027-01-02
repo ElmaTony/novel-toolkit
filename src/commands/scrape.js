@@ -349,7 +349,7 @@ function registerScrapeCommands({ reg, panel, scrape }) {
       return;
     }
     if (pick.outDir) {
-      scrape.openOutputDir(pick.outDir);
+      scrape.openOutputDir(pick.outDir, { createIfMissing: false });
     }
   });
 

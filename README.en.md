@@ -159,7 +159,7 @@ Press `Alt+F10` / `Alt+F11` or click **$(book) 小说工具箱** in the status b
 ### Volumes &amp; Chapters
 
 - **Built-In Multi-Format Chapter Detection** (active when `novelToolkit.chapterPattern` is empty; providing a valid regex strictly overrides built-in rules):
-  - **Chinese Chapter Styles**: Recognizes `第X章/节/卷/回/部/集/话/幕/篇` (including Traditional `節/話`, Japanese `巻`, `廿/卅/卌`, `兩/萬/億`, and financial numerals `壹贰叁…`), bracketed book/unit prefixes (`【Title】`, `《Title》`), and bare numeric chapters (`207話`, `一百一十一章`).
+  - **Chinese Chapter Styles**: Recognizes `第X章/节/卷/回/部/集/话/幕/篇` (including Traditional `節/話`, Japanese `巻`, `廿/卅/卌`, `兩/萬/億`, and financial numerals `壹贰叁…`), bracketed book/unit prefixes (`【Title】`, `《Title》`), unbracketed short prefix + space/separator chapters (`學園篇　第一話`), and bare numeric chapters (`207話`, `一百一十一章`).
   - **Volumes &amp; Nested Hierarchies**: Supports inline volume+chapter lines (`第一卷・第N章`, `第一卷·Subtitle·第N章`, `第一卷《Subtitle》｜第N章`, `第一卷之一`, `第六卷 1.1`, `第一部第N章`). When fine-grained chapters exist, automatically promotes standalone `第X部`, multi-chapter range headings (`第1~5章`), Chinese-super/Arabic-sub pairs, and chapter-over-episode (`第X章` + `第Y話/节`) pairs to volume headers.
   - **Multilingual Headings &amp; Fallbacks**: Supports `前言/序章/楔子/前篇/前編/间章/闲话/外传/外伝/尾声/番外/番外編/終章/最終話/最終回/终幕/後記/プロローグ/あとがき/前書き/後書き` and `Chapter/Episode/EP./Ch./Part/Act/Vol./Volume N/Prologue/Epilogue`, plus dash/colon long titles and standalone period-ended (or period+index) headings.
   - **Ending-Banner Filtering**: Automatically ignores bracketed closing lines (`全章完`, `完`, `了`, `終`, `END`), dash-ended closing lines (`――完`), unbracketed same-chapter closers, and trailing standalone end banners so outlines stay free of false duplicates.

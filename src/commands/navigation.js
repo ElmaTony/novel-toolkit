@@ -32,6 +32,7 @@ function registerNavigationCommands({ reg, panel, checker }) {
     if (!eligible) {
       return vscode.window.showInformationMessage('当前文件类型已排除检查');
     }
+    const startVersion = editor.document.version;
     let r;
     try {
       r = typeof checker.manualScan === 'function'
@@ -42,6 +43,10 @@ function registerNavigationCommands({ reg, panel, checker }) {
       return;
     }
     if (!r || editor.document.isClosed) {
+      return;
+    }
+    if (startVersion !== undefined && editor.document.version !== startVersion) {
+      vscode.window.setStatusBarMessage('检查期间文档内容已变化，请重新运行检查', 4000);
       return;
     }
     const midTotal = typeof r.midCount === 'number' ? r.midCount : r.mid.length;
@@ -136,6 +141,7 @@ function registerNavigationCommands({ reg, panel, checker }) {
       vscode.window.setStatusBarMessage('引号配对检查已在设置中关闭（novelToolkit.quotePairCheck）', 4000);
       return;
     }
+    const startVersion = editor.document.version;
     let r;
     try {
       r = typeof checker.manualScan === 'function'
@@ -146,6 +152,10 @@ function registerNavigationCommands({ reg, panel, checker }) {
       return;
     }
     if (!r || editor.document.isClosed) {
+      return;
+    }
+    if (startVersion !== undefined && editor.document.version !== startVersion) {
+      vscode.window.setStatusBarMessage('扫描期间文档已变化，请重试跳转', 3000);
       return;
     }
     const rangeKey = keyList.includes('ws') || keyList.includes('mid') ? 'blank' : keyList[0];
@@ -236,6 +246,7 @@ function registerNavigationCommands({ reg, panel, checker }) {
       return;
     }
     editor = resolveLiveEditor(editor);
+    const startVersion = editor.document.version;
     let entries;
     try {
       entries = await panel.chapterEntries(editor.document);
@@ -244,6 +255,10 @@ function registerNavigationCommands({ reg, panel, checker }) {
       return;
     }
     if (editor.document.isClosed) {
+      return;
+    }
+    if (startVersion !== undefined && editor.document.version !== startVersion) {
+      vscode.window.setStatusBarMessage('扫描期间文档已变化，请重试跳转', 3000);
       return;
     }
     const lines = entries.map(entry => entry.line);

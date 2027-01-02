@@ -474,5 +474,121 @@
         "xRestrict": 0
       }
     }
+  },
+  "series_tw_bare_prefix_and_zh": {
+    "meta": {
+      "id": "99010",
+      "title": "鏽蝕勇者與最後的鐵匠",
+      "userId": "509",
+      "userName": "繁中作者己",
+      "publishedContentCount": 3,
+      "isConcluded": false,
+      "latestNovelId": "990103",
+      "lastPublishedContentTimestamp": 1767220000
+    },
+    "contents": [
+      { "id": "990103", "title": "鏽蝕勇者與最後的鐵匠　第 3 話　煤渣街", "textLength": 110, "series": { "contentOrder": 3, "viewableType": 3 } },
+      { "id": "990102", "title": "學園篇　第二話　入學考試", "textLength": 120, "series": { "contentOrder": 2, "viewableType": 3 } },
+      { "id": "990101", "title": "鏽蝕勇者與最後的鐵匠　第 1 話　別把我熔了", "textLength": 130, "series": { "contentOrder": 1, "viewableType": 3 } }
+    ],
+    "novels": {
+      "990101": {
+        "id": "990101",
+        "title": "鏽蝕勇者與最後的鐵匠　第 1 話　別把我熔了",
+        "userId": "509",
+        "userName": "繁中作者己",
+        "content": "泥塊鬆動，像乾泥塊一樣剝落，他在圍裙上蹭乾雙手，空氣中是一股又乾又苦的鐵粉味。",
+        "tags": { "tags": [{ "tag": "繁體中文" }] },
+        "createDate": "2027-01-02T08:00:00+09:00",
+        "wordCount": 70,
+        "xRestrict": 0
+      },
+      "990102": {
+        "id": "990102",
+        "title": "學園篇　第二話　入學考試",
+        "userId": "509",
+        "userName": "繁中作者己",
+        "content": "議會決議，定於本月底『星火之夜』，於凱旋廣場舉行典禮；最後一錘，於劍鍔內側刻下印記。於先生說，請來了在校著名的跳級生。",
+        "tags": { "tags": [{ "tag": "繁體中文" }] },
+        "createDate": "2027-01-02T09:00:00+09:00",
+        "wordCount": 80,
+        "xRestrict": 0
+      },
+      "990103": {
+        "id": "990103",
+        "title": "鏽蝕勇者與最後的鐵匠　第 3 話　煤渣街",
+        "userId": "509",
+        "userName": "繁中作者己",
+        "content": "烏鴉藉力翻身後落下，剛好藉這次機會問清緣由。防護咒語包覆了整座工坊，桌上還放著一罐覆盆子果醬與覆滿深紅厚鏽的盾牌。",
+        "tags": { "tags": [{ "tag": "繁體中文" }] },
+        "createDate": "2027-01-02T10:00:00+09:00",
+        "wordCount": 90,
+        "xRestrict": 0
+      }
+    }
+  },
+  "series_jp_untitled_and_bare_duel": {
+    "meta": {
+      "id": "99011",
+      "title": "赫き双月",
+      "userId": "510",
+      "userName": "日轻作者丙",
+      "publishedContentCount": 4,
+      "isConcluded": false,
+      "latestNovelId": "990114",
+      "lastPublishedContentTimestamp": 1767230000
+    },
+    "contents": [
+      { "id": "990114", "title": "Untitled", "textLength": 90, "series": { "contentOrder": 4, "viewableType": 3 } },
+      { "id": "990113", "title": "無題", "textLength": 100, "series": { "contentOrder": 3, "viewableType": 3 } },
+      { "id": "990112", "title": "第二話「夏祭り」", "textLength": 110, "series": { "contentOrder": 2, "viewableType": 3 } },
+      { "id": "990111", "title": "リプレイ小説　第一話「夏の始まり」", "textLength": 120, "series": { "contentOrder": 1, "viewableType": 3 } }
+    ],
+    "novels": {
+      "990111": {
+        "id": "990111",
+        "title": "リプレイ小説　第一話「夏の始まり」",
+        "userId": "510",
+        "userName": "日轻作者丙",
+        "content": "第一章『廻る運命』\n第一話「夏の始まり」\n\n七月十九日、金曜日。夏の風は涼しかった。",
+        "tags": { "tags": [{ "tag": "小説" }] },
+        "createDate": "2027-01-02T11:00:00+09:00",
+        "wordCount": 60,
+        "xRestrict": 0
+      },
+      "990112": {
+        "id": "990112",
+        "title": "第二話「夏祭り」",
+        "userId": "510",
+        "userName": "日轻作者丙",
+        "content": "七月二十一日、日曜日。境内に提灯が揺れていた。",
+        "tags": { "tags": [{ "tag": "小説" }] },
+        "createDate": "2027-01-02T12:00:00+09:00",
+        "wordCount": 55,
+        "xRestrict": 0
+      },
+      "990113": {
+        "id": "990113",
+        "title": "無題",
+        "userId": "510",
+        "userName": "日轻作者丙",
+        "content": "第三話「四人の休日」\n\n七月二十三日、火曜日。四人は海辺へ出かけた。",
+        "tags": { "tags": [{ "tag": "小説" }] },
+        "createDate": "2027-01-02T13:00:00+09:00",
+        "wordCount": 65,
+        "xRestrict": 0
+      },
+      "990114": {
+        "id": "990114",
+        "title": "Untitled",
+        "userId": "510",
+        "userName": "日轻作者丙",
+        "content": "第四話「夕暮れ」\n\n赤い夕日が双月のように沈んでいった。",
+        "tags": { "tags": [{ "tag": "小説" }] },
+        "createDate": "2027-01-02T14:00:00+09:00",
+        "wordCount": 50,
+        "xRestrict": 0
+      }
+    }
   }
 }

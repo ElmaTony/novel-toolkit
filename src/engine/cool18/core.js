@@ -627,9 +627,10 @@ class Cool18Core {
           }
         } else if (item.isRootBacktrack) {
           if (curKey) deferredTrees.delete(curKey);
-          // 仅当种子帖自带明确括号书名（如借楼回复的独立小说《红楼一梦》），且反查到的主帖也有无关明确书名时，才拦截跨书主帖并阻断扩散
-          if (seedExplicitBook && explicitTitle && !isRelatedBook(seedExplicitBook, explicitTitle)) {
-            this.log('[跳过跨书主帖] tid=' + (tm ? tm[1] : '') + ' 《' + explicitTitle + '》（与种子书《' + seedExplicitBook + '》无关，已阻断回溯扩散）');
+          // 种子帖自带明确括号书名（如借楼回复的独立小说《红楼一梦》）时，无论主帖是否带括号，只要主帖书名与种子书无关均阻断回溯扩散，绝不覆写 rootBook
+          const backtrackBook = explicitTitle || candidateBook;
+          if (seedExplicitBook && backtrackBook && !isRelatedBook(seedExplicitBook, backtrackBook)) {
+            this.log('[跳过跨书主帖] tid=' + (tm ? tm[1] : '') + ' 《' + backtrackBook + '》（与种子书《' + seedExplicitBook + '》无关，已阻断回溯扩散）');
             if (queue.length && !(await waitNext(this._nextDelay(), signal))) {
               this.log('[停止] 用户中断');
               break;
@@ -892,6 +893,7 @@ function findGaps(items) {
     volStarts.get(vol).push(it.key[1]);
   }
   const vols = new Map();
+  const spannedVols = new Set(); // 跨卷小数点合集帖（如 1.1-3.79）覆盖的中间卷/尾卷，不误报整卷缺失
   let minVol = Infinity;
   let maxVol = -Infinity;
   for (const it of items) {
@@ -899,6 +901,23 @@ function findGaps(items) {
       continue; // 无编号帖（分数键）与前传/番外虚拟卷不参与正文缺章覆盖
     }
     const vol = it.cover.vol;
+    if (it.t && it.t.title) {
+      const tFold = foldFW(it.t.title).replace(/(\d)．(\d)/g, '$1.$2');
+      const dm3 = tFold.match(/(?:^|[^\d.])(\d{1,2})\.(\d{1,3})\.(\d{1,4})\s*[-~～]+\s*(\d{1,2})\.(\d{1,3})\.(\d{1,4})(?![\d.])/);
+      const dm2 = !dm3 ? tFold.match(/(?:^|[^\d.])(\d{1,3})\.(\d{1,4})\s*[-~～]+\s*(\d{1,3})\.(\d{1,4})(?![\d.])/) : null;
+      let sv = 0;
+      let ev = 0;
+      if (dm3) {
+        sv = Number(dm3[1]) * 100 + Number(dm3[2]);
+        ev = Number(dm3[4]) * 100 + Number(dm3[5]);
+      } else if (dm2) {
+        sv = Number(dm2[1]);
+        ev = Number(dm2[3]);
+      }
+      if (ev > sv && ev - sv <= 50) {
+        for (let mv = sv + 1; mv <= ev; mv++) spannedVols.add(mv);
+      }
+    }
     const a = it.key[1];
     let b = it.key[4] || it.key[1];
     // 跨卷小数点区间（如 1.10-2.5 产生 a=10, b=5）在本卷至少覆盖起始章 a，防止 b < a 导致漏计起始章
@@ -1006,6 +1025,7 @@ function findGaps(items) {
   for (let v = minVol; v <= maxVol; v++) {
     if (!vols.has(v)) {
       if (v === 1 && vols.has(0)) continue; // vol=0 代表未标卷号的默认第 1 卷正文，不误报第 1 卷缺失
+      if (spannedVols.has(v)) continue; // 跨卷小数点合集帖已涵盖该中间卷
       out.push('第 ' + v + ' 卷整卷缺失');
       continue;
     }

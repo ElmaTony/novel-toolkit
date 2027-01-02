@@ -98,6 +98,9 @@ function activate(context) {
       if (typeof checker.canCheck === 'function' && !checker.canCheck(doc)) return;
       if (cfg().get('silenceAfterSave', true)) {
         checker.silence(doc);
+      } else if (typeof checker.fullScan === 'function') {
+        const res = checker.fullScan(doc, true, { clearStale: true });
+        if (res && res.catch) res.catch((error) => { if (!checker.disposed) vscode.window.setStatusBarMessage('检查失败：' + error.message, 5000); });
       } else {
         checker.checkDocument(doc, true);
       }

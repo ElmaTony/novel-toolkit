@@ -129,8 +129,13 @@ async function ensureVisibleEditor(editor, panel, preserveFocus = true) {
 }
 
 function jumpToRange(editor, range, index, total, label) {
-  const start = new vscode.Position(range.line, range.startCol);
-  const end = new vscode.Position(range.line, range.endCol);
+  const lineLen = editor && editor.document && typeof editor.document.lineAt === 'function' && range.line >= 0 && range.line < editor.document.lineCount
+    ? editor.document.lineAt(range.line).text.length
+    : Infinity;
+  const startCol = Math.max(0, Math.min(lineLen, Number(range.startCol) || 0));
+  const endCol = Math.max(startCol, Math.min(lineLen, Number(range.endCol) || startCol));
+  const start = new vscode.Position(range.line, startCol);
+  const end = new vscode.Position(range.line, endCol);
   editor.revealRange(new vscode.Range(start, end), vscode.TextEditorRevealType.InCenterIfOutsideViewport);
   editor.selection = new vscode.Selection(start, end);
   vscode.window.setStatusBarMessage(
