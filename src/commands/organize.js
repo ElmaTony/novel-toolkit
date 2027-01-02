@@ -23,6 +23,7 @@ let _t2sPicking = false;
 let _t2sGeneration = 0;
 let _mergeRunning = false;
 let _checkChaptersRunning = false;
+let _fullwidthPicking = false;
 function t2sChannel() {
   if (!_t2sChannel) {
     _t2sChannel = vscode.window.createOutputChannel('小说工具箱 · 繁简转换清单');
@@ -375,18 +376,27 @@ function registerOrganizeCommands({ reg, panel, checker, cfg }) {
     if (!editor) {
       return noDoc();
     }
-    const pick = await vscode.window.showQuickPick([
-      {
-        label: '仅全角英数 → 半角（中文正文安全）',
-        description: 'Ｓｏｒｒｙ→Sorry、１２３→123、＄５０＠→$50@；中文标点 ，。！？：；（）～ 保留不动',
-        mode: 'alnum',
-      },
-      {
-        label: '全部全角字符 → 半角（整段全角英文用）',
-        description: '在上一档基础上全角标点也转：，→ , ！→ ! ？→ ?（适合整段被全角输入法打出的英文）',
-        mode: 'all',
-      },
-    ], { placeHolder: '选择转换范围（汉字与全角空格　不会被动）' });
+    if (_fullwidthPicking) {
+      return vscode.window.showInformationMessage('全角转半角选择窗口已打开，请先完成选择');
+    }
+    _fullwidthPicking = true;
+    let pick;
+    try {
+      pick = await vscode.window.showQuickPick([
+        {
+          label: '仅全角英数 → 半角（中文正文安全）',
+          description: 'Ｓｏｒｒｙ→Sorry、１２３→123、＄５０＠→$50@；中文标点 ，。！？：；（）～ 保留不动',
+          mode: 'alnum',
+        },
+        {
+          label: '全部全角字符 → 半角（整段全角英文用）',
+          description: '在上一档基础上全角标点也转：，→ , ！→ ! ？→ ?（适合整段被全角输入法打出的英文）',
+          mode: 'all',
+        },
+      ], { placeHolder: '选择转换范围（汉字与全角空格　不会被动）' });
+    } finally {
+      _fullwidthPicking = false;
+    }
     if (!pick) {
       return;
     }
@@ -699,6 +709,7 @@ function registerOrganizeCommands({ reg, panel, checker, cfg }) {
         return;
       }
       if (choice === '确认应用转换' && _t2sRunning) {
+        session.cleanup(true);
         vscode.window.showInformationMessage('已有另一项繁简转换正在运行中，请稍候重试');
         return;
       }

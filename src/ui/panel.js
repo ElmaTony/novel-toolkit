@@ -6,7 +6,7 @@ const { buildPanelHtml } = require('./panel-html');
 const { parseEntries: parseCool18Entries } = require('../engine/cool18/parse');
 const { parseInput: parsePixivInput } = require('../engine/pixiv/parseInput');
 const { RUNNABLE, HOST_COMMANDS } = require('./messages');
-const { AnalysisWorker, isLargeDocument } = require('../engine/analysis-worker');
+const { AnalysisWorker, isLargeDocument, documentCharLength } = require('../engine/analysis-worker');
 const { isDocEditor, leadingWhitespaceLength, isUriOpenInTabs, findTabViewColumn, readDocLines } = require('../core/doc');
 
 // RUNNABLE / HOST_COMMANDS 集中定义在 ./messages
@@ -194,7 +194,12 @@ class PanelManager {
       return;
     }
     if (msg.command === 'chapter' && Number.isInteger(msg.line) && msg.line >= 0) {
-      this.jump(msg.line);
+      if (this.jump(msg.line) === false) {
+        if (vscode.window && typeof vscode.window.setStatusBarMessage === 'function') {
+          vscode.window.setStatusBarMessage('原文档已关闭或行数已变化，正在刷新目录…', 3500);
+        }
+        this.scheduleUpdate(0);
+      }
       return;
     }
     if (msg.command === 'openSettings') {
@@ -240,7 +245,7 @@ class PanelManager {
           detail = '（支持 novel/series/users 链接和裸 ID）';
         }
       }
-      this.post({ type: 'scrapePreview', kind, text: detail, state });
+      this.post({ type: 'scrapePreview', kind, text: detail, state, ...(msg.reqId !== undefined ? { reqId: msg.reqId } : {}) });
       return;
     }
     if (msg.command === 'cool18Grab') {
@@ -443,6 +448,7 @@ class PanelManager {
       const { shortEnabled, quoteEnabled, autoEnabled } = this._readCheckPrefs();
       this.post({
         type: 'update', fileName: '（没有打开的文件）', docKey: '', chapters: [],
+        lineCount: 0, charCount: 0,
         wsCount: -1, midCount: -1, shortCount: -1, quoteCount: -1,
         silenced: false, pending: false, failed: false, chaptersFailed: false,
         shortEnabled, quoteEnabled, autoEnabled,
@@ -519,10 +525,16 @@ class PanelManager {
     }
     this.lastRenderedDirty = !!doc.isDirty;
     const docKey = doc.uri && typeof doc.uri.toString === 'function' ? doc.uri.toString() : (doc.fileName || fileName);
+    const lineCount = Number.isInteger(doc.lineCount) ? Math.max(0, doc.lineCount) : 0;
+    const charCount = (typeof doc.offsetAt === 'function' || !isLargeDocument(doc))
+      ? documentCharLength(doc)
+      : -1;
     this.post({
       type: 'update',
       fileName: fileName,
       docKey,
+      lineCount,
+      charCount,
       chapters: chs,
       wsCount: wsCount,
       midCount: midCount,

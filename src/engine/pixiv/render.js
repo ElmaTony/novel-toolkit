@@ -49,17 +49,25 @@ function renderContent(raw, opts = {}) {
     const r = String(ruby || '').trim();
     return rubyKeep && r ? `${b}（${r}）` : b;
   };
-  text = text.replace(/\[\[rb:([^>＞\[\]]+)[>＞]([^\[\]]*)\]\]/gi, (m, base, ruby) => formatRuby(base, ruby));
-  text = text.replace(/\[\[rb:([^>＞\[\]\n]+?)[>＞]([^\[\]\n]+?)\]/gi, (m, base, ruby) => formatRuby(base, ruby));
-  text = text.replace(/\[rb:([^>＞\[\]]+)[>＞]([^\[\]]*)\]/gi, (m, base, ruby) => formatRuby(base, ruby));
-  text = text.replace(/\[\[emphasismark:([^>＞\[\]\n]+?)[>＞]([^\[\]\n]+?)\]\]/gi, (m, base) => base.trim());
-  text = text.replace(/\[\[emphasismark:([^>＞\[\]\n]+?)[>＞]([^\[\]\n]+?)\]/gi, (m, base) => base.trim());
-  text = text.replace(/\[emphasismark:([^>＞\[\]\n]+?)[>＞]([^\[\]\n]+?)\]/gi, (m, base) => base.trim());
+  const applyRubyAndEmphasis = (s) => s
+    .replace(/\[\[rb:([^>＞\[\]]+)[>＞]([^\[\]]*)\]\]/gi, (m, base, ruby) => formatRuby(base, ruby))
+    .replace(/\[\[rb:([^>＞\[\]\n]+?)[>＞]([^\[\]\n]+?)\]/gi, (m, base, ruby) => formatRuby(base, ruby))
+    .replace(/\[rb:([^>＞\[\]]+)[>＞]([^\[\]]*)\]/gi, (m, base, ruby) => formatRuby(base, ruby))
+    .replace(/\[\[emphasismark:([^>＞\[\]\n]+?)[>＞]([^\[\]\n]+?)\]\]/gi, (m, base) => base.trim())
+    .replace(/\[\[emphasismark:([^>＞\[\]\n]+?)[>＞]([^\[\]\n]+?)\]/gi, (m, base) => base.trim())
+    .replace(/\[emphasismark:([^>＞\[\]\n]+?)[>＞]([^\[\]\n]+?)\]/gi, (m, base) => base.trim())
+    // 兼容作者将 emphasismark 跨多行包裹（或内嵌跨行 [b:]/[i:]）的写法，限制不跨 [newpage] 且长度 ≤ 2000
+    .replace(/\[\[emphasismark:((?:(?!\[newpage\])[^>＞\[\]]){1,2000}?)[>＞]([^\[\]\n]{1,40}?)\]\]/gi, (m, base) => base.trim())
+    .replace(/\[\[emphasismark:((?:(?!\[newpage\])[^>＞\[\]]){1,2000}?)[>＞]([^\[\]\n]{1,40}?)\]/gi, (m, base) => base.trim())
+    .replace(/\[emphasismark:((?:(?!\[newpage\])[^>＞\[\]]){1,2000}?)[>＞]([^\[\]\n]{1,40}?)\]/gi, (m, base) => base.trim());
+  text = applyRubyAndEmphasis(text);
   for (let pass = 0; pass < 6; pass++) {
-    const next = text
+    let next = text
       .replace(INLINE_BI_RE, '$1')
       .replace(CHAPTER_TAG_RE, '$1')
+      .replace(/\[chapter:((?:(?!\[newpage\])(?:[^\[\]]|\[(?![a-zA-Z][a-zA-Z0-9_]*:)[^\[\]\n]*\])){1,500})\]/gi, '$1')
       .replace(/\[(?:b|i):((?:(?!\[newpage\])(?:[^\[\]]|\[(?![a-zA-Z][a-zA-Z0-9_]*:)[^\[\]\n]*\])){1,5000})\]/gi, '$1');
+    next = applyRubyAndEmphasis(next);
     if (next === text) break;
     text = next;
   }

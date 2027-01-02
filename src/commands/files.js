@@ -9,11 +9,17 @@ const { noDoc } = require('../core/editor');
 const { findTabViewColumn } = require('../core/doc');
 
 function registerFileCommands({ reg, panel, checker }) {
+  let renaming = false;
   reg('renameFile', async () => {
     const editor = panel.editor();
     if (!editor) {
       return noDoc();
     }
+    if (renaming) {
+      return vscode.window.showInformationMessage('文件重命名正在进行中，请先完成当前操作');
+    }
+    renaming = true;
+    try {
     const doc = editor.document;
     if (doc.uri.scheme !== 'file') {
       return vscode.window.showInformationMessage(
@@ -105,8 +111,18 @@ function registerFileCommands({ reg, panel, checker }) {
         checker.moveState(doc.uri, newUri);
       }
     }
-    const newDoc = await vscode.workspace.openTextDocument(newUri);
-    const shown = await vscode.window.showTextDocument(newDoc, { viewColumn, preserveFocus: true });
+    let newDoc;
+    let shown;
+    try {
+      newDoc = await vscode.workspace.openTextDocument(newUri);
+      shown = await vscode.window.showTextDocument(newDoc, { viewColumn, preserveFocus: true });
+    } catch (openErr) {
+      panel.scheduleUpdate(40);
+      if (checker && typeof checker.refreshStatusBar === 'function') {
+        checker.refreshStatusBar();
+      }
+      return vscode.window.showWarningMessage('已重命名为：' + clean + '，但重新打开新文件失败：' + ((openErr && openErr.message) || openErr));
+    }
     if (
       savedSel && shown && shown.document && !shown.document.isClosed && shown.document.lineCount > 0 &&
       typeof vscode.Position === 'function' && typeof vscode.Selection === 'function'
@@ -146,6 +162,9 @@ function registerFileCommands({ reg, panel, checker }) {
       checker.refreshStatusBar();
     }
     vscode.window.showInformationMessage('已重命名为：' + clean);
+    } finally {
+      renaming = false;
+    }
   });
 }
 

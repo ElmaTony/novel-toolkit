@@ -533,6 +533,59 @@ ok('HTML 注入脚本与 panel-script 模块一致', !!m && m[1].trim() === webv
     click({ run: 'pixivUpdate' });
     const updPosts = api.posts.slice(postsBeforeUpd).filter((p) => p.command === 'run' && p.name === 'pixivUpdate');
     ok('抓取: pixivUpdate 600ms 内双击仅派发一次命令', updPosts.length === 1);
+
+    // v0.20.29 UI 视觉层级与交互回归：文稿元数据、校对汇总徽章、扫描禁用箭头、阅读进度轨、页眉忙碌点、代理胶囊、预览防过期回包、cool18 多行 Ctrl+Enter 自动批量
+    ok('UI: 包含文稿元数据、校对汇总、目录阅读进度轨、页眉忙碌点与代理模式胶囊结构及高对比度保护',
+      html.includes('id="docMeta"') && html.includes('id="checkSummary"') &&
+      html.includes('id="tocProgressFill"') && html.includes('id="scrapeTabDot"') &&
+      html.includes('id="pixivProxyBadge"') && html.includes('id="cool18ProxyBadge"') &&
+      /body\.vscode-high-contrast:not\(\[data-theme\]\) \.check-summary/.test(html) &&
+      /body\.vscode-high-contrast-light:not\(\[data-theme\]\) \.proxy-badge/.test(html));
+
+    listeners.message({ data: { type: 'update', fileName: 'hero.txt', docKey: 'file:///hero.txt', lineCount: 1200, charCount: 45600, hasDocument: true, canCheck: true, silenced: false, pending: false, failed: false, shortEnabled: true, quoteEnabled: true, wsCount: 0, midCount: 0, shortCount: 0, quoteCount: 0, chapters: [
+      { line: 0, title: '第一章 始', kind: 'chapter', num: 1 },
+      { line: 500, title: '第二章 续', kind: 'chapter', num: 2 },
+    ] } });
+    listeners.message({ data: { type: 'cursor', line: 520 } });
+    ok('文稿栏与进度轨: 展示行数、字数、当前章位并更新目录阅读进度轨',
+      elements.docMeta.textContent.includes('1,200 行') && elements.docMeta.textContent.includes('4.56 万字') &&
+      elements.docMeta.textContent.includes('第 2/2 章') && elements.tocProgress.hidden === false && elements.tocProgressFill.style.width === '100%');
+    ok('校对汇总: 全部无异常时展示松绿「全部通过 ✓」胶囊',
+      elements.checkSummary.hidden === false && elements.checkSummary.textContent === '全部通过 ✓' && elements.checkSummary.className.includes('is-ok'));
+
+    listeners.message({ data: { type: 'update', pending: true, wsCount: -1 } });
+    ok('校对区: 后台扫描进行中同步禁用卡片跳转箭头并显示「扫描中…」汇总',
+      wsArrowBtn.disabled === true && elements.checkSummary.textContent === '扫描中…');
+    listeners.message({ data: { type: 'update', pending: false, wsCount: 1, midCount: 2, shortCount: 0, quoteCount: 1 } });
+    ok('校对汇总: 有问题时展示朱砂「共 N 处待查」胶囊',
+      elements.checkSummary.textContent === '共 4 处待查' && elements.checkSummary.className.includes('is-warn'));
+
+    // scrapePreview 过期 reqId 在清空输入后被丢弃，不覆盖默认提示
+    elements.pixivInput.value = '123456';
+    elements.pixivInput.listeners.input.call(elements.pixivInput);
+    click({ action: 'clearPixivInput' });
+    listeners.message({ data: { type: 'scrapePreview', kind: 'pixiv', text: '识别到：单篇 1', state: 'match', reqId: 1 } });
+    ok('预览防竞态: 清空输入后到达的旧 reqId 预览被静默丢弃', elements.pixivPreview.textContent === '支持小说、系列和作者链接' && elements.pixivPreview.className === 'preview');
+
+    // cool18 多行输入按 Ctrl+Enter 自动走按列表批量 (deep: false)
+    elements.cool18Input.value = '14661204\n14661205';
+    const postsBeforeMultiCtrl = api.posts.length;
+    elements.cool18Input.listeners.keydown.call(elements.cool18Input, { ctrlKey: true, key: 'Enter', preventDefault() {} });
+    ok('抓取: cool18 多行输入 Ctrl+Enter 自动按列表批量抓取',
+      api.posts.slice(postsBeforeMultiCtrl).some((p) => p.command === 'cool18Grab' && p.deep === false));
+    listeners.message({ data: { type: 'task', running: true, text: '正在抓取…' } });
+    ok('任务态: 运行中亮起页眉抓取微光点与任务栏忙碌态',
+      elements.scrapeTabDot.hidden === false && elements.taskbar.className.includes('is-busy'));
+    listeners.message({ data: { type: 'task', running: false, text: '就绪' } });
+    ok('任务态: 空闲时隐藏页眉忙碌点并恢复任务栏常态',
+      elements.scrapeTabDot.hidden === true && elements.taskbar.className === 'taskbar');
+    listeners.message({ data: { type: 'scrapeState', state: {
+      busy: false, taskText: '', cool18Out: 'x', cool18Proxy: 'http://127.0.0.1:7897', pixivOut: 'y',
+      pixivProxy: '直连', series: [], novelCount: 0, cookieSet: true,
+    } } });
+    ok('抓取状态条: 正确展示代理/直连微胶囊',
+      elements.cool18ProxyBadge.textContent === '代理' && elements.pixivProxyBadge.textContent === '直连' &&
+      elements.pixivProxyBadge.className.includes('is-direct'));
   } catch (e) {
     ok('冒烟: 脚本执行异常 ' + (e && e.message), false);
   }

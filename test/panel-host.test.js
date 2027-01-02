@@ -396,6 +396,47 @@ async function main() {
     });
     const abortRes = await c18Mgr.cool18(['123456'], { deep: true });
     eq([abortRes.result.aborted, abortRes.msg], [true, 'cool18 抓取已取消'], 'cool18 捕获 AbortError 时凭 signal.aborted 识别为用户取消');
+
+    // v0.20.29 宿主回归：panel.update 下发行数/字数、scrapePreview 透传 reqId、chapter 越界跳转触发自动刷新
+    const msgs29 = [];
+    const status29 = [];
+    let scheduled29 = 0;
+    const doc29 = {
+      uri: { scheme: 'file', toString: () => 'file:///doc29.txt' },
+      version: 1, lineCount: 2, isClosed: false, isDirty: false, fileName: 'doc29.txt',
+      lineAt: (i) => ({ text: i === 0 ? '第一章 初遇' : '正文六字测试' }),
+      offsetAt: () => 12,
+    };
+    const ed29 = { document: doc29, viewColumn: 1, selection: { active: { line: 0 } } };
+    const vs29 = {
+      window: {
+        activeTextEditor: ed29,
+        visibleTextEditors: [ed29],
+        tabGroups: { all: [{ viewColumn: 1, tabs: [{ input: { uri: doc29.uri } }] }] },
+        createStatusBarItem: () => ({ show() {}, hide() {} }),
+        setStatusBarMessage: (m) => status29.push(m),
+      },
+      workspace: { getConfiguration: () => ({ get: (_k, d) => d }) },
+      StatusBarAlignment: { Right: 1 },
+    };
+    const { PanelManager: Pm29 } = load('src/ui/panel.js', {
+      vscode: vs29,
+      '../service/scrape': { parseCool18Entries, parsePixivInput },
+    });
+    const pm29 = new Pm29({ subscriptions: [] }, {
+      canCheck: () => true, appliesTo: () => true,
+      counts: () => ({ ws: 0, mid: 0, short: 0, quote: 0, silenced: false, pending: false, failed: false }),
+    }, { log() {}, snapshot: () => ({}), pixivCookie: async () => '' });
+    pm29.panel = { webview: { postMessage: (m) => msgs29.push(m) } };
+    await pm29.update();
+    const upd29 = msgs29.find((m) => m.type === 'update');
+    eq([upd29.lineCount, upd29.charCount], [2, 12], 'panel.update 下发文档行数与零拷贝字数统计');
+    msgs29.length = 0;
+    await pm29.handle({ command: 'scrapePreview', kind: 'pixiv', text: '123456', reqId: 7 });
+    eq(msgs29[0] && msgs29[0].reqId, 7, 'panel.handle scrapePreview 原样回传 reqId 供前端防过期回包');
+    pm29.scheduleUpdate = () => { scheduled29++; };
+    await pm29.handle({ command: 'chapter', line: 999 });
+    eq([scheduled29, status29.some((m) => m.includes('正在刷新目录'))], [1, true], 'panel.handle chapter 跳转越界时给出状态栏提示并自动刷新目录');
   }
 
   const pkg = require('../package.json');

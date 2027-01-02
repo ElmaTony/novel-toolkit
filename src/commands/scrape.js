@@ -291,26 +291,31 @@ function registerScrapeCommands({ reg, panel, scrape }) {
       panel.postScrapeState();
       return;
     }
-    const sessionMatch = trimmed.match(/(?:^|[;\s])PHPSESSID=(?:"([^"\s;]+)"|'([^'\s;]+)'|([^;\s]+))/i);
+    const normalizedCookie = trimmed.replace(/^cookie\s*:\s*/i, '').trim();
+    if (!normalizedCookie) {
+      return vscode.window.showErrorMessage(
+        '粘贴的内容不像 PHPSESSID（应为字母数字及 _%.-+~ 组合，长度不少于 16 位）。请确认你复制的是 PHPSESSID 的值');
+    }
+    const sessionMatch = normalizedCookie.match(/(?:^|[;\s])PHPSESSID=(?:"([^"\s;]+)"|'([^'\s;]+)'|([^;\s]+))/i);
     const sessionVal = sessionMatch ? (sessionMatch[1] || sessionMatch[2] || sessionMatch[3] || '') : '';
     const hasValidSession = !!(sessionVal && /^[0-9A-Za-z_%.\-+~]{16,}$/.test(sessionVal));
     if (!hasValidSession) {
-      if (/^uids=/i.test(trimmed) || /^eyJ/.test(trimmed)) {
+      if (/^uids=/i.test(normalizedCookie) || /^eyJ/.test(normalizedCookie)) {
         return vscode.window.showErrorMessage(
           '你粘贴的是广告追踪 Cookie（uids=...），不是 PHPSESSID。'
           + '请重新操作：F12 → Application → Cookies → pixiv.net → 找到名字为 PHPSESSID 的行 → 复制其 Value 值');
       }
       // 与 pixiv/fetcher.js extractCookie 保持一致：兼容引号包裹或尾随误粘分号的裸 PHPSESSID
-      let bareVal = trimmed.replace(/;+$/, '').trim();
+      let bareVal = normalizedCookie.replace(/;+$/, '').trim();
       if ((bareVal.startsWith('"') && bareVal.endsWith('"')) || (bareVal.startsWith("'") && bareVal.endsWith("'"))) {
         bareVal = bareVal.slice(1, -1).trim();
       }
-      if (/PHPSESSID=/i.test(trimmed) || !/^[0-9A-Za-z_%.\-+~]{16,}$/.test(bareVal)) {
+      if (/PHPSESSID=/i.test(normalizedCookie) || !/^[0-9A-Za-z_%.\-+~]{16,}$/.test(bareVal)) {
         return vscode.window.showErrorMessage(
           '粘贴的内容不像 PHPSESSID（应为字母数字及 _%.-+~ 组合，长度不少于 16 位）。请确认你复制的是 PHPSESSID 的值');
       }
     }
-    await scrape.setCookie(trimmed);
+    await scrape.setCookie(normalizedCookie);
     vscode.window.showInformationMessage('Cookie 已保存（VSCode 私密存储，不写入明文配置）。提示：与旧版独立插件的 Cookie 存储不互通，首次使用需重新粘贴一次');
     panel.postScrapeState();
   });

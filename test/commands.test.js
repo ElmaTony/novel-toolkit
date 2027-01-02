@@ -512,6 +512,112 @@ async function main() {
     });
     await batch28Cmds.batchProcess();
     eq(capturedDialogOpts && capturedDialogOpts.defaultUri, undefined, 'batchProcess 默认输出目录均不存在时不传入无效 defaultUri');
+
+    // v0.20.29 交互与可靠性回归：pixivSetCookie 无空格 Cookie: 头、check 异步版本变化防护、fullwidthToHalfwidth 与 renameFile 防重入
+    const ck29Saved = [];
+    const ck29Errs = [];
+    const ck29Cmds = {};
+    const ck29Vs = {
+      window: {
+        showInputBox: async () => 'Cookie:PHPSESSID=889900_TokenAbcd123456',
+        showInformationMessage: async () => {},
+        showWarningMessage: async () => {},
+        showErrorMessage: async (m) => ck29Errs.push(m),
+      },
+    };
+    loadCommands('scrape.js', ck29Vs, {
+      '../service/scrape': { parseCool18Entries: () => [], isCool18ish: () => false, parsePixivInput: parseInput },
+    }).registerScrapeCommands({
+      reg: (n, fn) => { ck29Cmds[n] = fn; },
+      panel: { postScrapeState() {} },
+      scrape: { setCookie: async (v) => { ck29Saved.push(v); return { cleared: false }; } },
+    });
+    await ck29Cmds.pixivSetCookie();
+    eq([ck29Saved, ck29Errs.length], [['PHPSESSID=889900_TokenAbcd123456'], 0], 'pixivSetCookie 接受冒号后无空格的 Cookie:PHPSESSID=... 并规范存储');
+
+    // navigation.check 在 await ensureVisibleEditor 后复核文档版本变化
+    const chk29Cmds = {};
+    const chk29Status = [];
+    let chk29Jumped = false;
+    const chk29Doc = {
+      uri: { scheme: 'file', toString: () => 'file:///chk29.txt' },
+      version: 1, isClosed: false, lineCount: 2,
+      lineAt: () => ({ text: '  正文' }),
+    };
+    const chk29Ed = {
+      document: chk29Doc,
+      selection: { start: { line: 0, character: 0 }, end: { line: 0, character: 0 }, active: { line: 0, character: 0 } },
+      revealRange() { chk29Jumped = true; },
+    };
+    const chk29Vs = {
+      window: {
+        visibleTextEditors: [],
+        showTextDocument: async () => { chk29Doc.version = 2; return chk29Ed; },
+        setStatusBarMessage: (m) => chk29Status.push(m),
+        showInformationMessage: async () => {},
+      },
+      workspace: { getConfiguration: () => ({ get: (_k, d) => d }) },
+    };
+    loadCommands('navigation.js', chk29Vs).registerNavigationCommands({
+      reg: (n, fn) => { chk29Cmds[n] = fn; },
+      panel: { editor: () => chk29Ed, onCursor() {} },
+      checker: {
+        canCheck: () => true,
+        manualScan: async () => ({ ws: [0], mid: [], short: [], quote: [], ranges: { blank: [{ line: 0, startCol: 0, endCol: 2 }], short: [], quote: [] } }),
+      },
+    });
+    await chk29Cmds.check();
+    eq([chk29Jumped, chk29Status.some((m) => m.includes('内容已变化'))], [false, true], 'navigation.check 在切回可见编辑器期间文档版本变更时中止过期跳转');
+
+    // fullwidthToHalfwidth 与 renameFile 并发防重入
+    let resolveFwPick;
+    let fwPickCount = 0;
+    const fwInfos = [];
+    const fwCmds = {};
+    const fwDoc = { isClosed: false, lineCount: 1, lineAt: () => ({ text: 'Ｓｏｒｒｙ' }), getText: () => 'Ｓｏｒｒｙ' };
+    const fwVs = {
+      window: {
+        showQuickPick: () => { fwPickCount++; return new Promise((res) => { resolveFwPick = res; }); },
+        showInformationMessage: async (m) => fwInfos.push(m),
+      },
+    };
+    const fwMod = loadCommands('organize.js', fwVs);
+    fwMod.registerOrganizeCommands({
+      reg: (n, fn) => { fwCmds[n] = fn; },
+      panel: { editor: () => ({ document: fwDoc }) },
+      checker: {},
+      cfg: () => ({ get: (_k, d) => d }),
+    });
+    const fwP1 = fwCmds.fullwidthToHalfwidth();
+    await Promise.resolve();
+    await fwCmds.fullwidthToHalfwidth();
+    resolveFwPick(undefined);
+    await fwP1;
+    fwMod.disposeOrganize();
+    eq([fwPickCount, fwInfos.some((m) => m.includes('已打开'))], [1, true], 'fullwidthToHalfwidth 防重入锁拦截双击重复弹出 QuickPick');
+
+    let resolveRnBox;
+    let rnBoxCount = 0;
+    const rnInfos = [];
+    const rnCmds = {};
+    const rnDoc = { uri: { scheme: 'file', fsPath: path.join(renameDir, 'rn29.txt') }, isClosed: false, isDirty: false };
+    const rnVs = {
+      window: {
+        showInputBox: () => { rnBoxCount++; return new Promise((res) => { resolveRnBox = res; }); },
+        showInformationMessage: async (m) => rnInfos.push(m),
+      },
+    };
+    loadCommands('files.js', rnVs).registerFileCommands({
+      reg: (n, fn) => { rnCmds[n] = fn; },
+      panel: { editor: () => ({ document: rnDoc }) },
+      checker: {},
+    });
+    const rnP1 = rnCmds.renameFile();
+    await Promise.resolve();
+    await rnCmds.renameFile();
+    resolveRnBox(undefined);
+    await rnP1;
+    eq([rnBoxCount, rnInfos.some((m) => m.includes('正在进行中'))], [1, true], 'renameFile 防重入锁拦截双击重复弹出重命名输入框');
   }
 
   console.log('===== 命令测试：通过 ' + pass + '，失败 0 =====');

@@ -43,8 +43,10 @@ function parseInput(text) {
       else if (m[2] || m[3] || m[6]) push('novel', m[2] || m[3] || m[6]);
       else if (m[4] || m[5] || m[7]) push('user', m[4] || m[5] || m[7]);
     }
-    if (!matchedLink && /^\d+$/.test(line)) {
-      push('novel', line);
+    if (!matchedLink && /^\d+(?:[\s,，、;；]+\d+)*$/.test(line)) {
+      for (const id of line.split(/[\s,，、;；]+/)) {
+        if (id) push('novel', id);
+      }
     }
   }
   return targets;

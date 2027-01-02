@@ -78,6 +78,14 @@ function registerNavigationCommands({ reg, panel, checker }) {
     if (!activeEd || !activeEd.document || activeEd.document.isClosed) {
       return;
     }
+    if (startVersion !== undefined && activeEd.document.version !== startVersion) {
+      vscode.window.setStatusBarMessage('检查期间文档内容已变化，请重新运行检查', 4000);
+      return;
+    }
+    if (targetLine === null || targetLine < 0 || targetLine >= activeEd.document.lineCount) {
+      vscode.window.setStatusBarMessage('检查期间文档行数已变化，请重新运行检查', 4000);
+      return;
+    }
     if (r.ws.length > 0 || midTotal > 0) {
       if (r.ranges && Array.isArray(r.ranges.blank) && r.ranges.blank.length > 0) {
         jumpToRange(activeEd, r.ranges.blank[0], 0, r.ranges.blank.length, '空白');

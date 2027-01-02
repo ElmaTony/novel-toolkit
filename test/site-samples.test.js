@@ -542,6 +542,35 @@ async function main() {
     eq(buildMergedName([{ key: c18Parse.chapterKey('【青冥录】０１.０－０２.２２ 作者：林轩', 940002), t: { title: '【青冥录】０１.０－０２.２２ 作者：林轩', author: '搬运甲' } }]), '青冥录【1.0-2.22】作者：林轩.txt', 'cool18 buildMergedName 归一化小数点区间前导零 01.0-02.22 -> 1.0-2.22');
   }
 
+  // 样本 6.8: cool18 【书名】【1-15集完结】双括号区间、1-50完紧贴裸作者、无括号（20 完结最终章）、分册完结+半本未完、BE结局/IF篇跟帖筛选、同行多裸 ID
+  {
+    const brHtml = readFixture('c18-bracket-range-and-ends.html');
+    const beTree = readFixture('c18-be-ending-tree.json');
+    const pages = {
+      '950001': brHtml,
+      '950002': '<html><h1 class="main-title">BE结局 下</h1><span class="sender">送交者: <a>搬运戊</a> 于 2027-01-02 18:10</span><div id="content-section"><pre>　　尾声 落幕。</pre></div><input type="hidden" name="rootid" value="950001"/></html>',
+      '950003': '<html><h1 class="main-title">IF篇 镜中归途</h1><span class="sender">送交者: <a>搬运戊</a> 于 2027-01-02 18:20</span><div id="content-section"><pre>　　番外 镜花水月。</pre></div><input type="hidden" name="rootid" value="950001"/></html>',
+    };
+    const coreBr = new Cool18Core({
+      outputRoot: subdir('c18-bracket-ends'),
+      delayMs: 0,
+      fetchPage: async (u) => (u.includes('achildlist') ? beTree : pages[u.match(c18Parse.TID_PARAM_RE)[1]]),
+      log: () => {},
+    });
+    const rBr = await coreBr.scrape([c18Parse.BBS4 + '950001'], { deep: true });
+    eq(rBr.count, 3, 'cool18 跟帖树精准筛出 BE结局 下 与 IF篇 续更并过滤短评论');
+    const mergedName = fs.readdirSync(rBr.outDir).find((f) => !/^\d{3,}_/.test(f));
+    eq(mergedName, '风起云台【完】作者：云台客.txt', 'cool18 【书名】【1-15集完结】不误将范围括号当书名且正确判定完结');
+    eq(c18Parse.extractExplicitBookTitle('【风起云台】【1-15集完结】作者：云台客'), '风起云台', 'cool18 extractExplicitBookTitle 跳过【1-15集完结】提取真书名');
+    eq(c18Parse.extractExplicitBookTitle('【1984】作者：乔治'), '1984', 'cool18 extractExplicitBookTitle 仍保护纯数字真书名【1984】');
+    eq(c18Parse.chapterKey('【风起云台】【1-15集完结】作者：云台客', 950001), [0, 1, 0, 950001, 15], 'cool18 chapterKey 从【1-15集完结】提取 1-15 区间');
+    eq(buildMergedName([{ key: c18Parse.chapterKey('. 【寒夜行】1-50完pointkick[原创]', 11), t: { title: '. 【寒夜行】1-50完pointkick[原创]', author: 'UP' } }]), '寒夜行【完】作者：pointkick.txt', 'cool18 buildMergedName 识别 1-50完 紧贴裸作者为【完】');
+    eq(buildMergedName([{ key: c18Parse.chapterKey('山谷往事（20 完结最终章）作者：HadesVoid', 12), t: { title: '山谷往事（20 完结最终章）作者：HadesVoid', author: 'UP' } }]), '山谷往事【完】作者：HadesVoid.txt', 'cool18 buildMergedName 清理无括号标题尾部（20 完结最终章）不留脏尾');
+    eq(buildMergedName([{ key: c18Parse.chapterKey('雪原纪行（第一册完结第二册半本）作者 落雪', 13), t: { title: '雪原纪行（第一册完结第二册半本）作者 落雪', author: 'UP' } }]).includes('【完】'), false, 'cool18 分册完结+半本不误判全书【完】');
+    eq(c18Parse.parseEntries('14661204 14661205, 14661206、14661204').length, 3, 'cool18 parseEntries 支持同行空格/逗号/顿号分隔多裸帖子 ID 并去重');
+    eq(c18Parse.parseEntries('错误码 14661204 连接超时'), [], 'cool18 parseEntries 仍拒绝夹杂文字的普通含数字文本');
+  }
+
   console.log('== 2. Pixiv 多形态测试样本（fixtures 端到端）');
   const pxData = JSON.parse(readFixture('pixiv-samples.json'));
 
@@ -1018,6 +1047,67 @@ async function main() {
       'Chapter #4 Horizon',
     ], 'chapters 完整识别清理后序章、无空格直连裸前缀及英文点号/#章头全部 7 章');
     eq([sc.mid.length, sc.short.length, sc.quote.length], [0, 0, 0], 'Pixiv 多语种新形态系列扫描全零误报');
+  }
+
+  // 样本 16: Pixiv 跨行 [emphasismark:...] / [chapter:...] 还原 + 反向卷前缀消重 + 破折号书名前缀識別 + 乾扁繁转简 + 同行多裸作品 ID
+  {
+    const logs16 = [];
+    const core16 = new PixivCore({ outputRoot: subdir('px-multiline-revvol'), intervalMs: 200, saveUrlNote: false, log: (m) => logs16.push(m) });
+    bindFake(core16, pxData.series_cn_multiline_marks_and_rev_vol);
+    const r16 = await core16.downloadSeries('99014');
+    eq([r16.saved, r16.failures.length], [4, 0], 'Pixiv 跨行标记与反向卷前缀系列 4 章全部下载成功');
+    eq(logs16.some((l) => l.includes('未识别标记')), false, 'Pixiv 跨行 emphasismark 与跨行 chapter 零未知标记残留');
+    const merged16 = fs.readFileSync(r16.mergedFile, 'utf8').replace(/^\ufeff/, '');
+    eq(merged16.includes('[emphasismark:') || merged16.includes('[chapter:'), false, 'Pixiv 跨行 emphasismark/chapter 标记干净剥除零源码泄露');
+    eq(merged16.includes('作者：中文作者辛\r\n交流群：12345678') && merged16.includes('附錄頁眉\r\n夜班巡邏紀錄'), true, 'Pixiv 跨行标记保留内部换行文本');
+    const lines16 = merged16.split(/\r?\n/).slice(2);
+    const ents16 = chapters.chapterEntries(lines16);
+    const gaps16 = chapters.chapterGaps(lines16);
+    eq(ents16.map((e) => e.title), [
+      '第四卷 第一章 二班的破绽与线索',
+      '第四卷 第二章 暗巷回声',
+      '小說-窺視不能的朋友-第三章',
+      '小說-窺視不能的朋友-第四章',
+    ], 'Pixiv 反向卷前缀精准消重保留完整卷章头，且 chapters 完整识别破折号书名前缀章头');
+    eq([gaps16.totalChapters, gaps16.totalMissing, gaps16.totalDuplicates, gaps16.totalOutOfOrder], [4, 0, 0, 0], 'Pixiv 反向卷前缀与破折号前缀系列 0 缺章 0 重复 0 乱序');
+    const conv16 = zh.convertLines(lines16, { mode: zh.MODES.SMART }).lines.join('\n');
+    eq(
+      conv16.includes('干扁的泡面') && conv16.includes('平静而执著') &&
+      conv16.includes('沈夜寒抬头') && conv16.includes('覆满霜雾'),
+      true,
+      'zh-convert 精准转换乾扁并严格保护执著、人名沈夜寒与覆满'
+    );
+    eq(pixivParseInput('111222 333444, 555666、111222'), [
+      { type: 'novel', id: '111222' },
+      { type: 'novel', id: '333444' },
+      { type: 'novel', id: '555666' },
+    ], 'Pixiv parseInput 支持同行空格/逗号/顿号分隔多个裸作品 ID 并去重');
+    eq(pixivParseInput('日志编号 111222 异常'), [], 'Pixiv parseInput 仍拒绝含普通文字的同行数字');
+  }
+
+  // 样本 17: Pixiv 多语种三层连写、同号前編/後編、序　章、Chapter:PROLOGUE、Chapter1-01 紧贴无「第」字细话、待续章尾落款、超长前缀消重与开篇プロローグ免双写
+  {
+    const core17 = new PixivCore({ outputRoot: subdir('px-multilayer-parts'), intervalMs: 200, saveUrlNote: false, log: () => {} });
+    bindFake(core17, pxData.series_jp_en_multilayer_and_parts);
+    const r17 = await core17.downloadSeries('99015');
+    eq([r17.saved, r17.failures.length], [10, 0], 'Pixiv 多层结构与前后篇混合系列 10 章全部下载成功');
+    const merged17 = fs.readFileSync(r17.mergedFile, 'utf8').replace(/^\ufeff/, '');
+    eq(merged17.includes('第1话 序　章') || merged17.includes('第8话 【創作論破】'), false, 'Pixiv 序　章 与 Chapter:PROLOGUE 不重复套娃第N话');
+    eq((merged17.match(/第一話【甲の回】不羈の救済者【前編】/g) || []).length, 1, 'Pixiv 开篇プロローグ正文内已含同题章头时免顶部双写');
+    eq(merged17.includes('星港幻想物語 長篇同人小說'), false, 'Pixiv 超长书名前缀遇简洁正文首行「第四章 重逢時刻」自动消重取简洁头');
+    const lines17 = merged17.split(/\r?\n/).slice(2);
+    const ents17 = chapters.chapterEntries(lines17);
+    const gaps17 = chapters.chapterGaps(lines17);
+    eq(ents17.some((e) => /待續/.test(e.title)), false, 'chapters 过滤无括号「第一話 完 待續....」「第四章 完 待續.......」章尾落款');
+    eq(ents17.filter((e) => e.kind === 'volume').map((e) => e.title), ['Chapter1-01', 'Chapter1-02'], 'chapters 将紧贴无「第」字细话（01話..4話）的 Chapter1-01/02 升级为分卷节点');
+    eq([gaps17.totalDuplicates, gaps17.totalOutOfOrder, gaps17.totalMissing], [0, 0, 0], 'chapters 三层连写分组、前編/後編同号豁免与大章升格后 0 重复 0 乱序 0 缺章');
+    const circledGaps = chapters.chapterGaps([
+      '【創作論破】Chapter:PROLOGUE【RE論1】',
+      '【創作論破】Chapter:1-(非)日常編①【RE論1】',
+      '【創作論破】Chapter:1-(非)日常編②【RE論1】',
+      '【創作論破】Chapter:1-(非)日常編🈡【RE論1】',
+    ]);
+    eq([circledGaps.totalChapters, circledGaps.totalDuplicates, circledGaps.totalMissing], [4, 0, 0], 'chapters 识别带尾括的圆圈/🈡分部号（①/②/🈡）不误报重复章');
   }
 
   console.log('== 3. 网络层可靠性与通道自愈回归');

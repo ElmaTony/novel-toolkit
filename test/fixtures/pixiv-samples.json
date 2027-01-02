@@ -742,5 +742,205 @@
         "xRestrict": 0
       }
     }
+  },
+  "series_cn_multiline_marks_and_rev_vol": {
+    "meta": {
+      "id": "99014",
+      "title": "山城迷雾 第四卷",
+      "userId": "513",
+      "userName": "中文作者辛",
+      "publishedContentCount": 4,
+      "isConcluded": false,
+      "latestNovelId": "990144",
+      "lastPublishedContentTimestamp": 1767260000
+    },
+    "contents": [
+      { "id": "990144", "title": "小說-窺視不能的朋友-第四章", "textLength": 90, "series": { "contentOrder": 4, "viewableType": 3 } },
+      { "id": "990143", "title": "小說-窺視不能的朋友-第三章", "textLength": 90, "series": { "contentOrder": 3, "viewableType": 3 } },
+      { "id": "990142", "title": "第二章 暗巷回声", "textLength": 110, "series": { "contentOrder": 2, "viewableType": 3 } },
+      { "id": "990141", "title": "第一章 二班的破绽与线索", "textLength": 120, "series": { "contentOrder": 1, "viewableType": 3 } }
+    ],
+    "novels": {
+      "990141": {
+        "id": "990141",
+        "title": "第一章 二班的破绽与线索",
+        "userId": "513",
+        "userName": "中文作者辛",
+        "content": "第四卷 第一章 二班的破绽与线索\n\n他拆開調味包倒入乾扁的泡麵中，面色平靜而執著，沈夜寒抬頭望向覆滿霜霧的窗台。\n\n[[emphasismark:[b:作者：中文作者辛\n交流群：12345678] > •]]",
+        "tags": { "tags": [{ "tag": "繁體中文" }] },
+        "createDate": "2027-01-02T20:00:00+09:00",
+        "wordCount": 100,
+        "xRestrict": 0
+      },
+      "990142": {
+        "id": "990142",
+        "title": "第二章 暗巷回声",
+        "userId": "513",
+        "userName": "中文作者辛",
+        "content": "第四卷 第二章 暗巷回声\n\n[chapter:附錄頁眉\n夜班巡邏紀錄]\n\n石階盡頭傳來輕微腳步聲。",
+        "tags": { "tags": [{ "tag": "繁體中文" }] },
+        "createDate": "2027-01-02T20:10:00+09:00",
+        "wordCount": 80,
+        "xRestrict": 0
+      },
+      "990143": {
+        "id": "990143",
+        "title": "小說-窺視不能的朋友-第三章",
+        "userId": "513",
+        "userName": "中文作者辛",
+        "content": "雨點敲打著窗沿，街燈在霧中泛黃。",
+        "tags": { "tags": [{ "tag": "繁體中文" }] },
+        "createDate": "2027-01-02T20:20:00+09:00",
+        "wordCount": 70,
+        "xRestrict": 0
+      },
+      "990144": {
+        "id": "990144",
+        "title": "小說-窺視不能的朋友-第四章",
+        "userId": "513",
+        "userName": "中文作者辛",
+        "content": "走廊盡頭的門緩緩合上。",
+        "tags": { "tags": [{ "tag": "繁體中文" }] },
+        "createDate": "2027-01-02T20:30:00+09:00",
+        "wordCount": 70,
+        "xRestrict": 0
+      }
+    }
+  },
+  "series_jp_en_multilayer_and_parts": {
+    "meta": {
+      "id": "99015",
+      "title": "星港奇譚集",
+      "userId": "514",
+      "userName": "多语作者戊",
+      "publishedContentCount": 10,
+      "isConcluded": false,
+      "latestNovelId": "990159",
+      "lastPublishedContentTimestamp": 1767270000
+    },
+    "contents": [
+      { "id": "990159", "title": "Chapter1-02", "textLength": 90, "series": { "contentOrder": 10, "viewableType": 3 } },
+      { "id": "990158", "title": "Chapter1-01", "textLength": 90, "series": { "contentOrder": 9, "viewableType": 3 } },
+      { "id": "990157", "title": "【創作論破】Chapter:PROLOGUE【RE1】", "textLength": 80, "series": { "contentOrder": 8, "viewableType": 3 } },
+      { "id": "990156", "title": "星港幻想物語 長篇同人小說 外傳特別篇記錄集 第四章 重逢時刻", "textLength": 90, "series": { "contentOrder": 7, "viewableType": 3 } },
+      { "id": "990155", "title": "第一部　山岳地方編： 第一章　山麓の街にて：第三話　帰路", "textLength": 90, "series": { "contentOrder": 6, "viewableType": 3 } },
+      { "id": "990154", "title": "第一部　山岳地方編： 第一章　山麓の街にて：第二話　石を運ぶ者", "textLength": 90, "series": { "contentOrder": 5, "viewableType": 3 } },
+      { "id": "990153", "title": "第一部　山岳地方編： 第一章　山麓の街にて：第一話　山へ続く道", "textLength": 90, "series": { "contentOrder": 4, "viewableType": 3 } },
+      { "id": "990152", "title": "第一話【甲の回】不羈の救済者【後編】", "textLength": 90, "series": { "contentOrder": 3, "viewableType": 3 } },
+      { "id": "990151", "title": "第一話【甲の回】不羈の救済者【前編】", "textLength": 90, "series": { "contentOrder": 2, "viewableType": 3 } },
+      { "id": "990150", "title": "序　章", "textLength": 80, "series": { "contentOrder": 1, "viewableType": 3 } }
+    ],
+    "novels": {
+      "990150": {
+        "id": "990150",
+        "title": "序　章",
+        "userId": "514",
+        "userName": "多语作者戊",
+        "content": "古い港町の鐘が鳴り響く。",
+        "tags": { "tags": [{ "tag": "小説" }] },
+        "createDate": "2027-01-02T21:00:00+09:00",
+        "wordCount": 40,
+        "xRestrict": 0
+      },
+      "990151": {
+        "id": "990151",
+        "title": "第一話【甲の回】不羈の救済者【前編】",
+        "userId": "514",
+        "userName": "多语作者戊",
+        "content": "プロローグ\n\n白い霧が埠頭を包んでいた。\n\n第一話【甲の回】不羈の救済者【前編】\n\n事件は静かな朝に始まった。",
+        "tags": { "tags": [{ "tag": "小説" }] },
+        "createDate": "2027-01-02T21:05:00+09:00",
+        "wordCount": 60,
+        "xRestrict": 0
+      },
+      "990152": {
+        "id": "990152",
+        "title": "第一話【甲の回】不羈の救済者【後編】",
+        "userId": "514",
+        "userName": "多语作者戊",
+        "content": "霧が晴れ、真相が明らかになる。\n\n第一話 完                            待續....",
+        "tags": { "tags": [{ "tag": "小説" }] },
+        "createDate": "2027-01-02T21:10:00+09:00",
+        "wordCount": 55,
+        "xRestrict": 0
+      },
+      "990153": {
+        "id": "990153",
+        "title": "第一部　山岳地方編： 第一章　山麓の街にて：第一話　山へ続く道",
+        "userId": "514",
+        "userName": "多语作者戊",
+        "content": "石畳の坂道を登る旅人。",
+        "tags": { "tags": [{ "tag": "小説" }] },
+        "createDate": "2027-01-02T21:15:00+09:00",
+        "wordCount": 40,
+        "xRestrict": 0
+      },
+      "990154": {
+        "id": "990154",
+        "title": "第一部　山岳地方編： 第一章　山麓の街にて：第二話　石を運ぶ者",
+        "userId": "514",
+        "userName": "多语作者戊",
+        "content": "荷馬車の車輪がきしむ。",
+        "tags": { "tags": [{ "tag": "小説" }] },
+        "createDate": "2027-01-02T21:20:00+09:00",
+        "wordCount": 40,
+        "xRestrict": 0
+      },
+      "990155": {
+        "id": "990155",
+        "title": "第一部　山岳地方編： 第一章　山麓の街にて：第三話　帰路",
+        "userId": "514",
+        "userName": "多语作者戊",
+        "content": "夕陽が稜線を赤く染めた。",
+        "tags": { "tags": [{ "tag": "小説" }] },
+        "createDate": "2027-01-02T21:25:00+09:00",
+        "wordCount": 40,
+        "xRestrict": 0
+      },
+      "990156": {
+        "id": "990156",
+        "title": "星港幻想物語 長篇同人小說 外傳特別篇記錄集 第四章 重逢時刻",
+        "userId": "514",
+        "userName": "多语作者戊",
+        "content": "第四章 重逢時刻\n\n兩人在舊車站月台再次相遇。\n\n第四章 完     待續.......",
+        "tags": { "tags": [{ "tag": "繁體中文" }] },
+        "createDate": "2027-01-02T21:30:00+09:00",
+        "wordCount": 50,
+        "xRestrict": 0
+      },
+      "990157": {
+        "id": "990157",
+        "title": "【創作論破】Chapter:PROLOGUE【RE1】",
+        "userId": "514",
+        "userName": "多语作者戊",
+        "content": "静かな教室にチャイムが鳴った。",
+        "tags": { "tags": [{ "tag": "小説" }] },
+        "createDate": "2027-01-02T21:35:00+09:00",
+        "wordCount": 40,
+        "xRestrict": 0
+      },
+      "990158": {
+        "id": "990158",
+        "title": "Chapter1-01",
+        "userId": "514",
+        "userName": "多语作者戊",
+        "content": "01話　森の入口\n\n朝露が草葉に光る。\n\n02話　道すがら\n\n小道は遠くへ続いていた。",
+        "tags": { "tags": [{ "tag": "小説" }] },
+        "createDate": "2027-01-02T21:40:00+09:00",
+        "wordCount": 50,
+        "xRestrict": 0
+      },
+      "990159": {
+        "id": "990159",
+        "title": "Chapter1-02",
+        "userId": "514",
+        "userName": "多语作者戊",
+        "content": "3話　古城の灯\n\n塔の窓に明かりが灯る。\n\n4話　夜明け\n\n新しい一日が始まる。",
+        "tags": { "tags": [{ "tag": "小説" }] },
+        "createDate": "2027-01-02T21:45:00+09:00",
+        "wordCount": 50,
+        "xRestrict": 0
+      }
+    }
   }
 }

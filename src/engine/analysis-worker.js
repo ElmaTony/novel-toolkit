@@ -101,4 +101,4 @@ class AnalysisWorker {
     if (this.worker) { this.worker.terminate(); this.worker = null; }
   }
 }
-module.exports = { AnalysisWorker, isLargeDocument, LARGE_TEXT };
+module.exports = { AnalysisWorker, isLargeDocument, documentCharLength, LARGE_TEXT };

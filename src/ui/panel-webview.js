@@ -24,6 +24,7 @@ let activeRowEl = null;
 let taskConfirmed = false;
 let canceling = false;
 const previewTimers = {};
+const previewSeq = { pixiv: 0, cool18: 0 };
 let hintTimer = null;
 let lastPixivUpdateAt = 0;
 
@@ -104,7 +105,7 @@ function updateDisabled() {
   const ruleEnabled = { Ws: true, Short: data.shortEnabled !== false, Quote: data.quoteEnabled !== false };
   Object.keys(issueCounts).forEach((key) => {
     $('row' + key).querySelectorAll('[data-run]').forEach((el) => {
-      el.disabled = !data.hasDocument || checkDisallowed || !ruleEnabled[key] || (!data.silenced && data.wsCount >= 0 && issueCounts[key] === 0);
+      el.disabled = !data.hasDocument || checkDisallowed || !ruleEnabled[key] || !!data.pending || (!data.silenced && data.wsCount >= 0 && issueCounts[key] === 0);
     });
   });
   document.querySelectorAll('[data-task-start]').forEach((el) => { el.disabled = scrape.busy || (el.hasAttribute('data-doc') && !data.hasDocument); });
@@ -189,6 +190,40 @@ function renderIssues() {
   const paused = data.hasDocument && data.canCheck !== false && data.silenced;
   $('silenceNote').hidden = !paused;
   $('checkBtn').className = 'ghost check-btn' + (paused ? ' emph' : '');
+  const summaryEl = $('checkSummary');
+  if (summaryEl) {
+    if (!data.hasDocument || data.canCheck === false) {
+      summaryEl.hidden = true;
+      summaryEl.textContent = '';
+      summaryEl.className = 'check-summary';
+    } else if (paused) {
+      summaryEl.hidden = false;
+      summaryEl.textContent = '已暂停';
+      summaryEl.className = 'check-summary is-paused';
+    } else if (data.failed) {
+      summaryEl.hidden = false;
+      summaryEl.textContent = '检查失败';
+      summaryEl.className = 'check-summary is-warn';
+    } else if (data.pending) {
+      summaryEl.hidden = false;
+      summaryEl.textContent = '扫描中…';
+      summaryEl.className = 'check-summary is-paused';
+    } else if (available) {
+      const totalIssues = (counts.Ws || 0) + (ruleEnabled.Short ? (counts.Short || 0) : 0) + (ruleEnabled.Quote ? (counts.Quote || 0) : 0);
+      summaryEl.hidden = false;
+      if (totalIssues === 0) {
+        summaryEl.textContent = '全部通过 ✓';
+        summaryEl.className = 'check-summary is-ok';
+      } else {
+        summaryEl.textContent = '共 ' + totalIssues + ' 处待查';
+        summaryEl.className = 'check-summary is-warn';
+      }
+    } else {
+      summaryEl.hidden = true;
+      summaryEl.textContent = '';
+      summaryEl.className = 'check-summary';
+    }
+  }
 }
 
 function currentChapterIndex() {
@@ -347,6 +382,58 @@ function scrollRowIntoList(row, center) {
   else if (bottom > box.scrollTop + box.clientHeight) box.scrollTop = bottom - box.clientHeight + 4;
 }
 
+function formatCharCount(chars) {
+  if (!Number.isFinite(chars) || chars < 0) return '';
+  if (chars >= 10000) return (chars / 10000).toFixed(chars >= 100000 ? 1 : 2).replace(/\.0+$/, '') + ' 万字';
+  return chars.toLocaleString('zh-CN') + ' 字';
+}
+
+function updateDocMetaAndTocProgress() {
+  const metaEl = $('docMeta');
+  const progEl = $('tocProgress');
+  const fillEl = $('tocProgressFill');
+  const chapterEntriesOnly = data.chapters.filter((entry) => entry.kind !== 'volume');
+  const totalChs = chapterEntriesOnly.length;
+  const idx = currentChapterIndex();
+  const curEntry = idx >= 0 ? data.chapters[idx] : null;
+  let curChapOrder = 0;
+  if (idx >= 0) {
+    for (let i = 0; i <= idx; i++) {
+      if (data.chapters[i].kind !== 'volume') curChapOrder++;
+    }
+  }
+  if (metaEl) {
+    if (!data.hasDocument) {
+      metaEl.textContent = '打开任意文稿即可校对、整理与导航目录';
+    } else {
+      const parts = [];
+      if (Number.isFinite(data.lineCount) && data.lineCount > 0) {
+        parts.push(data.lineCount.toLocaleString('zh-CN') + ' 行');
+      }
+      const charLabel = formatCharCount(data.charCount);
+      if (charLabel) parts.push(charLabel);
+      if (totalChs > 0) {
+        parts.push(curChapOrder > 0 ? ('第 ' + curChapOrder + '/' + totalChs + ' 章') : ('共 ' + totalChs + ' 章'));
+      } else if (data.chapters.length > 0) {
+        parts.push(data.chapters.length + ' 卷');
+      }
+      metaEl.textContent = parts.length ? parts.join(' · ') : '已载入文稿';
+      if (curEntry && curEntry.title) metaEl.title = '当前位置：' + curEntry.title;
+      else metaEl.title = '';
+    }
+  }
+  if (progEl && fillEl) {
+    if (data.hasDocument && totalChs > 1 && curChapOrder > 0) {
+      const pct = Math.max(4, Math.min(100, Math.round((curChapOrder / totalChs) * 100)));
+      progEl.hidden = false;
+      fillEl.style.width = pct + '%';
+    } else {
+      progEl.hidden = true;
+      fillEl.style.width = '0%';
+    }
+  }
+}
+
 function highlightCurrent(autoScroll) {
   const index = currentChapterIndex();
   const line = index >= 0 ? data.chapters[index].line : -1;
@@ -361,6 +448,7 @@ function highlightCurrent(autoScroll) {
     row.setAttribute('aria-current', 'true');
     activeRowEl = row;
   }
+  updateDocMetaAndTocProgress();
   if (autoScroll && line >= 0 && line !== lastScrollChapterLine && preferences.tab === 'organize') {
     if (row) {
       lastScrollChapterLine = line;
@@ -376,6 +464,7 @@ function render() {
   $('fileStatus').className = 'file-status' + (!data.hasDocument ? '' : data.dirty ? ' dirty' : ' saved');
   renderIssues();
   renderList();
+  updateDocMetaAndTocProgress();
   updateDisabled();
 }
 
@@ -532,10 +621,27 @@ function renderSeriesList(state) {
   });
 }
 
+function renderProxyBadge(id, proxyVal) {
+  const el = $(id);
+  if (!el) return;
+  const val = String(proxyVal || '').trim();
+  if (!val) {
+    el.hidden = true;
+    return;
+  }
+  const isDirect = val === '直连';
+  el.hidden = false;
+  el.textContent = isDirect ? '直连' : '代理';
+  el.className = 'proxy-badge' + (isDirect ? ' is-direct' : '');
+  el.title = isDirect ? '当前网络模式：直连' : ('当前代理：' + val);
+}
+
 function renderScrape(state) {
   lastScrapeState = state;
   $('cool18Meta').textContent = '输出：' + state.cool18Out + ' · 代理：' + state.cool18Proxy;
   $('pixivMeta').textContent = '输出：' + state.pixivOut + ' · 代理：' + state.pixivProxy;
+  renderProxyBadge('pixivProxyBadge', state.pixivProxy);
+  renderProxyBadge('cool18ProxyBadge', state.cool18Proxy);
   $('cookieChip').textContent = state.cookieSet ? 'Cookie 已设置' : 'Cookie 未设置';
   $('cookieChip').className = 'cookie ' + (state.cookieSet ? 'ok' : 'warn');
   const statusLine = $('cookieStatusLine');
@@ -546,6 +652,10 @@ function renderScrape(state) {
 function renderTask() {
   const failed = !scrape.busy && /失败|错误|失效|出错|未识别|没有识别到|拒绝|先打开|已有抓取任务|没有正在运行|还没有已抓系列|需要更新\s*Cookie|无法创建/.test(scrape.taskText);
   const warn = !scrape.busy && !failed && /已取消|已中断|缺章提示|金豆解锁|金豆锁定|试读部分|未获取到公开正文/.test(scrape.taskText);
+  const taskbar = $('taskbar');
+  if (taskbar) taskbar.className = 'taskbar' + (scrape.busy ? ' is-busy' : '');
+  const scrapeDot = $('scrapeTabDot');
+  if (scrapeDot) scrapeDot.hidden = !scrape.busy;
   $('taskDot').className = 'dot' + (scrape.busy ? ' busy' : failed ? ' error' : warn ? ' warn' : '');
   $('taskText').className = failed ? 'is-error' : warn ? 'is-warn' : '';
   $('taskText').title = scrape.taskText || '';
@@ -594,6 +704,7 @@ function syncInputClear(kind) {
 function clearScrapeInput(kind) {
   const inputEl = $(kind === 'cool18' ? 'cool18Input' : 'pixivInput');
   const previewEl = $(kind === 'cool18' ? 'cool18Preview' : 'pixivPreview');
+  previewSeq[kind] = (previewSeq[kind] || 0) + 1;
   if (previewTimers[kind]) {
     clearTimeout(previewTimers[kind]);
     delete previewTimers[kind];
@@ -616,13 +727,15 @@ function bindPreview(id, kind) {
     syncInputClear(kind);
     if (previewTimers[kind]) clearTimeout(previewTimers[kind]);
     const text = this.value;
-    previewTimers[kind] = setTimeout(() => { post({ command: 'scrapePreview', kind, text }); }, 300);
+    const reqId = ++previewSeq[kind];
+    previewTimers[kind] = setTimeout(() => { post({ command: 'scrapePreview', kind, text, reqId }); }, 300);
   });
   el.addEventListener('keydown', function (event) {
     if ((event.ctrlKey || event.metaKey) && event.key === 'Enter' && !scrape.busy) {
       event.preventDefault();
       if (kind === 'cool18') {
-        start({ command: 'cool18Grab', deep: true, text: this.value });
+        const nonEmptyLines = String(this.value || '').split(/\r?\n/).map((s) => s.trim()).filter((s) => s && !s.startsWith('#'));
+        start({ command: 'cool18Grab', deep: nonEmptyLines.length <= 1, text: this.value });
       } else {
         start({ command: 'pixivGrab', text: this.value, force: forceGrabOn() });
       }
@@ -832,7 +945,9 @@ window.addEventListener('message', (event) => {
     renderScrape(message.state);
     renderTask();
   } else if (message.type === 'scrapePreview') {
-    const el = $(message.kind === 'cool18' ? 'cool18Preview' : 'pixivPreview');
+    const k = message.kind === 'cool18' ? 'cool18' : 'pixiv';
+    if (message.reqId !== undefined && message.reqId !== previewSeq[k]) return;
+    const el = $(k === 'cool18' ? 'cool18Preview' : 'pixivPreview');
     el.textContent = message.text;
     el.className = 'preview' + (message.state === 'match' ? ' has-match' : message.state === 'warn' ? ' is-warn' : '');
   } else if (message.type === 'task') {

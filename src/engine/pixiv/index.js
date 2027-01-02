@@ -57,11 +57,13 @@ const isLoginOnlyFailRecord = (f) => !!(f && f.kind === 'empty' && !isR18FailRec
 
 // 章节名行: 已带章节标记（支持开头带书名括号如【书名】第X章/《书名》（单元一 第一章:...）、第X章/话/卷/巻/幕/篇及范围章如第1~5章…、无「第」字数字话章如207話、序章/前言/楔子/前篇/前編/间章/番外/番外編/外伝/あとがき、繁体終章/最終話/後記/尾聲/節/話、Chapter/Episode/EP./Ch./Part/Act/Scene/Stage/Prologue/Epilogue/Interlude）就用原标题, 否则补成 "第N话 标题"
 const PIXIV_NUM_CHARS = '〇零一二三四五六七八九十百千万萬两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖拾佰仟0-9０-９';
-const PIXIV_BARE_PREFIX_RE = '(?:[^。！？!?；，,“”‘’「」『』\\n]{1,24}(?:[\\s\\u3000]+|[：:·・—–\\-|｜/／]\\s*)|[^。！？!?；，,“”‘’「」『』\\n]{0,20}(?:[0-9０-９]|[編编篇卷巻部]))';
-const CHAPTER_MARK_RE = new RegExp('^\\s*(?:[\\[【《（(][^\\]】》）)\\n]{1,36}[\\]】》）)]\\s*)?(?:[\\[【（(]\\s*)?(?:(?:单元|單元|篇)\\s*[' + PIXIV_NUM_CHARS + ']{1,6}\\s+)?(?:' + PIXIV_BARE_PREFIX_RE + '?第\\s*[' + PIXIV_NUM_CHARS + ']+(?:\\s*[-~～至到]+\\s*第?\\s*[' + PIXIV_NUM_CHARS + ']+)?\\s*[章节節卷巻回部集话話幕篇]|(?:[0-9０-９]{1,4}|[〇零一二三四五六七八九两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖]*[十百千拾佰仟廿卅卌][〇零一二三四五六七八九十百千拾佰仟两兩壹贰貳叁參肆伍陆陸柒捌玖]{0,7})\\s*[章节節回话話幕](?=$|[\\s:：·・—–\\-（(【\\[『「《])|[卷巻][' + PIXIV_NUM_CHARS + ']+|序章|序言|前言|楔子|引子|尾声|后记|终章|最终章|最終章|最终话|最終話|最终回|最終回|终幕|終幕|番外編|番外编|番外|終章|後記|尾聲|前传|前傳|后传|後傳|前篇|中篇|后篇|後篇|上篇|下篇|前編|中編|後編|上編|下編|间章|間章|幕间|幕間|闲话|閑話|外传|外傳|外伝|プロローグ|エピローグ|あとがき|前書き|後書き|(?:chapter\\.?|episode\\.?|ep\\.?|ch\\.?|part\\.?|act\\.?|scene\\.?|stage\\.?|vol\\.?|volume\\.?)\\s*#?\\d+(?:\\.\\d+)?|(?:prologue|epilogue|interlude)(?=$|[\\s:：\\-—–…⋯]))', 'i');
+const PIXIV_BARE_PREFIX_RE = '(?:[^。！？!?；，,“”‘’「」『』\\n]{1,48}(?:[\\s\\u3000]+|[：:·・—–\\-|｜/／]\\s*)|[^。！？!?；，,“”‘’「」『』\\n]{0,20}(?:[0-9０-９]|[編编篇卷巻部]))';
+const PIXIV_EN_HEAD_RE = '(?:(?:chapter|episode|ep|ch|part|act|scene|stage|vol|volume)(?:(?:\\.?\\s*[:：]\\s*|\\.\\s*|\\s+)(?:#?\\d+(?:[.\\-]\\d+)?|(?:prologue|epilogue|interlude|ex)(?=$|[\\s:：\\-—–(（【\\[]))|#?\\d+(?:[.\\-]\\d+)?)|(?:prologue|epilogue|interlude)(?=$|[\\s:：\\-—–…⋯]))';
+const CHAPTER_MARK_RE = new RegExp('^\\s*(?:[\\[【《（(][^\\]】》）)\\n]{1,36}[\\]】》）)]\\s*)?(?:[\\[【（(]\\s*)?(?:(?:单元|單元|篇)\\s*[' + PIXIV_NUM_CHARS + ']{1,6}\\s+)?(?:' + PIXIV_BARE_PREFIX_RE + '?第\\s*[' + PIXIV_NUM_CHARS + ']+(?:\\s*[-~～至到]+\\s*第?\\s*[' + PIXIV_NUM_CHARS + ']+)?\\s*[章节節卷巻回部集话話幕篇]|(?:[0-9０-９]{1,4}|[〇零一二三四五六七八九两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖]*[十百千拾佰仟廿卅卌][〇零一二三四五六七八九十百千拾佰仟两兩壹贰貳叁參肆伍陆陸柒捌玖]{0,7})\\s*[章节節回话話幕](?=$|[\\s:：·・—–\\-（(【\\[『「《])|[卷巻][' + PIXIV_NUM_CHARS + ']+|序[ \\t\\u3000]?章|序言|前言|楔子|引子|尾声|后[ \\t\\u3000]?记|终[ \\t\\u3000]?章|最终章|最終章|最终话|最終話|最终回|最終回|终幕|終幕|番外編|番外编|番[ \\t\\u3000]?外|終[ \\t\\u3000]?章|後[ \\t\\u3000]?記|尾聲|前传|前傳|后传|後傳|前篇|中篇|后篇|後篇|上篇|下篇|前編|中編|後編|上編|下編|间章|間章|幕间|幕間|闲话|閑話|外传|外傳|外伝|プロローグ|エピローグ|あとがき|前書き|後書き|' + PIXIV_EN_HEAD_RE + ')', 'i');
 const HEAD_VOL_PREFIX_RE = /^\s*(?:[\[【《（(][^\]】》）)\n]{1,36}[\]】》）)]\s*)?(?:[\[【（(]\s*)?(?:第\s*[〇零一二三四五六七八九十百千万萬两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖拾佰仟0-9０-９]{1,9}\s*[卷巻部]|[卷巻][〇零一二三四五六七八九十百千万萬两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖拾佰仟0-9０-９]{1,9})(?:\s*[:：]?\s*[《【（(][^》】）)\n]{1,24}[》】）)]|(?:\s*[·・：:—–\-|｜/／]\s*|\s+)(?!第\s*[〇零一二三四五六七八九十百千万萬两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖拾佰仟0-9０-９]{1,9}\s*[章节節回话話幕篇])[^。！？；\n\s·・｜|/／]{1,20})?(?:\s*[·・：:—–\-|｜/／]\s*|\s*)(?=(?:[\[【（(]\s*)?(?:第\s*[〇零一二三四五六七八九十百千万萬两兩廿卅卌壹贰貳叁參肆伍陆陸柒捌玖拾佰仟0-9０-９]{1,9}\s*[章节節回话話幕篇]|(?:chapter\.?|episode\.?|ep\.?|ch\.?|part\.?|act\.?)\s*#?\d+))/i;
 const HEAD_BOOK_PREFIX_RE = new RegExp('^\\s*[【《](?!\\s*(?:第\\s*[' + PIXIV_NUM_CHARS + ']{1,9}\\s*[章节節卷巻回部集话話幕篇]|[卷巻][' + PIXIV_NUM_CHARS + ']{1,9}))[^】》\\n]{1,36}[】》]\\s*');
 const HEAD_BARE_PREFIX_RE = new RegExp('^\\s*' + PIXIV_BARE_PREFIX_RE + '(?=第\\s*[' + PIXIV_NUM_CHARS + ']{1,9}\\s*[章节節回话話幕篇])');
+const PROLOGUE_LEAD_RE = /^(?:序[ \t\u3000]?章|序言|前言|楔子|引子|プロローグ|前書き|prologue)$/i;
 const UNTITLED_TITLE_RE = /^(?:无题|無題|无标题|無標題|untitled)(?:\s*\d+)?$/i;
 const NUMERIC_PREFIX_TITLE_RE = /^\s*0*(\d{1,4})(?:\s*[.．、:：\-—–·・]\s*|\s+)(.+?)\s*$/;
 const NORM_CHAP_TOKEN_RE = new RegExp('第\\s*([' + PIXIV_NUM_CHARS + ']{1,9})(?:\\s*[-~～至到]+\\s*第?\\s*([' + PIXIV_NUM_CHARS + ']{1,9}))?\\s*([章节節卷巻回部集话話幕篇])', 'g');
@@ -211,7 +213,31 @@ function dedupeChapterPayload(headLine, novelTitle, renderedText, seriesTitle = 
       firstCleanLine.length <= 60 && !/[。；]/.test(firstCleanLine) && CHAPTER_MARK_RE.test(firstCleanLine)) {
     return firstCleanLine + '\n\n' + restBody;
   }
+  // 反向卷前缀消重：网页标题不带卷前缀（如「第一章 标题」），正文首行反带卷/部前缀（如「第四卷 第一章 标题」）→ 保留更完整的正文首行防双写
+  if (restBody && firstCleanLine.length <= 80 && !/[。；]/.test(firstCleanLine) && HEAD_VOL_PREFIX_RE.test(firstCleanLine)) {
+    const firstNoVol = firstCleanLine.replace(HEAD_VOL_PREFIX_RE, '').replace(/\s*[\]】）)]\s*$/, '').trim();
+    const kFirstNoVol = looseKey(firstNoVol);
+    if (kFirstNoVol && (kFirstNoVol === kHead || (kHead && kFirstNoVol.startsWith(kHead) && kHead.length >= 3))) {
+      return firstCleanLine + '\n\n' + restBody;
+    }
+  }
+  // 正文以独立序幕（如 プロローグ / 序章）开头，且前 40 行内已完整出现与 headLine 相等的独立章节行时，免在顶部再双写 headLine
+  if (restBody && PROLOGUE_LEAD_RE.test(firstCleanLine)) {
+    const normTarget = normHead(headLine);
+    const previewLines = restBody.split('\n').slice(0, 40);
+    if (previewLines.some((ln) => normHead(ln.replace(STRIP_MD_HEAD_RE, '').trim()) === normTarget)) {
+      if (/^[ \t\u3000\u00a0]/.test(bodyTrimmedStart) || STRIP_MD_HEAD_RE.test(firstBodyLine)) {
+        return firstCleanLine + '\n\n' + restBody;
+      }
+      return bodyTrimmedStart;
+    }
+  }
   if (matchesStrippedChap(firstCleanLine)) {
+    // 若网页标题带超长裸书名前缀（>=20 字）而正文首行已是干净标准章头，优先保留干净正文首行避免长前缀触发脏空格与识别截断
+    const barePrefixLen = strippedBare !== headLine ? (headLine.length - strippedBare.length) : 0;
+    if (barePrefixLen >= 20 && kStrippedBare && looseKey(firstCleanLine) === kStrippedBare) {
+      return restBody ? (firstCleanLine + '\n\n' + restBody) : firstCleanLine;
+    }
     // 保留含卷/书名前缀或规范数字格式的完整 headLine，去掉正文首行重复标题及其紧随空行
     return restBody ? (headLine + '\n\n' + restBody) : headLine;
   }

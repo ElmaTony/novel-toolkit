@@ -165,6 +165,16 @@ body.vscode-high-contrast:not([data-theme]) .sbadge.restricted,
 body.vscode-high-contrast-light:not([data-theme]) .sbadge.restricted,
 body.vscode-high-contrast:not([data-theme]) .opt-badge,
 body.vscode-high-contrast-light:not([data-theme]) .opt-badge,
+body.vscode-high-contrast:not([data-theme]) .check-summary,
+body.vscode-high-contrast-light:not([data-theme]) .check-summary,
+body.vscode-high-contrast:not([data-theme]) .proxy-badge,
+body.vscode-high-contrast-light:not([data-theme]) .proxy-badge,
+body.vscode-high-contrast:not([data-theme]) .preview.has-match,
+body.vscode-high-contrast-light:not([data-theme]) .preview.has-match,
+body.vscode-high-contrast:not([data-theme]) .toc-progress,
+body.vscode-high-contrast-light:not([data-theme]) .toc-progress,
+body.vscode-high-contrast:not([data-theme]) .taskbar.is-busy,
+body.vscode-high-contrast-light:not([data-theme]) .taskbar.is-busy,
 body.vscode-high-contrast:not([data-theme]) .srow-bar,
 body.vscode-high-contrast-light:not([data-theme]) .srow-bar,
 body.vscode-high-contrast:not([data-theme]) .section-title .count:not(:empty),
@@ -176,6 +186,8 @@ body.vscode-high-contrast-light:not([data-theme]) .cancel{
 }
 body.vscode-high-contrast:not([data-theme]) .ch .ln,
 body.vscode-high-contrast-light:not([data-theme]) .ch .ln,
+body.vscode-high-contrast:not([data-theme]) .doc-meta,
+body.vscode-high-contrast-light:not([data-theme]) .doc-meta,
 body.vscode-high-contrast:not([data-theme]) .check-sub,
 body.vscode-high-contrast-light:not([data-theme]) .check-sub,
 body.vscode-high-contrast:not([data-theme]) .srow-bar-fill.is-restricted,
@@ -228,6 +240,7 @@ button:disabled:hover{background:transparent}
 .tab[aria-selected="true"]{color:var(--ink);font-weight:600;background:linear-gradient(180deg,transparent 58%,var(--zhu-tint))}
 .tab[aria-selected="true"]:hover{background:linear-gradient(180deg,transparent 58%,var(--zhu-tint))}
 .tab[aria-selected="true"]::after{content:"";position:absolute;left:10px;right:10px;bottom:-1px;height:2.5px;border-radius:2px 2px 0 0;background:linear-gradient(90deg,var(--zhu),var(--zhu-bright))}
+.tab-busy-dot{width:6px;height:6px;border-radius:50%;background:var(--warn);box-shadow:0 0 0 2.5px var(--dot-warn-ring);flex:none;animation:pulse 1.4s ease-in-out infinite}
 .header-actions{display:flex;gap:3px;margin-left:auto}
 .icon-btn{width:30px;min-width:30px;padding:0;color:var(--ink-2);transition:background-color .15s,color .15s}
 .icon-btn:hover{color:var(--ink)}
@@ -265,12 +278,20 @@ body:not([data-theme]) #themeButton .i-auto,body[data-theme="light"] #themeButto
 .page-organize{display:flex;flex-direction:column;flex:1 0 auto}
 .org-side{flex:none}
 .org-toc{flex:1 1 auto;display:flex;flex-direction:column;min-height:240px}
-.docbar{display:flex;align-items:center;gap:8px;min-height:42px;padding:6px 10px;min-width:0}
-.doc-ico{display:inline-grid;place-items:center;width:26px;height:26px;flex:none;border-radius:6px;background:var(--card-elev);border:1px solid var(--line);color:var(--ink-2)}
+.docbar{display:flex;flex-direction:column;gap:5px;padding:9px 11px 8px;min-width:0;background:linear-gradient(180deg,var(--card),var(--card-elev))}
+.docbar-main{display:flex;align-items:center;gap:8px;min-height:28px;min-width:0}
+.doc-ico{display:inline-grid;place-items:center;width:27px;height:27px;flex:none;border-radius:7px;background:var(--zhu-tint);border:1px solid var(--zhu-line-soft);color:var(--zhu)}
 .doc-ico .icon{width:14px;height:14px}
-.file-name{flex:1 1 auto;min-width:0;justify-content:flex-start;gap:6px;min-height:28px;padding:3px 6px;margin-left:-2px;font-weight:600;font-size:13px;text-align:left;white-space:normal;overflow-wrap:anywhere}
-.file-name .icon{width:13px;height:13px;color:var(--ink-3);opacity:.42;transition:opacity .15s,color .15s}
+.file-name{flex:1 1 auto;min-width:0;justify-content:flex-start;gap:6px;min-height:26px;padding:2px 6px;margin-left:-3px;font-weight:600;font-size:13.5px;letter-spacing:.01em;text-align:left;white-space:normal;overflow-wrap:anywhere}
+.file-name .icon{width:13px;height:13px;color:var(--ink-3);opacity:.45;transition:opacity .15s,color .15s}
 .file-name:hover .icon,.file-name:focus-visible .icon{opacity:1;color:var(--zhu)}
+.doc-meta{display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;padding-top:5px;border-top:1px solid var(--line);font-size:11px;line-height:1.4;color:var(--ink-3);font-variant-numeric:tabular-nums}
+.doc-meta-sep{opacity:.45;user-select:none}
+.doc-meta-pos{color:var(--ink-2);font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+.check-summary{display:inline-flex;align-items:center;padding:1px 8px;border-radius:999px;font-size:10.5px;font-weight:600;line-height:1.5;border:1px solid var(--badge-line);background:var(--badge-bg);color:var(--ink-2);font-variant-numeric:tabular-nums}
+.check-summary.is-ok{color:var(--ok);background:var(--ok-tint);border-color:var(--ok-line)}
+.check-summary.is-warn{color:var(--zhu);background:var(--zhu-tint);border-color:var(--zhu-line-soft)}
+.check-summary.is-paused{color:var(--warn);background:var(--warn-tint);border-color:var(--warn-line)}
 .file-status{margin-left:auto;flex:none;display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:500;color:var(--ink-3)}
 .file-status.saved{color:var(--ok);padding:2px 8px;border-radius:999px;background:var(--ok-tint);border:1px solid var(--ok-line)}
 .file-status.saved::before{content:"";width:5px;height:5px;border-radius:50%;background:currentColor}
@@ -297,7 +318,7 @@ body:not([data-theme]) #themeButton .i-auto,body[data-theme="light"] #themeButto
 .check.inactive{opacity:.66}
 .check-label{font-size:11px;font-weight:500;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .check-body{display:flex;align-items:center;gap:4px}
-.check-count{flex:1;min-width:0;font-size:21px;font-weight:700;line-height:1.25;font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--ink-3)}
+.check-count{flex:1;min-width:0;font-size:clamp(17px,4.2vw,21px);font-weight:700;line-height:1.25;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ink-3)}
 .check.warn .check-count{color:var(--zhu)}
 .check.ok .check-count{color:var(--ok)}
 .check.paused .check-count{color:var(--warn)}
@@ -327,17 +348,19 @@ body:not([data-theme]) #themeButton .i-auto,body[data-theme="light"] #themeButto
 .group-label::before{content:"";width:4px;height:4px;border-radius:50%;background:var(--line-2);flex:none}
 .group-label::after{content:"";flex:1;height:1px;background:var(--line)}
 .tools{display:grid;grid-template-columns:repeat(auto-fill,minmax(124px,1fr));gap:6px}
-.tool{position:relative;justify-content:flex-start;gap:8px;min-height:36px;padding:5px 9px 5px 7px;border:1px solid var(--line);border-radius:8px;background:var(--card);box-shadow:inset 0 1px 0 var(--card-hi);font-size:12px;text-align:left;white-space:normal;min-width:0;overflow:hidden;transition:border-color .15s,background-color .15s,transform .12s,box-shadow .15s}
+.tool{position:relative;justify-content:flex-start;gap:8px;min-height:36px;padding:5px 9px 5px 8px;border:1px solid var(--line);border-radius:8px;background:var(--card);box-shadow:inset 0 1px 0 var(--card-hi);font-size:12px;text-align:left;white-space:normal;min-width:0;overflow:hidden;transition:border-color .15s,background-color .15s,transform .12s,box-shadow .15s}
 .tool::before{content:"";position:absolute;left:0;top:8px;bottom:8px;width:2px;border-radius:2px;background:var(--zhu);opacity:0;transition:opacity .15s}
-.tool.tool-core{border-color:var(--line-2);background:linear-gradient(180deg,var(--card),var(--card-elev))}
+.tool.tool-core{border-color:var(--line-2);background:linear-gradient(180deg,var(--card),var(--card-elev));box-shadow:var(--shadow),inset 0 1px 0 var(--card-hi)}
+.tool.tool-core::before{opacity:.48}
 .tool-ico{display:inline-grid;place-items:center;width:24px;height:24px;flex:none;border-radius:6px;background:var(--card-elev);border:1px solid var(--line);color:var(--ink-2);transition:background-color .15s,border-color .15s,color .15s}
 .tool.tool-core .tool-ico{background:var(--zhu-tint);border-color:var(--zhu-line-soft);color:var(--zhu)}
 .tool:hover{border-color:var(--tool-hover-line);background:var(--hover);transform:translateY(-1px);box-shadow:var(--shadow-hover),inset 0 1px 0 var(--card-hi)}
-.tool:hover::before{opacity:.9}
+.tool:hover::before{opacity:.95}
 .tool:hover .tool-ico{background:var(--zhu-soft);border-color:var(--zhu-line-soft);color:var(--zhu)}
 .tool:active{transform:none}
 .tool .icon{width:14px;height:14px}
 .tool>span:last-child{min-width:0;overflow-wrap:anywhere;font-weight:500}
+.tool.tool-core>span:last-child{font-weight:600;color:var(--ink)}
 .search{display:flex;align-items:center;gap:7px;height:33px;padding:0 6px 0 10px;margin-bottom:8px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink-3);box-shadow:var(--input-shadow);transition:border-color .15s,box-shadow .15s}
 .search.active{border-color:var(--zhu-line-soft)}
 .search.active .icon{color:var(--zhu)}
@@ -350,6 +373,8 @@ body:not([data-theme]) #themeButton .i-auto,body[data-theme="light"] #themeButto
 .search-clear:hover{color:var(--ink)}
 .search-clear .icon{width:12px;height:12px}
 input::placeholder,textarea::placeholder{color:var(--ink-3);opacity:1}
+.toc-progress{height:2.5px;border-radius:999px;background:var(--inset);margin:0 2px 7px;overflow:hidden}
+.toc-progress-fill{height:100%;width:0;border-radius:999px;background:linear-gradient(90deg,var(--zhu),var(--zhu-bright));transition:width .22s ease-out}
 .chapter-list{position:relative;flex:1 1 0;min-height:max(220px,55vh);overflow-y:auto;padding:5px}
 .ch{position:relative;display:flex;align-items:baseline;justify-content:flex-start;gap:10px;width:100%;min-height:31px;padding:5px 10px;border-radius:6px;font-size:12.5px;font-weight:400;text-align:left;white-space:normal;min-width:0;transition:background-color .12s,color .12s}
 .ch .num{flex:none;min-width:26px;font-family:var(--vscode-editor-font-family,monospace);font-size:10.5px;color:var(--ink-3);font-variant-numeric:tabular-nums;opacity:.85}
@@ -375,13 +400,17 @@ input::placeholder,textarea::placeholder{color:var(--ink-3);opacity:1}
 /* 抓取页 */
 .page-scrape{max-width:700px}
 .segmented{display:grid;grid-template-columns:1fr 1fr;gap:3px;padding:3px;border:1px solid var(--line);border-radius:10px;background:var(--inset);margin-bottom:14px}
-.segmented button{min-height:32px;border-radius:7px;color:var(--ink-2);font-weight:500;transition:background-color .15s,color .15s,border-color .15s}
+.segmented button{min-height:33px;border-radius:7px;color:var(--ink-2);font-weight:500;gap:6px;transition:background-color .15s,color .15s,border-color .15s}
+.segmented button .icon{width:14px;height:14px;opacity:.7;transition:opacity .15s,color .15s}
 .segmented button:hover{background:var(--hover-soft);color:var(--ink)}
 .segmented button[aria-selected="true"]{background:var(--card);border:1px solid var(--line-2);color:var(--ink);font-weight:600;box-shadow:var(--shadow),inset 0 1px 0 var(--card-hi)}
-.status-line{position:relative;display:flex;align-items:center;gap:8px;min-height:36px;padding:5px 6px 5px 12px;margin-bottom:12px;font-size:12px;overflow:hidden;transition:border-color .15s,background-color .15s}
+.segmented button[aria-selected="true"] .icon{color:var(--zhu);opacity:1}
+.status-line{position:relative;display:flex;align-items:center;gap:8px;min-height:36px;padding:5px 8px 5px 12px;margin-bottom:12px;font-size:12px;overflow:hidden;transition:border-color .15s,background-color .15s}
 .status-line.is-ok,.status-line:has(.cookie.ok){background:linear-gradient(90deg,var(--ok-tint),var(--card) 58%);border-left:2.5px solid var(--ok)}
 .status-line.is-warn,.status-line:has(.cookie.warn){background:linear-gradient(90deg,var(--warn-tint),var(--card) 58%);border-left:2.5px solid var(--warn)}
 .status-line .text{flex:1;min-width:0;white-space:normal;color:var(--ink-2)}
+.proxy-badge{display:inline-flex;align-items:center;flex:none;padding:1px 7px;border-radius:999px;font-size:10.5px;font-weight:600;line-height:1.5;background:var(--badge-bg);border:1px solid var(--badge-line);color:var(--ink-2)}
+.proxy-badge.is-direct{color:var(--ok);background:var(--ok-tint);border-color:var(--ok-line)}
 .cookie{display:inline-flex;align-items:center;gap:7px;font-weight:500;color:var(--ink-2)}
 .cookie::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--ink-3);flex:none}
 .cookie.ok{color:var(--ink)}.cookie.ok::before{background:var(--ok)}
@@ -396,9 +425,9 @@ input::placeholder,textarea::placeholder{color:var(--ink-3);opacity:1}
 .clear-input-btn .icon{width:11px;height:11px}
 .link-input{display:block;width:100%;min-height:94px;resize:vertical;background:var(--inset);border:1px solid var(--line);border-radius:8px;padding:10px 11px;font-family:var(--vscode-editor-font-family,monospace);font-size:12px;line-height:1.7;overflow-wrap:anywhere;outline:0;box-shadow:var(--input-shadow);transition:border-color .15s,box-shadow .15s,background-color .15s}
 .link-input:focus{background:var(--card);border-color:var(--zhu-line);box-shadow:0 0 0 2.5px var(--zhu-ring)}
-.preview{min-height:18px;font-size:11px;color:var(--ink-3);margin:7px 2px 11px;overflow-wrap:anywhere;transition:color .15s}
-.preview.has-match{color:var(--ink-2);font-weight:500}
-.preview.is-warn{color:var(--warn);font-weight:500}
+.preview{min-height:22px;font-size:11.5px;color:var(--ink-3);margin:8px 0 11px;padding:2px 2px;border-radius:6px;overflow-wrap:anywhere;transition:color .15s,background-color .15s,border-color .15s}
+.preview.has-match{color:var(--ink);font-weight:500;padding:4px 9px;background:var(--ok-tint);border:1px solid var(--ok-line)}
+.preview.is-warn{color:var(--warn);font-weight:500;padding:4px 9px;background:var(--warn-tint);border:1px solid var(--warn-line)}
 .action-row{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:8px}
 .quick{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:9px}
 .quick button{flex-direction:column;gap:4px;min-height:50px;padding:7px 5px;border:1px solid var(--line);border-radius:8px;background:var(--card-elev);font-size:11px;color:var(--ink-2);white-space:normal;text-align:center;transition:border-color .15s,background-color .15s,color .15s,transform .12s,box-shadow .15s}
@@ -438,7 +467,8 @@ input::placeholder,textarea::placeholder{color:var(--ink-3);opacity:1}
 .meta-line{font-size:11px;line-height:1.7;color:var(--ink-3);overflow-wrap:anywhere;margin:2px 0;font-family:var(--vscode-editor-font-family,monospace)}
 
 /* 任务栏 */
-.taskbar{position:relative;flex:none;display:flex;align-items:center;gap:8px;min-height:38px;padding:4px 8px 4px 16px;border-top:1px solid var(--line);background:var(--chrome);box-shadow:inset 0 1px 0 var(--chrome-hi),var(--chrome-bottom-shadow);font-size:12px}
+.taskbar{position:relative;flex:none;display:flex;align-items:center;gap:8px;min-height:38px;padding:4px 8px 4px 16px;border-top:1px solid var(--line);background:var(--chrome);box-shadow:inset 0 1px 0 var(--chrome-hi),var(--chrome-bottom-shadow);font-size:12px;transition:background-color .2s}
+.taskbar.is-busy{background:linear-gradient(90deg,var(--warn-tint),var(--chrome) 45%)}
 .dot{width:7px;height:7px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 3px var(--dot-ok-ring);flex:none}
 .dot.busy{background:var(--warn);box-shadow:0 0 0 3px var(--dot-warn-ring);animation:pulse 1.4s ease-in-out infinite}
 .dot.warn{background:var(--warn);box-shadow:0 0 0 3px var(--dot-warn-ring)}
@@ -478,7 +508,7 @@ input::placeholder,textarea::placeholder{color:var(--ink-3);opacity:1}
 }
 /* 窄面板 */
 @media (max-width:340px){
-  .brand-seal,.header-divider,.input-meta{display:none}
+  .brand-seal,.header-divider,.input-meta,.proxy-badge,.check-summary{display:none}
   .page{padding:12px 10px}
   .header{padding:0 6px 0 4px;gap:6px}
   .tab{padding:0 8px}
@@ -498,8 +528,8 @@ input::placeholder,textarea::placeholder{color:var(--ink-3);opacity:1}
 function buildPanelHtml() {
   const script = fs.readFileSync(path.join(__dirname, 'panel-webview.js'), 'utf8');
   const nonce = require('crypto').randomBytes(16).toString('hex');
-  const tool = (command, label, name, doc = true, core = false) =>
-    '<button type="button" class="tool' + (core ? ' tool-core' : '') + '" data-run="' + command + '"' + (doc ? ' data-doc' : '') + '>' +
+  const tool = (command, label, name, doc = true, core = false, tip = '') =>
+    '<button type="button" class="tool' + (core ? ' tool-core' : '') + '" data-run="' + command + '"' + (doc ? ' data-doc' : '') + (tip ? ' title="' + tip + '"' : '') + '>' +
     '<span class="tool-ico" aria-hidden="true">' + icon(name) + '</span><span>' + label + '</span></button>';
   const group = (label, items) => '<div class="tool-group"><p class="group-label">' + label + '</p><div class="tools">' + items.join('') + '</div></div>';
   const check = (name, id, prev, next) =>
@@ -525,7 +555,7 @@ function buildPanelHtml() {
     <span class="header-divider" aria-hidden="true"></span>
     <nav class="tabs" role="tablist" aria-label="工具箱页面">
       <button type="button" class="tab" id="organizeTab" data-tab="organize" role="tab" aria-selected="true" tabindex="0" aria-controls="tab-organize">整理</button>
-      <button type="button" class="tab" id="scrapeTab" data-tab="scrape" role="tab" aria-selected="false" tabindex="-1" aria-controls="tab-scrape">抓取</button>
+      <button type="button" class="tab" id="scrapeTab" data-tab="scrape" role="tab" aria-selected="false" tabindex="-1" aria-controls="tab-scrape">抓取<span class="tab-busy-dot" id="scrapeTabDot" hidden aria-hidden="true"></span></button>
     </nav>
     <div class="header-actions">
       <button type="button" class="icon-btn" id="themeButton" data-action="theme" aria-label="切换面板主题" title="主题：跟随 VS Code">${icon('auto', 'i-auto')}${icon('sun', 'i-light')}${icon('moon', 'i-dark')}</button>
@@ -535,9 +565,12 @@ function buildPanelHtml() {
   <main class="main">
     <section id="tab-organize" class="page page-organize" role="tabpanel" aria-labelledby="organizeTab">
       <div class="org-side">
-        <div class="docbar card"><span class="doc-ico" aria-hidden="true">${icon('file')}</span><button type="button" class="file-name" id="fileName" data-doc data-host="renameFile" title="重命名当前文件"><span id="fileNameText">正在读取文件…</span>${icon('pencil')}</button><span class="file-status" id="fileStatus"></span></div>
+        <div class="docbar card">
+          <div class="docbar-main"><span class="doc-ico" aria-hidden="true">${icon('file')}</span><button type="button" class="file-name" id="fileName" data-doc data-host="renameFile" title="点击重命名当前文件"><span id="fileNameText">正在读取文件…</span>${icon('pencil')}</button><span class="file-status" id="fileStatus"></span></div>
+          <div class="doc-meta" id="docMeta">正在读取文稿信息…</div>
+        </div>
         <div class="section">
-          <div class="section-head"><h2 class="section-title">校对</h2><span class="spacer"></span><button type="button" class="ghost check-btn" id="checkBtn" data-doc data-run="check" title="立即检查全文（Alt+F8）">${icon('scan')}检查全文</button></div>
+          <div class="section-head"><h2 class="section-title">校对</h2><span class="check-summary" id="checkSummary" hidden></span><span class="spacer"></span><button type="button" class="ghost check-btn" id="checkBtn" data-doc data-run="check" title="立即检查全文（Alt+F8）">${icon('scan')}检查全文</button></div>
           <div class="checks" aria-label="检查结果">
             ${check('空白', 'Ws', 'prevProblem', 'nextProblem')}
             ${check('标点短行', 'Short', 'prevShort', 'nextShort')}
@@ -547,9 +580,24 @@ function buildPanelHtml() {
         </div>
         <details class="tools-box" id="toolsPanel" open>
           <summary>${icon('chevron', 'chev')}<span class="section-title">整理</span><span class="hint">均可 Ctrl+Z 撤销</span></summary>
-          ${group('段落', [tool('merge', '合并段内换行', 'wrap', true, true), tool('dedent', '去除行首缩进', 'outdent', true, true), tool('removeBlankLines', '消除空白行', 'blank'), tool('blankBeforeChapters', '章节前插空行', 'spacer'), tool('indent', '添加首行缩进', 'indent', true, true)])}
-          ${group('文字', [tool('t2sFile', '繁体转简体', 'convert', true, true), tool('normalizeEllipsis', '省略号整改', 'ellipsis'), tool('replaceCornerQuotes', '直角引号替换', 'corner'), tool('fullwidthToHalfwidth', '全角转半角', 'narrow')])}
-          ${group('章节与批量', [tool('checkChapters', '检查缺章重复', 'listcheck'), tool('unifyChapterNumbers', '章节号转汉字', 'hash'), tool('batchProcess', '批量整理文件夹', 'batch', false)])}
+          ${group('段落', [
+            tool('merge', '合并段内换行', 'wrap', true, true, '智能识别缩进与标点，合并被硬折行拆断的自然段'),
+            tool('dedent', '去除行首缩进', 'outdent', true, true, '去除当前文件所有行的行首缩进，便于统一贴左校对'),
+            tool('removeBlankLines', '消除空白行', 'blank', true, false, '移除当前文件全部空白行'),
+            tool('blankBeforeChapters', '章节前插空行', 'spacer', true, false, '统一每个章节名前保留恰好一个空行（首章除外）'),
+            tool('indent', '添加首行缩进', 'indent', true, true, '批量添加或统一首行缩进（默认两全角空格），完成后自动静音贴左检查')
+          ])}
+          ${group('文字', [
+            tool('t2sFile', '繁体转简体', 'convert', true, true, '支持语境智能与严格纯繁模式，可先打开左右 Diff 预览确认'),
+            tool('normalizeEllipsis', '省略号整改', 'ellipsis', true, false, '将连续点号归一为标准省略号，并可一键定位孤立点号'),
+            tool('replaceCornerQuotes', '直角引号替换', 'corner', true, false, '将「」转为“”，『』转为‘’'),
+            tool('fullwidthToHalfwidth', '全角转半角', 'narrow', true, false, '可选仅转换全角英数（保留中文标点）或转换全部全角字符')
+          ])}
+          ${group('章节与批量', [
+            tool('checkChapters', '检查缺章重复', 'listcheck', true, false, '按分卷检查缺章、重复与乱序，并支持快速跳转定位'),
+            tool('unifyChapterNumbers', '章节号转汉字', 'hash', true, false, '将章节行头部的阿拉伯数字统一为中文汉字（正文不变）'),
+            tool('batchProcess', '批量整理文件夹', 'batch', false, false, '递归批量执行合并换行→贴左→缩进，自动识码并保留 .bak 备份')
+          ])}
         </details>
       </div>
       <div class="org-toc">
@@ -560,17 +608,18 @@ function buildPanelHtml() {
             <button type="button" class="icon-btn" data-doc data-run="nextChapter" aria-label="下一章" title="下一章">${icon('down')}</button>
           </div>
           <div class="search" id="searchBox">${icon('search')}<input id="search" type="search" placeholder="搜索章节名或编号，回车跳转" aria-label="搜索章节"><button type="button" id="searchClearBtn" class="icon-btn search-clear" data-action="clearSearch" aria-label="清空搜索" title="清空搜索" hidden>${icon('close')}</button></div>
+          <div class="toc-progress" id="tocProgress" hidden aria-hidden="true"><div class="toc-progress-fill" id="tocProgressFill"></div></div>
         </div>
         <div id="chapters" class="chapter-list card"><div class="empty">打开文稿后显示章节目录</div></div>
       </div>
     </section>
     <section id="tab-scrape" class="page page-scrape" role="tabpanel" aria-labelledby="scrapeTab" hidden>
       <div class="segmented" role="tablist" aria-label="抓取来源">
-        <button type="button" id="pixivSource" data-source="pixiv" role="tab" aria-selected="true" tabindex="0" aria-controls="source-pixiv">Pixiv 小说</button>
-        <button type="button" id="cool18Source" data-source="cool18" role="tab" aria-selected="false" tabindex="-1" aria-controls="source-cool18">cool18 书屋</button>
+        <button type="button" id="pixivSource" data-source="pixiv" role="tab" aria-selected="true" tabindex="0" aria-controls="source-pixiv">${icon('link')}Pixiv 小说</button>
+        <button type="button" id="cool18Source" data-source="cool18" role="tab" aria-selected="false" tabindex="-1" aria-controls="source-cool18">${icon('list')}cool18 书屋</button>
       </div>
       <section id="source-pixiv" role="tabpanel" aria-labelledby="pixivSource">
-        <div class="status-line card" id="cookieStatusLine"><span class="text"><span class="cookie" id="cookieChip">Cookie 未设置</span></span><button type="button" class="ghost" data-run="pixivSetCookie">${icon('key')}管理 Cookie</button></div>
+        <div class="status-line card" id="cookieStatusLine"><span class="text"><span class="cookie" id="cookieChip">Cookie 未设置</span></span><span class="proxy-badge" id="pixivProxyBadge" hidden></span><button type="button" class="ghost" data-run="pixivSetCookie">${icon('key')}管理 Cookie</button></div>
         <div class="composer card">
           <div class="input-head"><label class="input-label" for="pixivInput">作品链接或 ID</label><span class="input-meta">单篇 · 系列 · 作者 · Ctrl+Enter 抓取</span><span class="spacer"></span><button type="button" id="pixivClearBtn" class="ghost clear-input-btn" data-action="clearPixivInput" title="清空输入" hidden>${icon('close')}清空</button></div>
           <textarea id="pixivInput" class="link-input" rows="4" spellcheck="false" placeholder="粘贴小说、系列或作者链接，可多行&#10;裸数字按单篇小说 ID 处理"></textarea>
@@ -590,9 +639,9 @@ function buildPanelHtml() {
         <details class="options"><summary>${icon('chevron', 'chev')}抓取选项<span class="opt-badge" id="forceGrabBadge" hidden>强制重抓已开</span></summary><div class="options-body"><label class="force-row"><input type="checkbox" id="forceGrab"><span>强制重抓</span></label><p class="force-note">下载成功后备份并替换目标文件；失败时保留原文，旧版目录保留。</p><div class="meta-line" id="pixivMeta"></div></div></details>
       </section>
       <section id="source-cool18" role="tabpanel" aria-labelledby="cool18Source" hidden>
-        <div class="status-line card"><span class="text">跟随帖内章节链接爬全本，或按列表顺序批量抓取；同名文件会跳过。</span></div>
+        <div class="status-line card"><span class="text">跟随帖内章节链接爬全本，或按列表顺序批量抓取；同名文件会跳过。</span><span class="proxy-badge" id="cool18ProxyBadge" hidden></span></div>
         <div class="composer card">
-          <div class="input-head"><label class="input-label" for="cool18Input">帖子链接或 ID</label><span class="input-meta">每行一条 · Ctrl+Enter 爬全本</span><span class="spacer"></span><button type="button" id="cool18ClearBtn" class="ghost clear-input-btn" data-action="clearCool18Input" title="清空输入" hidden>${icon('close')}清空</button></div>
+          <div class="input-head"><label class="input-label" for="cool18Input">帖子链接或 ID</label><span class="input-meta">单条爬全本 · 多条批量 · Ctrl+Enter 抓取</span><span class="spacer"></span><button type="button" id="cool18ClearBtn" class="ghost clear-input-btn" data-action="clearCool18Input" title="清空输入" hidden>${icon('close')}清空</button></div>
           <textarea id="cool18Input" class="link-input" rows="4" spellcheck="false" placeholder="每行一个帖子链接或 ID&#10;爬全本从第一个输入出发跟随章节链接"></textarea>
           <p class="preview" id="cool18Preview" aria-live="polite">支持帖子链接或 ID，每行一条</p>
           <div class="action-row">
@@ -609,7 +658,7 @@ function buildPanelHtml() {
       </section>
     </section>
   </main>
-  <footer class="taskbar">
+  <footer class="taskbar" id="taskbar">
     <div id="taskProgress" class="progress" role="progressbar" aria-label="抓取进度" hidden><div id="taskProgressFill" class="progress-fill"></div></div>
     <span class="dot" id="taskDot" aria-hidden="true"></span>
     <span id="taskText" role="status" aria-live="polite">就绪</span>

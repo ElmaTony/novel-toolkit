@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.20.29
+
+- **朱墨工作台 UI 视觉层级与交互细节升级**：
+  - **文稿信息卡与阅读进度轨**：文件栏升级为双行视觉锚点，在文件名下方零拷贝展示当前文稿行数、字数及所处章节位置（如 `1,200 行 · 4.56 万字 · 第 2/18 章`）；目录搜索框下方新增 2.5px 朱砂阅读进度轨，随编辑器光标实时映射章节进度。
+  - **校对区与整理区层级强化**：校对标题栏新增语义化汇总徽章（松绿 `全部通过 ✓`、朱砂 `共 N 处待查`、琥珀 `已暂停` / `扫描中…`），数字计数改用 `clamp()` 自适应防多位数挤压溢出；整理工具全部补齐精炼悬停功能提示，核心高频工具（合并段内换行、去除行首缩进、添加首行缩进、繁体转简体）进一步加强左朱线、字重与卡片微投影层级。
+  - **抓取页与全局忙碌反馈**：页眉「抓取」标签在任务运行中亮起琥珀呼吸指示点，底部任务栏同步呈现柔和忙碌渐变背景；来源分段切换补充轻量图标；Pixiv/cool18 状态条直接展示 `代理` / `直连` 微胶囊并悬停显示完整代理地址；链接识别预览条升级为柔和浅底胶囊态，cool18 多行输入按 `Ctrl+Enter` 自动切换为「按列表批量」模式；全部新增视觉元素均补齐深/浅高对比度轮廓与可读性守护。
+- **交互 Bug 修复与运行可靠性加固**：
+  - 修复 `panel-webview.js` 与 `panel.js` 链接预览异步竞态：为 `scrapePreview` 引入递增 `reqId`，在用户清空输入或继续输入后静默丢弃过期回包，不再回弹覆盖默认提示；目录项因文档外部变更跳转越界时给出状态栏提示并立即触发目录自动刷新；后台扫描进行中同步禁用校对卡片内左右跳转箭头防误触。
+  - 修复 `commands/scrape.js` `pixivSetCookie` 拒绝冒号后无空格的 `Cookie:PHPSESSID=...` 粘贴格式的问题，与 `pixiv/fetcher.js` 统一规范剥离前导 `Cookie:` 头。
+  - 加固命令层并发与异常护栏：`commands/navigation.js` `check` 在 `await ensureVisibleEditor` 切回可见编辑器后复核文档版本与行号范围防过期跳转；`commands/organize.js` `fullwidthToHalfwidth` 与 `commands/files.js` `renameFile` 补齐防双击重入锁，`renameFile` 改名成功后若重新打开新文件异常给出清晰警告而非未处理拒绝对话框；`t2sFile` 确认预览遇并发写回锁时同步清理旧预览标签防止空壳 Diff 残留。
+- **cool18 与 Pixiv 抓取效果深度审查与修复（基于 478 条 cool18 线上标题与 12 组多语种 Pixiv 系列实测）**：
+  - **cool18**：修复 `【书名】【1-15集完结】` 双括号被 `extractExplicitBookTitle` 与 `buildMergedName` 误将范围括号当书名且丢失区间与完结判定的问题（同时保护 `【1984】` 等纯数字真书名）；修复 `1-50完pointkick` 紧贴裸作者漏判 `【完】`、`山谷往事（20 完结最终章）` 无括号书名残留脏尾以及 `第一册完结第二册半本` 误判全书完结的缺陷；`filterFollowupChapters` 补齐 `BE/HE/GE/终章/IF篇` 续更关键词识别；`parseEntries` 支持同行空格/逗号/顿号/分号分隔多个裸帖子 ID 并去重。
+  - **Pixiv**：修复 `render.js` 在 `[[emphasismark:[b:...\n...] > •]]` 跨行嵌套与跨行 `[chapter:...\n...]` 标记下源码泄露的缺陷（将 `rb`/`emphasismark` 纳入多轮剥离循环并支持跨行安全还原）；增强 `dedupeChapterPayload` 支持反向卷前缀消重（正文首行比网页标题多卷前缀时保留完整正文首行）、开篇独立 `プロローグ` 后续已含同题章头免顶部双写、以及 20 字以上超长裸书名前缀遇简洁正文首行取简洁头；`CHAPTER_MARK_RE` 与 `chapters.js`/`transforms.js` 同步支持 `序　章`、破折号书名前缀（`小說-書名-第一章`）、`Chapter:PROLOGUE` / `Chapter1-01`、三层连写（`第一部：第一章：第一話`）按大章自动分组、紧贴无「第」字细话的 `Chapter1-01` 自动分卷升格、无括号 `完 待續....` 章尾落款过滤，以及同号 `前編/後編` 与 `①/②/🈡` 拆发章节豁免重复误报；`parseInput` 同步支持同行多裸作品 ID；`zh-convert.js` 补充实测漏转 `乾扁` → `干扁`。
+- **扩充多站离线测试样本与回归覆盖**：
+  - 新增 2 份 cool18 fixtures（`c18-bracket-range-and-ends.html`、`c18-be-ending-tree.json`）与 2 组 Pixiv 多语种系列 fixtures（`series_cn_multiline_marks_and_rev_vol`、`series_jp_en_multilayer_and_parts`），并在 `site-samples.test.js`、`commands.test.js`、`panel-host.test.js`、`panel.test.js` 补齐跨行嵌套标记、多裸 ID、`Cookie:` 无空格、防重入锁、版本复核、预览 `reqId` 防竞态及全部新 UI 视觉层级回归测试；全量测试扩充至 1,983 项断言全部通过，接线审计全部通过。
+
 ## 0.20.28
 
 - **朱墨工作台 UI 视觉层级与交互全面升级**：
