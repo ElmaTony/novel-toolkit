@@ -278,8 +278,12 @@ function registerScrapeCommands({ reg, panel, scrape }) {
       return vscode.window.showErrorMessage('Cookie 不能包含换行或控制字符，请只粘贴单行 PHPSESSID 或 Cookie 内容');
     }
     if (trimmed.toUpperCase() === 'CLEAR') {
-      await scrape.setCookie('');
-      vscode.window.showInformationMessage('已清除私密存储中的 Pixiv Cookie');
+      const clearRes = await scrape.setCookie('');
+      if (clearRes && clearRes.hasLegacyPlaintext && typeof vscode.window.showWarningMessage === 'function') {
+        vscode.window.showWarningMessage('已清除私密存储中的 Pixiv Cookie，但设置中仍有明文 Cookie 兜底生效；如需彻底清除，请到设置里删除 novelToolkit.pixivCookie / pixivNovel.cookie');
+      } else {
+        vscode.window.showInformationMessage('已清除私密存储中的 Pixiv Cookie');
+      }
       panel.postScrapeState();
       return;
     }

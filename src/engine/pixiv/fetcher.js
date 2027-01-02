@@ -177,7 +177,10 @@ class Fetcher {
             throw new PixivError('network', '已取消', { url });
           }
           if (netErr && (netErr.isConfigError || netErr.noRetry)) {
-            throw new PixivError('network', netErr.message, { url });
+            const pErr = new PixivError('network', netErr.message, { url });
+            if (netErr.isConfigError) pErr.isConfigError = true;
+            if (netErr.noRetry) pErr.noRetry = true;
+            throw pErr;
           }
           if (attempt >= this.maxRetries) {
             throw new PixivError('network', `网络失败: ${netErr ? netErr.message : 'HTTP ' + res.status}`, { url });

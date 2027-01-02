@@ -119,9 +119,9 @@ function buildMergedName(items) {
 
   const STATUS_BRACKET_RE = /^(?:全文完|完结|完結|完本|未完结|未完結|连载中?|連載中?|精校版?|未删减|未刪減|全本|全集|合集|补完|補完|首发|首發|原创|原創|转载|轉載|重贴|重貼|失效重贴|失效重貼|补档|補檔)$/;
   const INCOMPLETE_RE = /(?:未完结|未完結|未完|没完结|沒完結|没有完结|沒有完結|尚未完结|尚未完結|未曾完结|未曾完結|连载中|連載中|完结了\s*[？?]|完結了\s*[？?]|完本了吗|完本了嗎|非全本|不全本|求全本|(?:第\s*[0-9０-９一二三四五六七八九十百两兩壹贰貳叁參肆伍陆陸柒捌玖拾]{1,6}\s*[卷巻部集篇]|卷\s*[0-9０-９一二三四五六七八九十]{1,4}|[上中前][卷巻部篇])\s*完(?:[结結])?(?=\s*[）)\]】]|$|\s)|(?:(?:BE|HE|GE|TE|NE|真|假|双|完美|隐藏|隱藏|大)?[结結]局|完[结結]|[终終]章|\d+\s*[终終])\s*[（(\[]?\s*[上中前](?=\s*[）)\]】]|$))/i;
-  const COMPLETE_RE = /(\d+\s*完[）)])|[（(]\s*(?:\d{1,4}\s*[终終](?:\s*[下后後])?|完|全|全集|完结|完結|完本|(?:BE|HE|GE|TE|NE|真|完美|隐藏|隱藏)?[结結]局(?:\s*[下后後])?)\s*[）)]|【\s*(?:完|全|全集|完结|完結|完本)\s*】|［\s*(?:完|全|全集|完结|完結|完本)\s*］|\[\s*(?:完|全|全集|完结|完結|完本)\s*\]|】\s*(?:[下后後]\s*)?完(?![美成全整善备])|(?:\d+\s*[-~～]\s*\d+\s*|\d+\s*)完(?:\s|$|[）)\]】［])|[-~～至到]\s*(?:完结|完結|完本|完)(?=[）)\]】]|$|\s)|完[）)]|[章节節回部集话話]\s*完\s*$|(?<![未没沒不非])(?:全文完|大结局|大結局|完结|完結|完本|全一帖)(?![了吗嗎么嘛？?])|(?<![非不求无無没沒未])全本(?![了吗嗎么嘛？?])/i;
+  const COMPLETE_RE = /(\d+\s*完[）)])|[（(]\s*(?:\d{1,4}\s*[终終](?:\s*[下后後])?|完|全|全集|完结|完結|完本|(?:BE|HE|GE|TE|NE|真|完美|隐藏|隱藏)?[结結]局(?:\s*[下后後])?)\s*[）)]|【\s*(?:完|全|全集|完结|完結|完本)\s*】|［\s*(?:完|全|全集|完结|完結|完本)\s*］|\[\s*(?:完|全|全集|完结|完結|完本)\s*\]|】\s*(?:[下后後]\s*)?完(?![美成全整善备])|(?:\d+\s*[-~～]\s*\d+\s*|\d+\s*)完(?:\s|$|[）)\]】［]|(?=(?:作[\s\u3000]*[者家]|作[:：]|译[\s\u3000]*者|譯[\s\u3000]*者|翻[\s\u3000]*译|翻[\s\u3000]*譯|原[\s\u3000]*著|by\b)))|[-~～至到]\s*(?:完结|完結|完本|完)(?=[）)\]】]|$|\s)|完[）)]|[章节節回部集话話]\s*完\s*$|(?<![未没沒不非])(?:全文完|大结局|大結局|完结|完結|完本|全一帖)(?![了吗嗎么嘛？?])|(?<![非不求无無没沒未])全本(?![了吗嗎么嘛？?])/i;
   const complete = items.some((it) => {
-    const tStr = String((it && it.t && it.t.title) || '');
+    const tStr = foldFW(String((it && it.t && it.t.title) || ''));
     if (INCOMPLETE_RE.test(tStr)) return false;
     const tStatus = tStr
       .replace(/【([^】]+)】/g, (full, inner) => ((inner.trim() === '完' || STATUS_BRACKET_RE.test(inner.trim())) ? full : '【】'))
@@ -186,6 +186,37 @@ function buildMergedName(items) {
     const lastPt = dotPoints[dotPoints.length - 1];
     tag = '【' + firstPt.raw + '-' + lastPt.raw + '】';
   } else if (starts.length && ends.length) {
+    // 若包含多个显式正卷（vol >= 1）且后卷从较小编号重新起编（如卷1:1-59 + 卷2:1-22），标为【1.1-2.22】避免漏标后续卷
+    const volRangeMap = new Map();
+    for (const it of rangeItems) {
+      if (!it || !it.key) continue;
+      const v = it.key[0];
+      const st = it.cover ? it.cover.a : it.key[1];
+      const ed = it.key[4] || (it.cover ? it.cover.b : it.key[1]);
+      if (!Number.isInteger(v) || v < 1 || v >= EXTRA_VOL) continue;
+      if (!Number.isInteger(st) || st < 0 || st >= 1e8 || !Number.isInteger(ed) || ed <= 0 || ed >= 1e8) continue;
+      const rec = volRangeMap.get(v) || { min: Infinity, max: -Infinity };
+      if (st < rec.min) rec.min = st;
+      if (ed > rec.max) rec.max = ed;
+      volRangeMap.set(v, rec);
+    }
+    const sortedVols = [...volRangeMap.keys()].sort((a, b) => a - b);
+    let restartedMultiVol = false;
+    if (sortedVols.length >= 2) {
+      for (let vi = 1; vi < sortedVols.length; vi++) {
+        const prevVol = volRangeMap.get(sortedVols[vi - 1]);
+        const curVol = volRangeMap.get(sortedVols[vi]);
+        if (curVol.min <= prevVol.max) {
+          restartedMultiVol = true;
+          break;
+        }
+      }
+    }
+    if (restartedMultiVol) {
+      const firstV = sortedVols[0];
+      const lastV = sortedVols[sortedVols.length - 1];
+      tag = '【' + firstV + '.' + volRangeMap.get(firstV).min + '-' + lastV + '.' + volRangeMap.get(lastV).max + '】';
+    } else {
     let minStart = starts[0];
     for (let i = 1; i < starts.length; i++) if (starts[i] < minStart) minStart = starts[i];
     // 若首个正卷帖为纯卷主帖（如“第1-2卷”不含章号）且正文实含更早章号（如第1章），向下修正 minStart 避免合集名错标【4-23】
@@ -202,6 +233,7 @@ function buildMergedName(items) {
     let maxEnd = ends[0];
     for (let i = 1; i < ends.length; i++) if (ends[i] > maxEnd) maxEnd = ends[i];
     tag = '【' + minStart + '-' + maxEnd + '】';
+    }
   } else {
     tag = '【1-' + items.length + '】';
   }
@@ -412,6 +444,7 @@ class Cool18Core {
       const seen = new Set();
       const queued = new Set();
       const fetchedChildTrees = new Map();
+      const deferredTrees = new Map(); // 种子自带明确书名时暂缓拉取未校验主帖的跟帖树，待确认同书或主帖抓取失败后再回补
       let visitedPages = 0; // 包含重复与失败页，避免去重绕过访问上限
       let rootBook = '';
       let seedExplicitBook = '';
@@ -459,9 +492,16 @@ class Cool18Core {
         const treeTid = thread.rootTid || currentTid;
         const treeKey = treeTid ? tidKey(board, treeTid) : '';
         const isRootPost = !!(treeTid && currentTid && String(currentTid) === String(treeTid));
+        const deferUntilRootVerified = !!(seedExplicitBook && thread.rootTid && currentTid && !isRootPost && !seen.has(treeKey));
         if (thread.rootTid && currentTid && !isRootPost && !seen.has(treeKey)) {
           const rootUrl = boardBase(board) + thread.rootTid;
           enqueue({ url: rootUrl, via: '', base: null, offset: 0, span: 1, vol: 0, isRootBacktrack: true, source: 'rootBacktrack' }, true);
+        }
+        if (deferUntilRootVerified && thread.hasChildList && treeKey) {
+          if (!deferredTrees.has(treeKey)) {
+            deferredTrees.set(treeKey, { board, treeTid, currentTid, currentUrl, thread });
+          }
+          return merged;
         }
         if (thread.hasChildList && treeKey) {
           let cached = fetchedChildTrees.get(treeKey);
@@ -545,6 +585,35 @@ class Cool18Core {
           } else {
             this.log('[失败] ' + url + ': ' + e.message);
             failed.push({ url, error: e.message });
+            // 若反查主帖失败（如主帖已被删），仍可兜底拉取暂缓的跟帖树以抢救同书其他续章
+            if (item.isRootBacktrack && curKey && deferredTrees.has(curKey)) {
+              const def = deferredTrees.get(curKey);
+              deferredTrees.delete(curKey);
+              try {
+                const rawTree = await this.fetchPage(boardChildListBase(def.board) + def.treeTid, {
+                  proxy: this.proxy,
+                  retries: Math.min(2, this.maxRetries),
+                  signal,
+                  log: this.log,
+                  referer: def.currentUrl,
+                });
+                const filtered = filterFollowupChapters(rawTree, {
+                  tid: def.currentTid,
+                  rootTid: def.thread.rootTid,
+                  title: def.thread.title,
+                  author: def.thread.author,
+                  uid: def.thread.uid,
+                });
+                if (filtered.links.length) {
+                  this.log('[跟帖续章] 主帖不可访问，兜底筛选出 ' + filtered.links.length + ' 个同书续更子帖');
+                  for (const lk of filtered.links) {
+                    enqueue({ url: boardBase(lk.board || def.board) + lk.tid, via: lk.text, base: null, offset: 0, span: 1, vol: 0, source: 'childTree' });
+                  }
+                }
+              } catch (childErr) {
+                if ((signal && signal.aborted) || /已取消/.test(childErr.message)) { this.log('[停止] 保存已抓内容'); break; }
+              }
+            }
           }
           continue;
         }
@@ -557,6 +626,7 @@ class Cool18Core {
             rootBook = candidateBook;
           }
         } else if (item.isRootBacktrack) {
+          if (curKey) deferredTrees.delete(curKey);
           // 仅当种子帖自带明确括号书名（如借楼回复的独立小说《红楼一梦》），且反查到的主帖也有无关明确书名时，才拦截跨书主帖并阻断扩散
           if (seedExplicitBook && explicitTitle && !isRelatedBook(seedExplicitBook, explicitTitle)) {
             this.log('[跳过跨书主帖] tid=' + (tm ? tm[1] : '') + ' 《' + explicitTitle + '》（与种子书《' + seedExplicitBook + '》无关，已阻断回溯扩散）');
@@ -831,6 +901,8 @@ function findGaps(items) {
     const vol = it.cover.vol;
     const a = it.key[1];
     let b = it.key[4] || it.key[1];
+    // 跨卷小数点区间（如 1.10-2.5 产生 a=10, b=5）在本卷至少覆盖起始章 a，防止 b < a 导致漏计起始章
+    if (b < a) b = a;
     // 若该帖为目录索引帖或含多章的主帖（标题标示区间且含多条帖内/跟帖链接，且同卷存在落在该区间内的分章帖）：
     // 先将 b 收缩为 a 避免纯目录帖掩盖缺章，再补充正文中真实存在的章号（< 首个子帖起始章）避免多章主帖误报缺章
     const branchLinks = Math.max(it.t && Array.isArray(it.t.links) ? it.t.links.length : 0, it.childCount || 0);

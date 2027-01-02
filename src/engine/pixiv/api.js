@@ -110,7 +110,6 @@ class Api {
       const minOrder = Math.min(...positiveOrders);
       if (lastOrder && minOrder >= lastOrder) break;
       if (minOrder <= 1) break;
-      if (page.length < 30 && (!meta.publishedContentCount || seenIds.size >= meta.publishedContentCount)) break;
       lastOrder = minOrder;
     }
     collected.sort((a, b) => a.order - b.order);

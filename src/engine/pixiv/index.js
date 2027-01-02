@@ -112,6 +112,7 @@ function dedupeChapterPayload(headLine, novelTitle, renderedText, seriesTitle = 
     if (kHead && kHead.length >= 4 && !isBareChapOnly(kHead) && kf.startsWith(kHead) && lineText.length <= 80) return true;
     return false;
   };
+  const BARE_CHAP_WITH_SUBTITLE_RE = new RegExp('^\\s*(?:[\\[【（(]\\s*)?第\\s*[' + PIXIV_NUM_CHARS + ']{1,9}\\s*[章节節卷巻回部集话話幕篇](?:\\s*[\\]】）)])?(?:\\s*[：:·・—–\\-「『《【（(]|\\s+\\S)');
   const kFirst = looseKey(firstBodyLine);
   // 正文首行写系列书名、次行写与 headLine 重复的卷/章名（如「智能戒指\n\n第一卷 设局」）时联合消重，避免双卷/双章头
   const kSeries = seriesTitle ? looseKey(seriesTitle) : '';
@@ -135,6 +136,33 @@ function dedupeChapterPayload(headLine, novelTitle, renderedText, seriesTitle = 
         return restAfterSecond ? (headLine + '\n\n' + restAfterSecond) : headLine;
       }
     }
+  }
+  // 正文首行为独立大章/装饰书名头（如「第一章 特例措置」或「〝WORLDSKIP▶WORLDSTEP〟」），次非空行与本话标题 headLine 重复时，直接保留正文双层结构（贴左去缩进），避免顶部重复硬插 headLine 导致倒置双写
+  if (restBody && firstBodyLine.length <= 60 && !/[。；]/.test(firstBodyLine)) {
+    const nl2 = restBody.indexOf('\n');
+    const secondLine = (nl2 >= 0 ? restBody.slice(0, nl2) : restBody).trim();
+    const restAfterSecond = nl2 >= 0 ? restBody.slice(nl2 + 1).replace(/^\n+/, '') : '';
+    const secondMatches = !!(secondLine && (
+      normHead(secondLine) === normHead(headLine) ||
+      (CHAPTER_MARK_RE.test(secondLine) && normHead(secondLine) === normHead(novelTitle)) ||
+      matchesStrippedChap(secondLine)
+    ));
+    if (secondMatches) {
+      const hadBlankBetween = nlIdx >= 0 && /^\n/.test(bodyTrimmedStart.slice(nlIdx + 1));
+      const joinedHeads = firstBodyLine + (hadBlankBetween ? '\n\n' : '\n') + secondLine;
+      return restAfterSecond ? (joinedHeads + '\n\n' + restAfterSecond) : joinedHeads;
+    }
+  }
+  // 网页标题是裸章号（如「第一章」），正文首行是带副标题的同号章（如「第一章 命运的开端」）→ 保留更完整的正文首行并贴左
+  if (isBareChapOnly(kHead) && restBody && firstBodyLine.length <= 60 && !/[。；]/.test(firstBodyLine) &&
+      CHAPTER_MARK_RE.test(firstBodyLine) && kFirst.startsWith(kHead) && kFirst.length > kHead.length &&
+      BARE_CHAP_WITH_SUBTITLE_RE.test(firstBodyLine)) {
+    return firstBodyLine + '\n\n' + restBody;
+  }
+  // 网页标题等于纯系列书名且不含章节号，而正文首行自带标准章节标题（如「第一章：身世之謎」）→ 采用正文首行防与「第1话 <系列名>」撞车
+  if (!CHAPTER_MARK_RE.test(novelTitle) && kSeries && looseKey(novelTitle) === kSeries && restBody &&
+      firstBodyLine.length <= 60 && !/[。；]/.test(firstBodyLine) && CHAPTER_MARK_RE.test(firstBodyLine)) {
+    return firstBodyLine + '\n\n' + restBody;
   }
   if (matchesStrippedChap(firstBodyLine)) {
     // 保留含卷/书名前缀或规范数字格式的完整 headLine，去掉正文首行重复标题及其紧随空行
@@ -643,7 +671,7 @@ class PixivCore {
         if (rendered.unknown.length) this.log(`未识别标记(${ch.id}): ${rendered.unknown.join(' ')}`);
         this.writer.saveManifest({ checkpoint: true });
       } catch (e) {
-        if (e.kind === 'auth') throw e; // finally 会持久化已完成章节
+        if (e.kind === 'auth' || e.isConfigError) throw e; // finally 会持久化已完成章节
         if (ctx.signal && ctx.signal.aborted) { this.log('已取消（已保存完成章节，可再次运行续传）'); break; }
         failures.push({ id: ch.id, title: ch.title || '', kind: e.kind || 'error', message: e.message });
         this.log(`章节 ${ch.id} 失败(${e.kind}): ${e.message}`);
@@ -780,7 +808,7 @@ class PixivCore {
           if (knownSeries && Array.isArray(knownSeries.files)) {
             knownSeries.files.forEach((f) => f && f.id && covered.add(String(f.id)));
           }
-          if (e.kind === 'auth') throw e;
+          if (e.kind === 'auth' || e.isConfigError) throw e;
           if (ctx.signal && ctx.signal.aborted) break;
           failures.push(`系列 ${sid}: ${e.message}`);
         }
@@ -795,7 +823,7 @@ class PixivCore {
           const nr = await this.downloadNovel(nid, novelCtx);
           if (!nr.skippedFailedSeries) novelResults.push(nr);
         } catch (e) {
-          if (e.kind === 'auth') throw e;
+          if (e.kind === 'auth' || e.isConfigError) throw e;
           if (ctx.signal && ctx.signal.aborted) break;
           failures.push(`单篇 ${nid}: ${e.message}`);
         }
@@ -906,7 +934,7 @@ class PixivCore {
           this.log(`《${entry.title}》无更新（${oldCount} 章）`);
         }
       } catch (e) {
-        if (e.kind === 'auth') throw e;
+        if (e.kind === 'auth' || e.isConfigError) throw e;
         if (ctx.signal && ctx.signal.aborted) break;
         failures.push(`检查《${entry.title}》失败: ${e.message}`);
         this.log(failures[failures.length - 1]);
@@ -926,7 +954,7 @@ class PixivCore {
         else if (t.type === 'user') results.push(await this.downloadUser(t.id, ctx));
         else results.push(await this.downloadNovel(t.id, ctx));
       } catch (e) {
-        if (e.kind === 'auth') throw e;
+        if (e.kind === 'auth' || e.isConfigError) throw e;
         if (ctx.signal && ctx.signal.aborted) break;
         failures.push({ target: t, kind: e.kind || 'error', message: e.message });
         this.log(`目标 ${t.type} ${t.id} 失败(${e.kind}): ${e.message}`);

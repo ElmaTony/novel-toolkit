@@ -382,5 +382,97 @@
         "xRestrict": 0
       }
     }
+  },
+  "series_jp_superchap_and_closing": {
+    "meta": {
+      "id": "97007",
+      "title": "神祇草紙",
+      "userId": "507",
+      "userName": "日轻作者乙",
+      "publishedContentCount": 3,
+      "isConcluded": true,
+      "latestNovelId": "970073",
+      "lastPublishedContentTimestamp": 1767200000
+    },
+    "contents": [
+      { "id": "970073", "title": "第三話", "textLength": 80, "series": { "contentOrder": 3, "viewableType": 3 } },
+      { "id": "970072", "title": "第二話　会談と実務", "textLength": 100, "series": { "contentOrder": 2, "viewableType": 3 } },
+      { "id": "970071", "title": "第一話　山道の社務所", "textLength": 120, "series": { "contentOrder": 1, "viewableType": 3 } }
+    ],
+    "novels": {
+      "970071": {
+        "id": "970071",
+        "title": "第一話　山道の社務所",
+        "userId": "507",
+        "userName": "日轻作者乙",
+        "content": "第一章　特例措置\n第一話　山道の社務所\n\nプロローグに、いいねありがとうございます！\n\u200b　\n\n⸻\n\n✿\n\n杉木立の参道に風が吹き抜けた。",
+        "tags": { "tags": [{ "tag": "小説" }] },
+        "createDate": "2027-01-01T10:00:00+09:00",
+        "wordCount": 90,
+        "xRestrict": 0
+      },
+      "970072": {
+        "id": "970072",
+        "title": "第二話　会談と実務",
+        "userId": "507",
+        "userName": "日轻作者乙",
+        "content": "第一章　特例措置\n\n　第二話　会談と実務\n\n[[rb:星辰 > ]]の光の下、[[jumpuri:設定資料 > https://example.com/set]を参照した。\n[pixivimage:111] [pixivimage:222]   [newpage]   \n会議は静かに幕を開けた。",
+        "tags": { "tags": [{ "tag": "小説" }] },
+        "createDate": "2027-01-01T11:00:00+09:00",
+        "wordCount": 90,
+        "xRestrict": 0
+      },
+      "970073": {
+        "id": "970073",
+        "title": "第三話",
+        "userId": "507",
+        "userName": "日轻作者乙",
+        "content": "第三話　決着の朝\n\n長い夜が明け、すべてに決着がついた。\n\n【第一章 特例措置 了】\n\n第一章：第三話「決着の朝」――完",
+        "tags": { "tags": [{ "tag": "小説" }] },
+        "createDate": "2027-01-01T12:00:00+09:00",
+        "wordCount": 80,
+        "xRestrict": 0
+      }
+    }
+  },
+  "series_tw_title_dedupe_and_zh": {
+    "meta": {
+      "id": "98008",
+      "title": "星月旅途",
+      "userId": "508",
+      "userName": "繁中作者戊",
+      "publishedContentCount": 2,
+      "isConcluded": false,
+      "latestNovelId": "980082",
+      "lastPublishedContentTimestamp": 1767210000
+    },
+    "contents": [
+      { "id": "980082", "title": "第二章 荒原微光", "textLength": 100, "series": { "contentOrder": 2, "viewableType": 3 } },
+      { "id": "980081", "title": "星月旅途", "textLength": 120, "series": { "contentOrder": 1, "viewableType": 3 } }
+    ],
+    "novels": {
+      "980081": {
+        "id": "980081",
+        "title": "星月旅途",
+        "userId": "508",
+        "userName": "繁中作者戊",
+        "content": "第一章：啟程\n\n師生仍在討論著今天的測驗，他右手拇指抵著書角，將魔力集中於右手，原本覆蓋於地面上的冰霜與讓地面覆蓋一層水的法陣相映。",
+        "tags": { "tags": [{ "tag": "繁體中文" }] },
+        "createDate": "2027-01-01T13:00:00+09:00",
+        "wordCount": 90,
+        "xRestrict": 0
+      },
+      "980082": {
+        "id": "980082",
+        "title": "第二章 荒原微光",
+        "userId": "508",
+        "userName": "繁中作者戊",
+        "content": "書架上擺放著幾本論著與兩人合著《史論》，眾人議論著遠方的遺蹟，靜靜凝望夜空。",
+        "tags": { "tags": [{ "tag": "繁體中文" }] },
+        "createDate": "2027-01-01T14:00:00+09:00",
+        "wordCount": 60,
+        "xRestrict": 0
+      }
+    }
   }
 }

@@ -20,12 +20,13 @@ function renderContent(raw, opts = {}) {
   };
   text = text.replace(/\[\[jumpuri:([^\[\]>＞]+?)\s*[>＞]\s*([^\[\]\s]+)\s*\]\]/gi, (m, label, url) => formatJumpUri(label, url));
   text = text.replace(/\[\[jumpuri:([^\n>＞]+?)\s*[>＞]\s*(https?:\/\/[^\[\]\s]+)\s*\]\]/gi, (m, label, url) => formatJumpUri(label.replace(/\]+$/, ''), url));
+  text = text.replace(/\[\[jumpuri:([^\[\]>＞\n]+?)\s*[>＞]\s*(https?:\/\/[^\[\]\s]+)\s*\]/gi, (m, label, url) => formatJumpUri(label, url));
   text = text.replace(/\[\[jumpuri:([^\[\]:>＞]+):([^\[\]>＞]+)\]\]/gi, (m, label, url) => formatJumpUri(label, url));
   text = text.replace(/\[jumpuri:([^\[\]>＞]+?)\s*[>＞]\s*([^\[\]\s]+)\s*\]/gi, (m, label, url) => formatJumpUri(label, url));
   text = text.replace(/\[jumpuri:([^\n>＞]+?)\s*[>＞]\s*(https?:\/\/[^\[\]\s]+)\s*\]/gi, (m, label, url) => formatJumpUri(label.replace(/\]+$/, ''), url));
   text = text.replace(/\[jumpuri:([^\[\]:>＞]+):([^\[\]>＞]+)\]/gi, (m, label, url) => formatJumpUri(label, url));
-  text = text.replace(/\[pixivimage:\s*(\d+)(?:-(\d+))?\](?=([^\r\n\s]?))/gi, (m, id, page, after) => `［插图］https://www.pixiv.net/artworks/${id}${page ? '（P' + page + '）' : ''}${after ? '\n' : ''}`);
-  text = text.replace(/\[uploadedimage:\s*(\d+(?:-\d+)?)\](?=([^\r\n\s]?))/gi, (m, rawId, after) => {
+  text = text.replace(/\[pixivimage:\s*(\d+)(?:-(\d+))?\](?:[ \t]+(?=\[(?:pixivimage|uploadedimage):))?(?=([^\r\n\s]?))/gi, (m, id, page, after) => `［插图］https://www.pixiv.net/artworks/${id}${page ? '（P' + page + '）' : ''}${after ? '\n' : ''}`);
+  text = text.replace(/\[uploadedimage:\s*(\d+(?:-\d+)?)\](?:[ \t]+(?=\[(?:pixivimage|uploadedimage):))?(?=([^\r\n\s]?))/gi, (m, rawId, after) => {
     const baseId = rawId.split('-')[0];
     const entry = embeddedImages && (embeddedImages[rawId] || embeddedImages[baseId]);
     const urls = entry && entry.urls && typeof entry.urls === 'object' ? entry.urls : null;
@@ -43,9 +44,14 @@ function renderContent(raw, opts = {}) {
   const INLINE_BI_RE = /\[(?:b|i):((?:[^\[\]\n]|\[(?![a-zA-Z][a-zA-Z0-9_]*:)[^\[\]\n]*\])*)\]/gi;
   const CHAPTER_TAG_RE = /\[chapter:((?:[^\[\]\n]|\[(?![a-zA-Z][a-zA-Z0-9_]*:)[^\[\]\n]*\])*)\]/gi;
   text = text.replace(INLINE_BI_RE, '$1').replace(CHAPTER_TAG_RE, '$1');
-  text = text.replace(/\[\[rb:([^>＞\[\]]+)[>＞]([^\[\]]+)\]\]/gi, (m, base, ruby) => (rubyKeep ? `${base.trim()}（${ruby.trim()}）` : base.trim()));
-  text = text.replace(/\[\[rb:([^>＞\[\]\n]+?)[>＞]([^\[\]\n]+?)\]/gi, (m, base, ruby) => (rubyKeep ? `${base.trim()}（${ruby.trim()}）` : base.trim()));
-  text = text.replace(/\[rb:([^>＞\[\]]+)[>＞]([^\[\]]+)\]/gi, (m, base, ruby) => (rubyKeep ? `${base.trim()}（${ruby.trim()}）` : base.trim()));
+  const formatRuby = (base, ruby) => {
+    const b = String(base || '').trim();
+    const r = String(ruby || '').trim();
+    return rubyKeep && r ? `${b}（${r}）` : b;
+  };
+  text = text.replace(/\[\[rb:([^>＞\[\]]+)[>＞]([^\[\]]*)\]\]/gi, (m, base, ruby) => formatRuby(base, ruby));
+  text = text.replace(/\[\[rb:([^>＞\[\]\n]+?)[>＞]([^\[\]\n]+?)\]/gi, (m, base, ruby) => formatRuby(base, ruby));
+  text = text.replace(/\[rb:([^>＞\[\]]+)[>＞]([^\[\]]*)\]/gi, (m, base, ruby) => formatRuby(base, ruby));
   text = text.replace(/\[\[emphasismark:([^>＞\[\]\n]+?)[>＞]([^\[\]\n]+?)\]\]/gi, (m, base) => base.trim());
   text = text.replace(/\[\[emphasismark:([^>＞\[\]\n]+?)[>＞]([^\[\]\n]+?)\]/gi, (m, base) => base.trim());
   text = text.replace(/\[emphasismark:([^>＞\[\]\n]+?)[>＞]([^\[\]\n]+?)\]/gi, (m, base) => base.trim());
@@ -59,8 +65,10 @@ function renderContent(raw, opts = {}) {
   }
   text = text.replace(/\[chapter:((?:[^\[\]\n]|\[[^\[\]\n]*\])*)\]/gi, (m, t) => t);
   text = text.replace(/\[jump:\s*(\d+)\]/gi, (m, page) => `[→第${page}页]`);
-  text = text.replace(/^\n*\[newpage\]\n*/i, () => (pageSeparator ? `${pageSeparator}\n\n` : ''));
-  text = text.replace(/\n*\[newpage\]\n*/gi, () => (pageSeparator ? `\n\n${pageSeparator}\n\n` : '\n\n'));
+  text = text.replace(/^\n*[ \t]*\[newpage\][ \t]*\n*/i, () => (pageSeparator ? `${pageSeparator}\n\n` : ''));
+  text = text.replace(/\n*[ \t]*\[newpage\][ \t]*\n*/gi, () => (pageSeparator ? `\n\n${pageSeparator}\n\n` : '\n\n'));
+  // 独立成行的纯零宽不可见字符（如 U+200B）归一化为空行，避免落盘后残留不可见字符触发标点短行误报
+  text = text.replace(/^[ \t\u00a0\u3000\u2003\u200B-\u200D\u2060\uFEFF]*[\u200B-\u200D\u2060\uFEFF][ \t\u00a0\u3000\u2003\u200B-\u200D\u2060\uFEFF]*$/gm, '');
 
   // 未知标记：ASCII 词（含单字母）+ 冒号 → 原样保留并上报（豁免常见 URI 协议，防误报链接）
   const seen = new Set();

@@ -24,13 +24,14 @@ function isSeparatorLine(text) {
   return t !== '' && !WORDISH_RE.test(t);
 }
 
-// 整行只有省略号（……）、双破折号（——）或装饰性场景分隔符（如 ＊ / ※ / ◇ / ★ / ◾︎）是正常排版，不算合并残留短行；缩进一并放行
+// 整行只有省略号（……）、双/长破折号（——/⸻）或装饰性场景分隔符（如 ＊ / ※ / ◇ / ★ / ◾︎ / ✿）是正常排版，不算合并残留短行；纯零宽不可见字符行也不报标点短行
 const ELLIPSIS_ONLY_RE = /^[\s\u2026]+$/;
-const DECOR_DIVIDER_RE = /^[\s*＊※★☆◆◇■□●○▲△▼▽▪▫◼◻◾◽✦✧❖§━─═♡♥♪♫♣♠♦\uFE0E\uFE0F]+$/;
-const DASH_DIVIDER_RE = /^[—–－]{2,}$/;
+const DECOR_DIVIDER_RE = /^[\s*＊※★☆◆◇■□●○▲△▼▽▪▫◼◻◾◽✦✧❖◈◉◊◯§━─═♡♥♪♫♩♬♣♠♦✿❀❁❃❇❈❉❊❋✾✽✼✻✺✹✸✷✶✵✴✳✲✱✥✤✣✢†‡❦❧❥✝✞✟✠\uFE0E\uFE0F]+$/;
+const DASH_DIVIDER_RE = /^(?:[—–―－]{2,}|[⸺⸻]+)$/;
+const ZERO_WIDTH_RE = /[\u200B-\u200D\u2060\uFEFF]/g;
 
 function isShortPunctLine(text, maxChars) {
-  const t = text.trim();
+  const t = String(text || '').replace(ZERO_WIDTH_RE, '').trim();
   if (t === '' || t.length > maxChars) {
     return false;
   }

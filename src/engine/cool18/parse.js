@@ -165,7 +165,7 @@ function isRelatedBook(bookA, bookB) {
 }
 
 function filterCool18Urls(line) {
-  return String(line || '').replace(/https?:\/\/[^\s"'<>，。；、）)】\]]+/gi, (rawUrl) => (isCool18HostUrl(rawUrl) ? rawUrl : ' '));
+  return String(line || '').replace(/https?:\/\/[^\s"'<>，。；、)）\]】]+/gi, (rawUrl) => (isCool18HostUrl(rawUrl) ? rawUrl : ' '));
 }
 
 function extractThread(page, opts = {}) {
@@ -243,11 +243,16 @@ function extractThread(page, opts = {}) {
       links.push(entry);
     }
   }
-  // 补充提取正文中未被 <a> 标签包裹的纯文本 cool18/6park 章节裸 URL（同样识别前文旧文书名避免跨书串链）
-  const BARE_URL_RE = /https?:\/\/[^\s"'<>，。；、）)】\]]+/gi;
+  // 补充提取正文中未被 <a> 标签包裹且不在 HTML 标签属性内部的纯文本 cool18/6park 章节裸 URL（同样识别前文旧文书名避免跨书串链）
+  const tagRanges = [];
+  for (const tmTag of cleanBodyHtml.matchAll(/<[^>]*>/g)) {
+    tagRanges.push([tmTag.index, tmTag.index + tmTag[0].length]);
+  }
+  const BARE_URL_RE = /https?:\/\/[^\s"'<>，。；、)）\]】]+/gi;
   for (const bm of cleanBodyHtml.matchAll(BARE_URL_RE)) {
     const pos = bm.index;
     if (anchorRanges.some(([st, ed]) => pos >= st && pos < ed)) continue;
+    if (tagRanges.some(([st, ed]) => pos >= st && pos < ed)) continue;
     const href = unescapeEntities(bm[0]);
     if (!isCool18HostUrl(href) || NON_VIEW_ACT_RE.test(href)) continue;
     const tm = href.match(TID_PARAM_RE);
@@ -418,6 +423,8 @@ function bodyToText(bodyHtml, opts = {}) {
     .replace(/<br\s*\/?>\r?\n?/gi, WRAP)
     .replace(/<\/(?:div|h[1-6]|li|blockquote)\s*>\r?\n?/gi, WRAP);
   let text = unescapeEntities(html.replace(/<\/?[a-zA-Z!/][^>]*>/g, '')).replace(/\uFFFC/g, '').replace(/\r/g, '').replace(/\n/g, WRAP);
+  // 独立成行的纯零宽不可见字符归一化为空行，避免落盘后残留幽灵字符触发标点短行误报
+  text = text.replace(/(?:^|(?<=[\x00\x01]))[ \t\u00a0\u3000\u2003\u200B-\u200D\u2060\uFEFF]*[\u200B-\u200D\u2060\uFEFF][ \t\u00a0\u3000\u2003\u200B-\u200D\u2060\uFEFF]*(?=$|[\x00\x01])/g, '');
   // 贴主编辑尾注有时紧跟末尾正文或 <br>，前置切为强段落边界避免拼进最后一段正文
   text = text.replace(POSTER_EDIT_INLINE_RE, PARA);
   // 剥除因版主编辑 <font size=...> 拼写出错残留的孤立属性碎片行（如 siz>）
@@ -726,7 +733,7 @@ function parseBoundNumber(raw) {
   return n > 0 && n <= 100000 ? n : null;
 }
 
-const LIKE_REWARD_RE = /(?:^\(\^-\^\)\s*\S[^\n]{0,30}\s+(?:给|领取了)|给\s+.+\s+(?:点[“"']?赞[”"']?支持|献上一支玫瑰花|打赏|赠送[^\n]{0,20}(?:银元|金豆|玫瑰|鲜花|高跟鞋|跑车|啤酒|咖啡|小黄人|礼物|！|!))|领取了\s*\d+(?:\.\d+)?\s*(?:金豆|银元)[^\n]{0,16}红包)/;
+const LIKE_REWARD_RE = /(?:^\(\^-\^\)\s*\S[^\n]{0,30}\s+(?:给|领取了)|给\s+.+\s+(?:点[“"']?赞[”"']?支持|献上一支玫瑰花|泡上一杯红茶|端上一碟陈皮梅|打赏|赠送[^\n]{0,20}(?:银元|金豆|玫瑰|鲜花|高跟鞋|跑车|啤酒|咖啡|小黄人|红茶|陈皮梅|礼物|！|!))|领取了\s*\d+(?:\.\d+)?\s*(?:金豆|银元)[^\n]{0,16}红包)/;
 
 // 从帖子标题/链接文字解析排序键 [卷号, 章号, 部序, tid, 章号结束]
 // 支持卷号与括号区间共存（如“第二卷 (1-5)”）、显式章区间（“第10章-第15章”/“第1-5章”）与章前卷后（“第5章（第二卷）”）
@@ -992,7 +999,7 @@ function chapterKey(text, tid) {
   //   - 若已有显式正卷号且为无章号的卷内外传/番外（如 第一卷（外传 下）），保留正卷号并置该卷末尾（chap = 1e8）保序。
   if (specialVol !== null) {
     if (!hasExplicitVol) {
-      if (specialVol === PREQUEL_VOL || chap !== null || part > 0 || /[(（]\s*(?:番外篇?|外传|外傳|后传|後傳|后记|後記|尾声|尾聲|完[结結]篇|大?[结結]局|[终終]章)\s*[)）]/.test(outsideBeforeChap)) {
+      if (specialVol === PREQUEL_VOL || chap !== null || part > 0 || /[(（]\s*(?:番外篇?|外传|外傳|后传|後傳|后记|後記|尾声|尾聲|完[结結]篇|大?[结結]局|[终終]章)(?:(?:\s*[:：·\-—–]\s*|\s+)[^()（）]{1,30})?\s*[)）]/.test(outsideBeforeChap)) {
         vol = specialVol;
       }
     } else if (hasExplicitVol && specialVol === EXTRA_VOL && chap === null) {

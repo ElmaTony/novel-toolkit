@@ -130,11 +130,16 @@ class ScrapeManager {
     if (!val) {
       // 清空 = 删除私密存储；若明文配置仍在会继续兜底，必须提示用户一并清理
       try { await this.context.secrets.delete('novelToolkit.pixivCookie'); } catch (e) { /* ignore */ }
-      this.log('Cookie 已清除。注意: 若设置里仍有明文 novelToolkit.pixivCookie / pixivNovel.cookie，它将继续兜底生效，请到设置里删除');
-      return;
+      const legacy = trim(pick(CFG().get('pixivCookie'), OLD_PIXIV().get('cookie', '')));
+      const hasLegacyPlaintext = !!legacy;
+      this.log(hasLegacyPlaintext
+        ? 'Cookie 已从私密存储清除。注意: 设置里仍有明文 novelToolkit.pixivCookie / pixivNovel.cookie 兜底生效，请到设置里删除'
+        : 'Cookie 已清除');
+      return { cleared: true, hasLegacyPlaintext };
     }
     await this.context.secrets.store('novelToolkit.pixivCookie', val);
     this.log('Cookie 已更新（' + val.length + ' 字符）');
+    return { cleared: false, hasLegacyPlaintext: false };
   }
 
   buildPixivCore(cookie) {

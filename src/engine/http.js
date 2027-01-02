@@ -137,6 +137,12 @@ function requestHttpBuffer(urlStr, opts = {}) {
         return;
       }
       activeRes = res;
+      if (proxyInfo && !isHttps && res.statusCode === 407) {
+        res.resume();
+        const err = new Error('代理认证失败: HTTP 407');
+        err.isConfigError = true;
+        return done(reject, err);
+      }
       if (acceptRedirects && REDIRECT_CODES.has(res.statusCode) && res.headers && res.headers.location) {
         res.resume();
         return done(resolve, {

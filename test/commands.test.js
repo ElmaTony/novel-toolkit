@@ -186,16 +186,19 @@ async function main() {
   await histCmds.showHistory();
   eq(historyCleared, true, 'showHistory 清空按钮正确触发 clearHistory');
 
-  // pixivSetCookie 与 extractCookie 对齐：兼容引号包裹与尾随分号的裸 PHPSESSID
+  // pixivSetCookie 与 extractCookie 对齐：兼容引号包裹与尾随分号的裸 PHPSESSID；CLEAR 且存在明文兜底时弹窗警告
   const savedCookies = [];
   let cookieInput = '';
-  let cookieErrors = [];
+  const cookieErrors = [];
+  const cookieWarnings = [];
+  const cookieInfos = [];
+  let clearReturnsLegacy = false;
   const ckCmds = {};
   const ckVs = {
     window: {
       showInputBox: async () => cookieInput,
-      showInformationMessage: async () => {},
-      showWarningMessage: async () => {},
+      showInformationMessage: async (m) => { cookieInfos.push(m); },
+      showWarningMessage: async (m) => { cookieWarnings.push(m); },
       showErrorMessage: async (m) => { cookieErrors.push(m); },
     },
   };
@@ -204,13 +207,22 @@ async function main() {
   }).registerScrapeCommands({
     reg: (n, fn) => { ckCmds[n] = fn; },
     panel: { postScrapeState() {} },
-    scrape: { setCookie: async (v) => { savedCookies.push(v); } },
+    scrape: {
+      setCookie: async (v) => {
+        savedCookies.push(v);
+        return v ? { cleared: false, hasLegacyPlaintext: false } : { cleared: true, hasLegacyPlaintext: clearReturnsLegacy };
+      },
+    },
   });
   cookieInput = '"1234567_AbcdEfgh1234567"';
   await ckCmds.pixivSetCookie();
   cookieInput = '1234567_AbcdEfgh1234567;';
   await ckCmds.pixivSetCookie();
   eq([savedCookies.length, cookieErrors.length], [2, 0], 'pixivSetCookie 接受引号包裹与尾随分号的裸 PHPSESSID，与 extractCookie 保持一致');
+  cookieInput = 'CLEAR';
+  clearReturnsLegacy = true;
+  await ckCmds.pixivSetCookie();
+  eq(cookieWarnings.some((m) => m.includes('仍有明文 Cookie 兜底生效')), true, 'pixivSetCookie 清除私密 Cookie 但仍有明文兜底时发出明确警告');
 
   console.log('===== 命令测试：通过 ' + pass + '，失败 0 =====');
 }

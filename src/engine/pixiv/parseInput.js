@@ -7,7 +7,7 @@
 const FW_DIGIT_MAP = { '０': '0', '１': '1', '２': '2', '３': '3', '４': '4', '５': '5', '６': '6', '７': '7', '８': '8', '９': '9' };
 const foldFwDigits = (s) => String(s || '').replace(/[０-９]/g, (c) => FW_DIGIT_MAP[c]);
 const LINK_RE = /(?<![a-zA-Z0-9_-])(?:novel\/series\/(\d+)|novel\/show\.php\?(?:[^?#\s"'<>]*?&)?id=(\d+)|novel\/(\d+)|(?:users|member)\.php\?(?:[^?#\s"'<>]*?&)?id=(\d+)|users\/(\d+))|(?:pixiv\.net\/(?:[a-z]{2}\/)?|(?<=^|\s)\/)n\/(\d+)(?![a-zA-Z0-9_-])|(?:pixiv\.net\/(?:[a-z]{2}\/)?|(?<=^|\s)\/)u\/(\d+)(?![a-zA-Z0-9_-])/gi;
-const FULL_URL_RE = /https?:\/\/[^\s"'<>，。；、）)】\]]+/gi;
+const FULL_URL_RE = /https?:\/\/[^\s"'<>，。；、)）\]】]+/gi;
 
 function filterPixivUrls(line) {
   return line.replace(FULL_URL_RE, (rawUrl) => {
